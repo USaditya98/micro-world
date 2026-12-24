@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { RAIN } from '../js/data/rain.js';
 import { SEASON_DAYS, SEASONS, WEATHER } from '../js/data/climate.js';
 import { tick } from '../js/simulation/engine.js';
-import { forceWeather, seasonOf, weatherName } from '../js/simulation/weather.js';
+import { cloudKinds, cloudOf, forceWeather, lightOf, seasonOf, weatherName } from '../js/simulation/weather.js';
 import { isDamp } from '../js/world/grid.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { levelsFor } from '../js/audio/mixer.js';
@@ -94,4 +94,39 @@ test('sound follows the weather, and stops with the simulation', () => {
   assert.equal(heard('rain', -3).rain, 0, 'snow is silent');
   assert.ok(Object.values(heard('storm', 12, false)).every((level) => level === 0));
   assert.ok(heard('storm').roar > heard('rain').roar && heard('storm').rumble > 0 && heard('rain').rumble === 0);
+});
+
+test('clouds gather before rain, and shade the land', () => {
+  let spells = 0;
+  for (let seed = 0; seed < 4; seed++) {
+    const world = empty(seed);
+    for (let i = 0; i < 24 * 40; i++) {
+      const before = { ...world.weather };
+      tick(world);
+      const { weather } = world;
+      assert.ok(weather.cloud >= 0 && weather.cloud <= 1);
+      if (weather.rain > 0 && before.rain === 0) { spells += 1; assert.ok(weather.cloud > 0.32, `rain from ${weather.cloud}`); }
+      if (weather.type !== before.type) assert.equal(weather.type, before.next?.type ?? weather.type, 'the signs were right');
+      for (const share of Object.values(cloudKinds(weather, world.clock.hour))) assert.ok(share >= 0 && share <= 1);
+    }
+  }
+  assert.ok(spells > 5);
+  const sky = (type) => { const world = empty(2); forceWeather(world, type); return run(world, 24).weather; };
+  const [clear, grey, storm] = ['sunny', 'cloudy', 'storm'].map(sky);
+  assert.ok(lightOf(clear) > 0.98 && lightOf(grey) < 0.75 && lightOf(storm) < 0.4);
+  assert.ok(cloudKinds(storm, 14).cumulonimbus > 0.9 && cloudKinds(clear, 14).cumulus > 0.3);
+  assert.equal(cloudKinds(clear, 14).cumulonimbus, 0);
+  assert.ok(cloudOf({ type: 'storm', strength: 1 }) > 0.9, 'old saves have clouds too');
+});
+
+test('clouds even out day and night', () => {
+  const swing = (type) => {
+    const world = empty(4);
+    forceWeather(world, type);
+    run(world, 48);
+    const heat = [];
+    for (let i = 0; i < 24; i++) heat.push(run(world, 1).weather.temperature);
+    return Math.max(...heat) - Math.min(...heat);
+  };
+  assert.ok(swing('cloudy') < swing('sunny') * 0.85);
 });

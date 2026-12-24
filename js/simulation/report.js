@@ -12,7 +12,7 @@ import { coverOf, grassRoom, isAlive, stageOf } from './trees.js';
 import { NESTS } from '../data/nests.js';
 import { isDependent, isInside } from './nests.js';
 import { hasPuddle } from './runoff.js';
-import { isSnowing, windOf, lightOf, seasonOf, weatherName } from './weather.js';
+import { cloudName, cloudOf, isSnowing, windOf, lightOf, seasonOf, weatherName } from './weather.js';
 
 // Turns the state of the world into the rows of the dashboard. It only reads.
 // Each section works out its rows when asked, so closed sections cost nothing.
@@ -26,7 +26,7 @@ const CAUSES = {
   cold: 'Cold',
   hot: 'Heat',
   hunger: 'Hunger', thirst: 'Thirst', age: 'Old age', fox: 'Caught by a fox', owl: 'Caught by an owl', wolf: 'Caught by a wolf', perch: 'Eaten by a perch',
-  oxygen: 'Too little oxygen', heat: 'Water too warm', stranded: 'Stranded by low water', light: 'Too much shade', water: 'Too little water', soil: 'Poor soil', disease: 'Disease', trampled: 'Trampled on a path',
+  oxygen: 'Too little oxygen', heat: 'Water too warm', stranded: 'Stranded by low water', light: 'Too much shade', water: 'Too little water', soil: 'Poor soil', disease: 'Disease', trampled: 'Trampled on a path', storm: 'Blown over by a storm',
 };
 const percent = (v) => `${Math.round(v * 100)}%`;
 const count = (n) => Math.round(n).toLocaleString('en');
@@ -199,7 +199,7 @@ export function buildReport(world, survey, log) {
     const falling = weather.type === 'rain' || weather.type === 'storm';
     return [
       { id: 'season', label: 'Season', value: season.name, details: [['Usual temperature', `${season.temperature} °C`]] },
-      { id: 'weather', label: 'Weather', value: weatherName(weather), details: [['Wind', percent(windOf(weather))], ['Sunlight', percent(lightOf(weather))], ...(weather.forced ? [['Held in', 'God Mode']] : [['Changes in', `${Math.max(0, weather.hoursLeft)} hours`]])] },
+      { id: 'weather', label: 'Weather', value: weatherName(weather), details: [['Clouds', `${cloudName(weather, world.clock.hour)}, ${percent(cloudOf(weather))}`], ['Wind', percent(windOf(weather))], ['Sunlight', percent(lightOf(weather))], ...(weather.forced ? [['Held in', 'God Mode']] : [['Changes in', `${Math.max(0, weather.hoursLeft)} hours`]])] },
       { id: 'temperature', label: 'Temperature', value: `${weather.temperature.toFixed(1)} °C`, layer: 'temperature', details: [['Water', `${water.temperature.toFixed(1)} °C`], ['Snow cover', percent(weather.snow)]] },
       { id: 'rain', label: 'Rainfall', value: falling ? (isSnowing(weather) ? 'Snowing' : weatherName(weather)) : 'Dry', share: weather.rain, details: [['Strength', percent(weather.rain)], ['Puddles', count(land.filter(hasPuddle).length)], ['Wet leaves and stones', percent(weather.wet)], ['Hours of rain', count(log.hourly('rain').filter((v) => v > 0).length)]], chart: log.hourly('rain'), note: `Rain, ${span}.` },
       { id: 'time', label: 'Time', value: `Day ${clock.day}, ${String(clock.hour).padStart(2, '0')}:00`, details: [['Hours simulated', count(clock.tick)], ['Speed', `${world.speed}×`]] },

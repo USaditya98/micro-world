@@ -87,11 +87,13 @@ Drops, splashes and snow are single meshes whose shaders work out where every dr
 
 ## Sky, ice and snow
 
-Clouds drift with the wind and gather before rain. The sun and moon stand on the side the light comes from, and the moon goes through its phases once each season. Tilt the view down to see them.
+Clouds drift with the wind. Cirrus is the first sign of a change, cumulus heaps up on fine afternoons, stratus covers grey skies, and cumulonimbus towers before storms and heavy rain. They gather some hours before the rain, which cannot fall without them. Thick cloud takes light from plants, and keeps days cooler and nights milder. The sun and moon stand on the side the light comes from, and the moon goes through its phases once each season. Tilt the view down to see them.
 
 In lasting frost still water freezes, while streams stay open. Thick ice carries animals. They then drink more slowly through holes in it, or eat snow. Fish live on below with less oxygen. The numbers are in `js/data/water.js`. Animals leave footprints in snow, which fade or are buried by fresh snow.
 
 ## Forest
+
+Storms tear off branches, which grow back over the following weeks, and can blow over trees that are old or weak. No two trees look quite the same: saplings have few limbs, old trees are stout and thinner on top.
 
 Oaks and maples want rich soil, willows and alders wet ground, birches light, and pines and larches stand on the heights. Larches turn gold and maples red in autumn. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
 

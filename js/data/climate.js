@@ -9,7 +9,7 @@ export const SEASONS = [
   { id: 'winter', name: 'Winter', temperature: 1, chances: { sunny: 35, cloudy: 35, rain: 30 } },
 ];
 
-// light: share of sunlight reaching plants. water: change in ground water.
+// light: share of sunlight reaching plants once its clouds have gathered. water: change in ground water.
 // wind: how hard it blows, from 0 to 1. For rain, all three depend on how hard it
 // falls: see rain.js.
 export const WEATHER = {
@@ -18,6 +18,24 @@ export const WEATHER = {
   rain: { name: 'Rain', hours: [6, 18], light: 0.5, water: 0, warmth: -3, wind: 0.55 },
   storm: { name: 'Storm', hours: [3, 8], light: 0.35, water: 0, warmth: -4, wind: 1 },
   drought: { name: 'Drought', hours: [48, 96], light: 1, water: -0.011, warmth: 7, wind: 0.15 },
+};
+
+// Cloud runs from 0, a clear sky, to 1, a closed dark one.
+export const CLOUDS = {
+  // What little there is in each kind of fine weather.
+  fair: { sunny: 0.16, drought: 0.03 },
+  // Up to here clouds take no light from plants. A closed sky leaves darkest.
+  thin: 0.2,
+  darkest: 0.35,
+  // Share of the way to its next cover that the sky moves each hour.
+  gathering: 0.3,
+  // The next weather starts to show in the sky this many hours before it comes.
+  signs: 5,
+  // Rain needs this much cloud to begin, and falls freely once there is more.
+  rainFrom: 0.32,
+  rainFull: 0.52,
+  // How much a closed sky evens out warm days and cold nights.
+  blanket: 0.5,
 };
 
 export const CLIMATE = {

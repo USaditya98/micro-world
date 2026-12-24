@@ -100,7 +100,7 @@ const RIVER_CARD = {
 
 const STAGES = { seed: 'seed', sapling: 'sapling', young: 'young tree', mature: 'mature tree', old: 'old tree' };
 const LACKS = { light: 'Taller trees around it take its light.', water: 'It is short of water.', soil: 'The soil here is too poor for it.' };
-const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', trampled: 'It was trampled by passing animals.' };
+const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', trampled: 'It was trampled by passing animals.', storm: 'A storm blew it over.' };
 
 const TREE_CARD = {
   gather(world, place) {
@@ -123,6 +123,7 @@ const TREE_CARD = {
     if (tree.dead) return `${DEATHS[tree.cause]} It feeds the soil as it rots.`;
     if (tree.growth === 0) return 'Waiting for mild weather to sprout.';
     if (tree.disease > 0.05) return 'It is sick. It can recover with enough light, water and food.';
+    if (tree.broken > 0.25) return 'A storm broke some of its branches. They will grow back.';
     if (score < 0.8) return LACKS[lacks];
     if (stageOf(tree) === 'old') return 'Growing weaker with age.';
     return 'It has all it needs.';

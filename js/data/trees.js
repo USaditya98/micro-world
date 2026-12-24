@@ -71,6 +71,13 @@ export const FOREST = {
   dyingChance: 0.16,
   // Health lost for each hour of storm, at full height.
   stormDamage: 1.1,
+  // Share of its limbs that a tree loses for each point of that damage, and how much
+  // grows back on a good day.
+  breaking: 0.022,
+  regrowth: 0.03,
+  // Chance on a stormy day that a weak or old tree is blown over.
+  blownDown: 0.05,
+  weak: 45,
 
   // Disease starts by itself, more often in weak trees, and spreads to trees of
   // the same kind that touch.

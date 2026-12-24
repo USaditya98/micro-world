@@ -1,104 +1,40 @@
 import * as THREE from 'three';
 import { SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
-import { leafage } from '../simulation/trees.js';
+import { leafage, stageOf } from '../simulation/trees.js';
 import { isLand } from '../world/grid.js';
 import { surfaceHeight } from './terrain.js';
-import { swayInWind } from './wind.js';
+import { treeShapes, VARIANTS } from './tree-shapes.js';
+import { moveTree } from './wind.js';
 
 // Draws the forest as the simulation describes it: size from growth, leaves from
 // the season and health, and colour from kind, thirst, disease and decay.
 
 const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
-const WIDTH = 1.25, HEIGHT = 1.7;
-const TRUNK_FLEX = 0.05;
-const LEAF_FLUTTER = 0.035;
 
-const flat = () => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 });
+const flat = (more) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, vertexColors: true, ...more });
+const depth = () => new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
 // Shared by every rebuild, so editing stays quick. Each tree brings its own colour.
-const WOOD = swayInWind(flat(), TRUNK_FLEX);
-const LEAVES = swayInWind(flat(), TRUNK_FLEX, LEAF_FLUTTER);
-// Shadows have to bend along with the trees that cast them.
-const SHADOW = swayInWind(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), TRUNK_FLEX);
+const WOOD = moveTree(flat(), { leafy: false });
+const LEAVES = moveTree(flat({ side: THREE.DoubleSide }), { leafy: true });
+// Shadows have to move along with the trees that cast them.
+const WOOD_SHADOW = moveTree(depth(), { leafy: false });
+const LEAF_SHADOW = moveTree(depth(), { leafy: true });
 
 let faint = false;
 export function fadeTrees(on) {
   if (on === faint) return;
   faint = on;
   for (const material of [WOOD, LEAVES]) {
-    Object.assign(material, { transparent: on, opacity: on ? 0.18 : 1, depthWrite: !on, needsUpdate: true });
+    Object.assign(material, { transparent: on, opacity: on ? 0.2 : 1, needsUpdate: true });
   }
 }
 
-const loose = (geometry) => (geometry.index ? geometry.toNonIndexed() : geometry);
-const cone = (radius, height, y, sides = 7) => [new THREE.ConeGeometry(radius, height, sides), [0, y, 0]];
-const ball = (radius, x, y, z, tall = 1) => [new THREE.IcosahedronGeometry(radius, 0).scale(1, tall, 1), [x, y, z]];
+const SHAPES = treeShapes(globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.5 : 1);
+const BARK = { maple: '#7d6350', larch: '#8a6650', alder: '#665a4e', pine: '#7b5340', oak: '#80644c', birch: '#ece8dd', willow: '#7c6c52' };
+const variantOf = (tree) => Math.floor(hash(tree.turn) * VARIANTS);
 
-// A trunk with bare branches, which show when the leaves are gone.
-function skeleton(low, high, height, branches) {
-  const pieces = [new THREE.CylinderGeometry(high, low, height, 5).translate(0, height / 2 - 0.05, 0)];
-  for (const [y, length, turn, lean] of branches) {
-    pieces.push(new THREE.CylinderGeometry(high * 0.25, high * 0.6, length, 4).translate(0, length / 2, 0).rotateZ(lean).rotateY(turn).translate(0, y, 0));
-  }
-  const positions = pieces.flatMap((piece) => [...loose(piece).getAttribute('position').array]);
-  const geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.computeVertexNormals();
-  return geometry;
-}
-
-// wood is the trunk. Each clump of leaves is a shape and the point it grows from.
-// perch is where a bird sits.
-const SHAPES = {
-  maple: {
-    bark: '#6d5240', perch: 1.9,
-    wood: skeleton(0.15, 0.08, 1.2, [[0.7, 0.8, 0.3, 0.8], [0.8, 0.75, 2.4, 0.75], [0.95, 0.75, 4.3, 0.5], [1.05, 0.7, 1.2, 0.2]]),
-    leaves: [ball(0.72, 0, 1.25, 0, 0.85), ball(0.5, -0.34, 1.5, 0.18, 0.9), ball(0.46, 0.3, 1.72, -0.1, 0.95)],
-  },
-  larch: {
-    bark: '#7b5a45', perch: 2.4,
-    wood: skeleton(0.12, 0.04, 2.4, [[0.6, 0.44, 0.4, 1.35], [0.95, 0.4, 2.6, 1.3], [1.3, 0.33, 4.6, 1.25], [1.6, 0.26, 1.4, 1.2], [1.9, 0.18, 3.4, 1.15]]),
-    leaves: [cone(0.46, 1.1, 1, 6), cone(0.36, 0.95, 1.62, 6), cone(0.22, 0.8, 2.2, 6)],
-  },
-  alder: {
-    bark: '#55493f', perch: 1.9,
-    wood: skeleton(0.1, 0.05, 1.65, [[0.7, 0.5, 0.2, 0.7], [0.95, 0.46, 2.3, 0.65], [1.2, 0.4, 4.2, 0.6], [1.4, 0.32, 1, 0.4]]),
-    leaves: [ball(0.46, 0, 1, 0, 1.05), ball(0.4, 0.06, 1.45, -0.05, 1.1), ball(0.26, -0.02, 1.9, 0.04, 1.2)],
-  },
-  pine: {
-    bark: '#6b4630', perch: 2.3,
-    wood: skeleton(0.13, 0.05, 2.2, [[0.7, 0.42, 0, 1.2], [0.95, 0.4, 2.2, 1.2], [1.25, 0.34, 4.1, 1.15], [1.5, 0.28, 1.1, 1.1], [1.75, 0.22, 3.2, 1.05]]),
-    leaves: [cone(0.62, 1, 0.95), cone(0.48, 0.9, 1.5), cone(0.32, 0.8, 2.05)],
-  },
-  oak: {
-    bark: '#7a5236', perch: 1.85,
-    wood: skeleton(0.16, 0.09, 1.1, [[0.75, 0.75, 0.5, 0.75], [0.85, 0.7, 2.6, 0.7], [0.95, 0.8, 4.5, 0.45], [1, 0.75, 1.4, 0.2]]),
-    leaves: [ball(0.66, 0, 1.3, 0), ball(0.44, 0.38, 1.05, 0.2), ball(0.4, -0.3, 1.65, -0.12)],
-  },
-  birch: {
-    bark: '#e4e0d4', perch: 2.05,
-    wood: skeleton(0.085, 0.045, 1.85, [[0.9, 0.5, 0.4, 0.55], [1.15, 0.48, 2.5, 0.5], [1.4, 0.4, 4.4, 0.45], [1.6, 0.35, 1.3, 0.35]]),
-    leaves: [ball(0.38, 0, 1.15, 0, 1.25), ball(0.34, 0.1, 1.62, 0.06, 1.25), ball(0.24, -0.04, 2.05, -0.03, 1.3)],
-  },
-  willow: {
-    bark: '#6f6046', perch: 1.7,
-    wood: skeleton(0.19, 0.1, 1, [[0.8, 0.75, 0.2, 0.95], [0.85, 0.75, 2.3, 0.95], [0.85, 0.75, 4.4, 0.9], [0.95, 0.6, 1.3, 0.3]]),
-    // A dome over a skirt of hanging twigs.
-    leaves: [
-      [new THREE.CylinderGeometry(0.52, 0.8, 0.85, 8, 1), [0, 0.98, 0]],
-      [new THREE.IcosahedronGeometry(0.62, 0).scale(1, 0.72, 1), [0, 1.42, 0]],
-      [new THREE.CylinderGeometry(0.2, 0.34, 0.75, 6, 1), [0.55, 0.78, 0.3]],
-    ],
-  },
-};
-for (const shape of Object.values(SHAPES)) {
-  shape.wood.scale(WIDTH, HEIGHT, WIDTH);
-  shape.leaves = shape.leaves.map(([geometry, [x, y, z]]) => ({
-    geometry: loose(geometry).scale(WIDTH, HEIGHT, WIDTH).translate(x * WIDTH, y * HEIGHT, z * WIDTH),
-    from: new THREE.Vector3(x * WIDTH, y * HEIGHT, z * WIDTH),
-  }));
-}
-
-// Leaf colours by season, one for each clump.
+// Leaf colours by season. Each tree has its own mix of the three.
 const PALETTE = {
   maple: { spring: ['#8dbb4e', '#9cc75b', '#a8d166'], summer: ['#5f9a45', '#6da74e', '#7ab257'], autumn: ['#c2402c', '#d6552f', '#e0713a'], winter: ['#8a6658', '#8a6658', '#8a6658'] },
   larch: { spring: ['#8fc06a', '#9bcb75', '#a7d480'], summer: ['#6c9f5d', '#77aa66', '#82b46f'], autumn: ['#d9a233', '#e4b140', '#edc155'], winter: ['#a08a5a', '#a08a5a', '#a08a5a'] },
@@ -132,81 +68,103 @@ function coloursOf(world, kind) {
 
 // The drawn size of a tree. Saplings start as slender shoots.
 const sizeOf = (growth, build) => build * (0.1 + 0.9 * growth ** 0.8);
-export const perchOf = (tree) => SHAPES[tree.kind].perch * HEIGHT * sizeOf(tree.growth, tree.build);
+const tallness = (tree) => 0.92 + 0.16 * hash(tree.turn * 3.3);
+export const perchOf = (tree) => SHAPES[tree.kind][variantOf(tree)].perch * tallness(tree) * sizeOf(tree.growth, tree.build);
 
-const SPARE = 60;
+const SPARE = 30;
 const EASE = 2.2;
 
 export function createTrees(world) {
   const group = new THREE.Group();
   const cells = [];
   world.cells.forEach((cell, i) => { if (cell.type === 'soil' && isLand(world, i)) cells.push(i); });
-  const kinds = {};
-  for (const [kind, shape] of Object.entries(SHAPES)) {
-    const capacity = Math.min(cells.length, cells.filter((i) => world.cells[i].tree?.kind === kind).length + SPARE);
-    const make = (geometry, material) => {
-      const mesh = new THREE.InstancedMesh(geometry, material, Math.max(1, capacity));
-      mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * 3).fill(1), 3);
-      mesh.customDepthMaterial = SHADOW;
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.frustumCulled = false;
-      // Drawn after the heatmap, for when trees are see-through.
-      mesh.renderOrder = 3;
-      mesh.userData.cells = [];
-      group.add(mesh);
-      return mesh;
-    };
-    kinds[kind] = { shape, capacity, trees: [], wood: make(shape.wood, WOOD), leaves: shape.leaves.map(({ geometry }) => make(geometry, LEAVES)) };
+  const sorts = [];
+  for (const [kind, shapes] of Object.entries(SHAPES)) {
+    shapes.forEach((shape, variant) => {
+      const now = cells.filter((i) => { const { tree } = world.cells[i]; return tree?.kind === kind && variantOf(tree) === variant; }).length;
+      const capacity = Math.min(cells.length, now + SPARE) || 1;
+      const look = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+      const make = (geometry, material, shadow) => {
+        // The shape is shared; only what each tree looks like belongs to this build.
+        const own = new THREE.BufferGeometry();
+        for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute);
+        own.setAttribute('look', look);
+        const mesh = new THREE.InstancedMesh(own, material, capacity);
+        mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3).fill(1), 3);
+        mesh.customDepthMaterial = shadow;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        // Drawn after the heatmap and the river, for when trees are see-through.
+        mesh.renderOrder = 5;
+        mesh.userData.cells = [];
+        group.add(mesh);
+        return mesh;
+      };
+      sorts.push({ kind, variant, shape, capacity, look, trees: [], wood: make(shape.wood, WOOD, WOOD_SHADOW), leaves: make(shape.leaves, LEAVES, LEAF_SHADOW) });
+    });
   }
+  const sortOf = (tree) => sorts.find((sort) => sort.kind === tree.kind && sort.variant === variantOf(tree));
 
   // What each tree looks like now, easing towards what the simulation says.
   let views = new Map();
   let full = false;
   const dummy = new THREE.Object3D();
-  const clump = new THREE.Matrix4();
   const color = new THREE.Color();
   const axis = new THREE.Vector3();
   const lean = new THREE.Quaternion();
 
+  const { clock } = world;
   function goals(tree) {
-    const standing = tree.dead && tree.wood <= FOREST.falls ? 1 : 0;
-    const health = tree.health / 100;
+    const { evergreen } = TREES[tree.kind];
+    const stage = stageOf(tree);
+    const broken = tree.broken ?? 0;
+    // Trees of a kind do not all turn on the same day.
+    const early = (hash(tree.turn * 7.7) - 0.5) * 3;
+    const day = Math.max(1, clock.day + early);
+    const leaves = tree.dead ? 0 : leafage(tree.kind, { day, hour: clock.hour }) * Math.min(1, 0.4 + (tree.health / 100) * 0.85);
+    // Saplings are a shoot with a few leaves. Limbs come with the years, and old
+    // and storm-beaten trees have lost some.
+    const conifer = SHAPES[tree.kind][0].conifer;
+    const filled = conifer ? 1 : Math.min(1, 0.3 + tree.growth * 0.95);
+    const limbs = filled * (stage === 'old' ? 0.86 : 1) * (1 - broken * 0.55) * (tree.dead ? 0.45 + 0.4 * tree.wood : 1);
     return {
       size: sizeOf(tree.growth, tree.build) * (tree.dead ? 0.55 + 0.45 * Math.min(1, tree.wood / FOREST.falls) : 1),
-      leaves: tree.dead ? 0 : leafage(tree.kind, world.clock) * Math.min(1, 0.4 + health * 0.85),
-      fallen: standing,
+      leaves: evergreen ? leaves * (stage === 'old' ? 0.9 : 1) : leaves,
+      limbs,
+      girth: 0.62 + 0.4 * tree.growth + (stage === 'old' ? 0.22 : 0),
+      fallen: tree.dead && tree.wood <= FOREST.falls ? 1 : 0,
     };
   }
 
-  function draw(view, kind, k) {
-    const { wood, leaves, shape } = kind;
+  function draw(view, sort, k) {
+    const { wood, leaves, look } = sort;
+    const { tree } = view;
     dummy.position.set(view.x, view.h, view.z);
-    dummy.quaternion.setFromAxisAngle(axis.set(0, 1, 0), view.tree.turn);
+    dummy.quaternion.setFromAxisAngle(axis.set(0, 1, 0), tree.turn);
+    // Few trees stand perfectly straight.
+    dummy.quaternion.premultiply(lean.setFromAxisAngle(axis.set(Math.cos(tree.turn * 5), 0, Math.sin(tree.turn * 5)), 0.075 * hash(tree.turn * 2.1)));
     if (view.fallen > 0.001) dummy.quaternion.premultiply(lean.setFromAxisAngle(axis.set(WIND.y, 0, -WIND.x), view.fallen * 1.5));
-    dummy.scale.set(view.size * (0.75 + 0.25 * view.tree.growth), view.size, view.size * (0.75 + 0.25 * view.tree.growth));
+    const wide = view.size * (0.72 + 0.28 * tree.growth) * (0.88 + 0.26 * hash(tree.turn * 4.9));
+    dummy.scale.set(wide, view.size * tallness(tree), wide);
     dummy.updateMatrix();
     wood.setMatrixAt(k, dummy.matrix);
-    leaves.forEach((mesh, c) => {
-      const { from } = shape.leaves[c];
-      const s = Math.max(0.001, view.leaves);
-      clump.makeScale(s, s, s).setPosition(from.x * (1 - s), from.y * (1 - s), from.z * (1 - s));
-      mesh.setMatrixAt(k, clump.premultiply(dummy.matrix));
-    });
+    leaves.setMatrixAt(k, dummy.matrix);
+    look.setXYZW(k, view.leaves, view.limbs, view.girth, tree.turn * 4);
   }
 
-  const touched = ({ wood, leaves }) => { for (const mesh of [wood, ...leaves]) mesh.instanceMatrix.needsUpdate = true; };
+  const touched = ({ wood, leaves, look }) => { for (const o of [wood.instanceMatrix, leaves.instanceMatrix, look]) o.needsUpdate = true; };
 
   // Reads the simulation. Call after each hour.
   function update() {
     const next = new Map();
-    for (const kind of Object.values(kinds)) kind.trees = [];
+    for (const sort of sorts) sort.trees = [];
     full = false;
     for (const i of cells) {
       const { tree } = world.cells[i];
       if (!tree) continue;
-      const kind = kinds[tree.kind];
-      if (kind.trees.length >= kind.capacity) { full = true; continue; }
+      const sort = sortOf(tree);
+      if (sort.trees.length >= sort.capacity) { full = true; continue; }
       let view = views.get(tree);
       const goal = goals(tree);
       if (!view) {
@@ -219,53 +177,54 @@ export function createTrees(world) {
       }
       view.goal = goal;
       next.set(tree, view);
-      kind.trees.push(view);
+      sort.trees.push(view);
     }
     views = next;
 
     const snow = world.weather.snow;
-    for (const [id, kind] of Object.entries(kinds)) {
-      const today = coloursOf(world, id);
-      const bark = new THREE.Color(kind.shape.bark);
-      kind.trees.forEach((view, k) => {
+    const today = Object.fromEntries(Object.keys(SHAPES).map((kind) => [kind, coloursOf(world, kind)]));
+    for (const sort of sorts) {
+      const colours = today[sort.kind];
+      const bark = new THREE.Color(BARK[sort.kind]);
+      sort.trees.forEach((view, k) => {
         const { tree } = view;
-        draw(view, kind, k);
+        draw(view, sort, k);
         color.copy(bark);
         if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
-        kind.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
+        sort.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
         const dry = Math.min(1, Math.max(0, (70 - tree.health) / 50));
-        kind.leaves.forEach((mesh, c) => {
-          color.copy(today[c]).lerp(PARCHED, dry * 0.75).lerp(SICKLY, Math.min(0.7, tree.disease * 1.2)).lerp(SNOW, snow * 0.55);
-          mesh.setColorAt(k, color.multiplyScalar(0.93 + hash(k * 3.1 + tree.turn) * 0.14));
-        });
+        const own = hash(tree.turn * 6.1) * 2, first = Math.min(1, Math.floor(own));
+        color.copy(colours[first]).lerp(colours[first + 1], own - first);
+        color.lerp(PARCHED, dry * 0.75).lerp(SICKLY, Math.min(0.7, tree.disease * 1.2)).lerp(SNOW, snow * 0.55);
+        sort.leaves.setColorAt(k, color.multiplyScalar(1.04 + hash(tree.turn * 9.2) * 0.2));
       });
-      for (const mesh of [kind.wood, ...kind.leaves]) {
-        mesh.count = kind.trees.length;
+      for (const mesh of [sort.wood, sort.leaves]) {
+        mesh.count = sort.trees.length;
         mesh.instanceColor.needsUpdate = true;
-        mesh.userData.cells = kind.trees.map((view) => view.cell);
+        mesh.userData.cells = sort.trees.map((view) => view.cell);
         // Clicks look at where the trees are now.
         mesh.boundingSphere = null;
       }
-      touched(kind);
+      touched(sort);
     }
   }
 
   // Growing, shedding and falling happen smoothly between the hours.
   function animate(dt) {
     const step = 1 - Math.exp(-dt * EASE);
-    for (const kind of Object.values(kinds)) {
+    for (const sort of sorts) {
       let moved = false;
-      kind.trees.forEach((view, k) => {
+      sort.trees.forEach((view, k) => {
         let moving = false;
-        for (const key of ['size', 'leaves', 'fallen']) {
+        for (const key of ['size', 'leaves', 'limbs', 'girth', 'fallen']) {
           const gap = view.goal[key] - view[key];
           if (gap === 0) continue;
           view[key] = Math.abs(gap) < 0.002 ? view.goal[key] : view[key] + gap * step;
           moving = true;
         }
-        if (moving) { draw(view, kind, k); moved = true; }
+        if (moving) { draw(view, sort, k); moved = true; }
       });
-      if (moved) touched(kind);
+      if (moved) touched(sort);
     }
   }
 
@@ -278,12 +237,12 @@ export function createTrees(world) {
     get full() { return full; },
     // A leafy tree picked at random, for leaves to fall from.
     leafyTree() {
-      const { trees } = Object.values(kinds)[Math.floor(Math.random() * Object.keys(kinds).length)];
+      const { trees, shape } = sorts[Math.floor(Math.random() * sorts.length)];
       const view = trees[Math.floor(Math.random() * trees.length)];
       if (!view || view.leaves < 0.05 || view.tree.growth < FOREST.young || view.tree.dead) return null;
-      return { x: view.x, y: view.h, z: view.z, height: SHAPES[view.tree.kind].perch * HEIGHT * view.size, reach: 0.7 * view.size, kind: view.tree.kind, colour: coloursOf(world, view.tree.kind)[0] };
+      return { x: view.x, y: view.h, z: view.z, height: shape.perch * view.size, reach: shape.reach * view.size, kind: view.tree.kind, colour: coloursOf(world, view.tree.kind)[0] };
     },
-    dispose() { for (const mesh of group.children) mesh.dispose(); },
+    dispose() { for (const mesh of group.children) { mesh.dispose(); mesh.geometry.dispose(); } },
   };
 }
 
@@ -335,4 +294,47 @@ export function createFallingLeaves() {
     mesh.instanceColor.needsUpdate = true;
   }
   return { mesh, update, clear: () => { for (const leaf of leaves) leaf.live = false; } };
+}
+
+const DRIPS = 110;
+// Leaves this wet start to drip.
+const DRIPS_FROM = 0.3;
+
+// Water dripping from wet trees, which goes on for a while after the rain.
+export function createDrips() {
+  const positions = new THREE.BufferAttribute(new Float32Array(DRIPS * 3), 3);
+  const points = new THREE.Points(
+    new THREE.BufferGeometry().setAttribute('position', positions),
+    new THREE.PointsMaterial({ color: '#d5ecf5', size: 0.075, transparent: true, opacity: 0.8, depthWrite: false }),
+  );
+  points.frustumCulled = false;
+  points.visible = false;
+  const drips = Array.from({ length: DRIPS }, () => ({ live: false, x: 0, y: 0, z: 0, floor: 0, speed: 0 }));
+  let owed = 0;
+
+  function update(world, trees, dt, wetness) {
+    owed = Math.min(5, owed + dt * Math.max(0, wetness - DRIPS_FROM) * DRIPS * 2.2);
+    const half = world.size / 2;
+    let count = 0;
+    for (const drip of drips) {
+      if (!drip.live) {
+        if (owed < 1) continue;
+        owed -= 1;
+        const from = trees.leafyTree();
+        if (!from) continue;
+        const angle = Math.random() * Math.PI * 2, out = from.reach * (0.4 + Math.random() * 0.6);
+        const x = from.x + Math.cos(angle) * out, z = from.z + Math.sin(angle) * out;
+        if (Math.abs(x) >= half || Math.abs(z) >= half) continue;
+        Object.assign(drip, { live: true, x, z, y: from.y + from.height * (0.35 + Math.random() * 0.3), floor: surfaceHeight(world, x + half, z + half), speed: 0 });
+      }
+      drip.speed += dt * 9;
+      drip.y -= dt * drip.speed;
+      if (drip.y < drip.floor) { drip.live = false; continue; }
+      positions.setXYZ(count++, drip.x, drip.y, drip.z);
+    }
+    points.geometry.setDrawRange(0, count);
+    points.visible = count > 0;
+    positions.needsUpdate = true;
+  }
+  return { points, update, clear: () => { for (const drip of drips) drip.live = false; } };
 }

@@ -1,23 +1,13 @@
 import * as THREE from 'three';
-import { landBounds } from '../world/grid.js';
-import { merge } from './models.js';
+import { cloudOf } from '../simulation/weather.js';
+import { createClouds } from './clouds.js';
 import { wetUniforms } from './wet.js';
 import { WIND_DIRECTION } from './wind.js';
 
 const STARS = 2200;
 const FAR = 240;
-const CLOUDS = 30;
 // Days from one full moon to the next: one season.
 const MOON_DAYS = 15;
-// How many clouds each weather brings, and how dark they are, from 0 to 1.
-const COVER = { sunny: [0.5, 0], drought: [0.06, 0], cloudy: [0.75, 0.25], rain: [0.95, 0.6], storm: [1, 1] };
-
-const puff = (r, x, y, z, flat = 0.62) => [new THREE.IcosahedronGeometry(r, 1).scale(1.25, flat, 1), '#ffffff', x, y, z];
-const SHAPES = [
-  merge([puff(1.5, 0, 0, 0), puff(1.1, 1.6, -0.15, 0.3), puff(1, -1.6, -0.2, -0.2), puff(0.9, 0.5, 0.6, -0.3), puff(0.7, 2.6, -0.3, -0.1)]),
-  merge([puff(1.2, 0, 0, 0), puff(1.3, 1.5, 0.15, -0.2), puff(0.8, -1.3, -0.2, 0.3), puff(0.8, 2.9, -0.15, 0.2)]),
-];
-
 // A disc that always faces the camera, far behind everything else.
 function disc(size, fragment, uniforms = {}) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({
@@ -33,8 +23,8 @@ function disc(size, fragment, uniforms = {}) {
 
 // Clouds, stars, the sun and the moon. The sun and moon stand where the light
 // comes from.
-export function createSky() {
-  const group = new THREE.Group();
+export function createSky({ detail }) {
+  const clouds = createClouds({ detail });
   const dome = new THREE.Group();
 
   const spots = [], bright = [];
@@ -90,48 +80,17 @@ export function createSky() {
   moon.material.uniforms.tint.value.set('#eef2ff');
   dome.add(stars, sunDisc, moon);
 
-  const material = new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, transparent: true, fog: false, emissive: '#aab6bf', emissiveIntensity: 0.4 });
-  material.onBeforeCompile = (shader) => {
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float solid;\nvarying float vSolid;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvSolid = solid;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying float vSolid;')
-      .replace('#include <color_fragment>', '#include <color_fragment>\nif (vSolid < 0.01) discard;\ndiffuseColor.a *= vSolid;');
-  };
-  const each = CLOUDS / SHAPES.length;
-  const meshes = SHAPES.map((shape) => {
-    const geometry = shape.clone().setAttribute('solid', new THREE.InstancedBufferAttribute(new Float32Array(each), 1));
-    const mesh = new THREE.InstancedMesh(geometry, material, each);
-    mesh.frustumCulled = false;
-    group.add(mesh);
-    return mesh;
-  });
-  // Each cloud passes to one side of the land, so none hides it. Every other one
-  // floats low, where it can be seen from above.
-  const clouds = Array.from({ length: CLOUDS }, (_, i) => ({
-    along: Math.random() * 2 - 1, side: (i % 4 < 2 ? 1 : -1) * (1.55 + Math.random() * 1.1), high: i % 2 ? Math.random() * 9 - 7 : 5 + Math.random() * 13,
-    size: 1.1 + Math.random() * 1.5, turn: Math.random() * 6.28, needs: (i + 0.5) / CLOUDS, shown: 0, speed: 0.8 + Math.random() * 0.4,
-  }));
-  const dummy = new THREE.Object3D();
-  const away = new THREE.Vector3(), towards = new THREE.Vector3();
-  let cover = null, dark = 0;
+  const towards = new THREE.Vector3(), sunWay = new THREE.Vector3();
 
-  // light: how bright the sky is by day, 0 to 1. night: how dark, 0 to 1.
-  function update(world, dt, time, { camera, sun, night, gloom, wind, still, dots }) {
+  // night: how dark it is, 0 to 1. sky: the colour behind everything.
+  function update(world, dt, time, { camera, sun, night, gloom, wind, sky, flash, still, dots, menu }) {
     dome.position.copy(camera.position);
-    const { type } = world.weather;
-    const [wanted, darkness] = COVER[type];
-    if (cover === null) { cover = wanted; dark = darkness; }
-    const ease = Math.min(1, dt * 0.4);
-    cover += (wanted - cover) * ease;
-    dark += (darkness - dark) * ease;
-
     stars.material.uniforms.shown.value = night * Math.max(0, 1 - gloom * 1.15);
     stars.material.uniforms.time.value = still ? 0 : time;
     stars.material.uniforms.dots.value = dots;
     // Drawn lower than the light really comes from, or they would never be in view.
-    towards.subVectors(sun.position, sun.target.position).normalize();
+    sunWay.subVectors(sun.position, sun.target.position).normalize();
+    towards.copy(sunWay);
     towards.y = Math.max(0, towards.y) * 0.075 - 0.015;
     towards.normalize();
     for (const [body, shown] of [[sunDisc, (1 - night) * Math.max(0, 1 - gloom * 1.1)], [moon, night * Math.max(0, 1 - gloom)]]) {
@@ -143,41 +102,12 @@ export function createSky() {
     sunDisc.material.uniforms.tint.value.copy(sun.color);
     phase.value = ((world.clock.day + world.clock.hour / 24) / MOON_DAYS) * Math.PI * 2;
 
-    const { x, y, radius } = landBounds(world);
-    const middleX = x - world.size / 2, middleZ = y - world.size / 2;
-    const span = radius * 2.6;
-    material.color.setRGB(1, 1, 1).lerp(dummy.userData.dark ??= new THREE.Color('#6e7a86'), dark);
-    material.emissiveIntensity = 0.42 * (1 - night * 0.8) * (1 - dark * 0.45);
-    away.set(camera.position.x - middleX, 0, camera.position.z - middleZ);
-    const far = Math.max(1, away.length());
-    clouds.forEach((cloud, i) => {
-      if (!still) cloud.along += (dt * (0.25 + wind * 1.7) * cloud.speed) / span;
-      if (cloud.along > 1) cloud.along -= 2;
-      cloud.shown += ((cloud.needs < cover ? 1 : 0) - cloud.shown) * (dt ? ease : 1);
-      const side = cloud.side * radius;
-      const at = cloud.along * span;
-      const px = middleX + WIND_DIRECTION.x * at - WIND_DIRECTION.y * side, pz = middleZ + WIND_DIRECTION.y * at + WIND_DIRECTION.x * side;
-      // Fades at both ends of its way, and wherever it would hang between the
-      // camera and the land.
-      const ends = Math.min(1, (1 - Math.abs(cloud.along)) * 5);
-      const before = ((px - middleX) * away.x + (pz - middleZ) * away.z) / far / radius;
-      const clear = THREE.MathUtils.clamp((0.55 - before) * 2.5, 0, 1);
-      const mesh = meshes[i % SHAPES.length], k = Math.floor(i / SHAPES.length);
-      dummy.position.set(px, cloud.high + radius * 0.12, pz);
-      dummy.rotation.y = cloud.turn;
-      dummy.scale.setScalar(cloud.size * (0.55 + radius / 45));
-      dummy.updateMatrix();
-      mesh.setMatrixAt(k, dummy.matrix);
-      mesh.geometry.attributes.solid.setX(k, cloud.shown * ends * clear * 0.94);
-    });
-    for (const mesh of meshes) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.geometry.attributes.solid.needsUpdate = true;
-    }
+    clouds.update(world, dt, time, { camera, sun, sunWay, sky, night, gloom, wind, flash, still, menu });
     // Shadows of clouds gliding over the land. Under a grey sky there are none.
     if (!still) wetUniforms.cloudDrift.value.addScaledVector(WIND_DIRECTION, -dt * (0.03 + wind * 0.13));
-    wetUniforms.cloudShade.value = (type === 'drought' ? 0.2 : 1) * (1 - night) * Math.max(0, 1 - gloom * 1.4);
+    wetUniforms.cloudShade.value = (1 - night) * Math.max(0, 1 - gloom * 1.1);
+    wetUniforms.cloudCover.value = cloudOf(world.weather);
   }
 
-  return { clouds: group, dome, update, reset: () => { cover = null; for (const cloud of clouds) cloud.shown = 0; } };
+  return { clouds: clouds.group, dome, update, reset: clouds.reset };
 }

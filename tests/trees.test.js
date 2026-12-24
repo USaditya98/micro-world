@@ -5,7 +5,7 @@ import { FOREST, TREES } from '../js/data/trees.js';
 import { conditionsFor, coverOf, createTree, isAlive, leafage, leavesPath, moistureAt, stageOf, sunlightAt } from '../js/simulation/trees.js';
 import { forceWeather } from '../js/simulation/weather.js';
 import { generateWorld } from '../js/world/generator.js';
-import { isDamp, mainland, terrainChanged } from '../js/world/grid.js';
+import { isDamp, isWalkable, mainland, terrainChanged } from '../js/world/grid.js';
 import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { run, worldWith } from './helpers.js';
@@ -132,7 +132,6 @@ test('trees drink from the ground, and each kind has its own favourite place', (
 test('a forest renews itself for four years without walling animals in', () => {
   const world = worldWith(12, {});
   const first = new Set(living(world));
-  const land = mainland(world).length;
   let fewest = 1, most = 0;
   for (let season = 0; season < 16; season++) {
     run(world, 24 * 15);
@@ -143,7 +142,9 @@ test('a forest renews itself for four years without walling animals in', () => {
   assert.ok(living(world).filter((t) => !first.has(t)).length > 40, 'new trees');
   for (const kind of Object.keys(TREES)) assert.ok(living(world).some((t) => t.kind === kind), kind);
   assert.ok(mean(living(world), (t) => t.health) > 50);
-  assert.ok(mainland(world).length > land * 0.9);
+  // Compared with what is dry now, since the shore moves with the water.
+  const open = world.cells.filter((_, i) => isWalkable(world, i % world.size, Math.floor(i / world.size))).length;
+  assert.ok(mainland(world).length > open * 0.93, `${mainland(world).length} of ${open}`);
   assert.ok(isValidWorld(structuredClone(world)));
 });
 
@@ -162,4 +163,37 @@ test('old saves keep their trees, which start to live', () => {
   assert.ok(isValidWorld(old));
   old.cells.find((c) => c.tree).tree.health = NaN;
   assert.ok(!isValidWorld(old));
+});
+
+test('storms break limbs, which grow back, and blow over weak trees', () => {
+  const { world, tree } = meadow('birch', { age: 0.3, growth: 1 });
+  forceWeather(world, 'storm');
+  run(world, 48);
+  const { broken } = tree;
+  assert.ok(broken > 0.1 && broken <= 1, `broken ${broken}`);
+  forceWeather(world, 'sunny');
+  run(world, 24 * 6);
+  assert.ok(tree.broken < broken);
+
+  const blown = [], stood = [];
+  for (const [age, list] of [[0.88, blown], [0.2, stood]]) {
+    const forest = meadow('birch', { age, growth: 1 }).world;
+    const all = [];
+    for (let y = 6; y < forest.size - 6; y += 4) {
+      for (let x = 6; x < forest.size - 6; x += 4) {
+        const cell = forest.cells[y * forest.size + x];
+        if (cell.type === 'soil') { cell.tree = createTree(createRng(x * 99 + y), 'birch', age, 1); all.push(cell.tree); }
+      }
+    }
+    terrainChanged(forest);
+    // One ordinary storm, and the day after it.
+    forceWeather(forest, 'storm');
+    run(forest, 8);
+    forceWeather(forest, 'cloudy');
+    run(forest, 20);
+    list.push(...all.filter((t) => t.cause === 'storm'));
+  }
+  assert.ok(blown.length > 0, 'some old trees fell');
+  assert.ok(blown.every((t) => t.dead && t.wood <= FOREST.falls));
+  assert.equal(stood.length, 0, 'strong trees stand');
 });

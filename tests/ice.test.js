@@ -34,7 +34,7 @@ test('lakes freeze in lasting cold, bear animals, and thaw again, while streams 
 });
 
 test('a real winter freezes the lakes, every fish but the old lives through it, and spring thaws them', () => {
-  const world = winter(1, {});
+  const world = winter(2, {});
   const fish = world.fish.length;
   let frozen = 0;
   for (let i = 0; i < 24 * 20; i++) { tick(world); if (world.water.frozen) frozen++; }

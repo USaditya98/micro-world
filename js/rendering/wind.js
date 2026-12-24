@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WIND } from '../data/trees.js';
 import { windOf } from '../simulation/weather.js';
 import { landBounds } from '../world/grid.js';
-import { wetPlants } from './wet.js';
+import { wetPlants, wetUniforms } from './wet.js';
 
 export const WIND_DIRECTION = new THREE.Vector2(WIND.x, WIND.y);
 
@@ -42,6 +42,59 @@ export function swayInWind(material, flex, flutter = 0) {
     if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
   };
   material.customProgramCacheKey = () => `wind${material.type}${flex}-${flutter}`;
+  return material;
+}
+
+// Moves the parts of a tree, whose shapes come from tree-shapes.js. The trunk bends
+// slowly and only in strong wind, limbs swing by themselves, and leaves shiver in the
+// lightest breeze. look is what the tree is like now: how much of its leaves and how
+// many of its limbs it has, how thick its wood is, and a number of its own.
+export function moveTree(material, { leafy }) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms, { wetness: wetUniforms.wetness, raining: wetUniforms.raining });
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute vec3 core;
+        attribute vec3 base;
+        attribute vec2 part;
+        attribute vec4 look;
+        uniform float windPhase;
+        uniform float windStrength;
+        uniform vec2 windDirection;
+        uniform float wetness;
+        uniform float raining;
+        varying vec3 vWet;`)
+      .replace('#include <begin_vertex>', `
+        float loose = part.y;
+        float grown = smoothstep(part.x * 0.8, part.x * 0.8 + 0.2, look.y);
+        ${leafy
+    ? 'float size = grown * smoothstep(part.x * 0.75, part.x * 0.75 + 0.25, look.x);'
+    : 'float size = look.z * (0.35 + 0.65 * grown);'}
+        vec3 transformed = mix(base, core, grown) + (position - core) * size;
+        #ifdef USE_INSTANCING
+          vec3 root = instanceMatrix[3].xyz;
+          vWet = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+          float tall = max(length(instanceMatrix[1].xyz), 0.001);
+          vec3 lean = vec3(windDirection.x, 0.0, windDirection.y) * mat3(instanceMatrix) / tall;
+          // Gusts roll across the land.
+          float gust = 0.55 + 0.45 * sin(windPhase - dot(root.xz, windDirection) * 0.35);
+          float sway = 0.2 * sin(windPhase * 1.9 + look.w);
+          float bend = 0.045 * windStrength * (0.3 + 0.7 * windStrength) * (gust + sway) / look.z;
+          float up = transformed.y;
+          float own = look.w + core.x * 2.3 + core.z * 3.1 + core.y * 1.7;
+          vec3 swing = lean * (0.6 * gust + 0.5 * sin(windPhase * 2.3 + own));
+          swing.y += 0.45 * sin(windPhase * 1.9 + own * 1.3);
+          transformed += lean * bend * up * up;
+          transformed.y -= bend * bend * up * up * up * 0.5;
+          transformed += swing * loose * 0.11 * windStrength;
+          // Wet leaves are heavy and hang down.
+          transformed.y -= loose * wetness * 0.07 * grown;
+          ${leafy ? `float shiver = 0.012 + 0.032 * sqrt(windStrength) + 0.03 * raining;
+          transformed += shiver * size * sin(windPhase * vec3(4.1, 5.3, 4.7) + own * 2.0 + position.yzx * 7.0);` : ''}
+        #endif`);
+    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
+  };
+  material.customProgramCacheKey = () => `tree${material.type}${leafy}`;
   return material;
 }
 

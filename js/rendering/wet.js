@@ -19,6 +19,8 @@ export const wetUniforms = {
   // Shadows of drifting clouds: how far they have moved, and how dark they are.
   cloudDrift: { value: new THREE.Vector2() },
   cloudShade: { value: 0 },
+  // How much of the sky they fill.
+  cloudCover: { value: 0 },
 };
 
 const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -65,6 +67,7 @@ const SHARED = `
   uniform float landSize;
   uniform vec2 cloudDrift;
   uniform float cloudShade;
+  uniform float cloudCover;
   float wetHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float wetNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -75,7 +78,7 @@ const SHARED = `
   float underCloud(vec2 at) {
     if (cloudShade < 0.01) return 1.0;
     vec2 p = at * 0.085 + cloudDrift;
-    return 1.0 - 0.3 * cloudShade * smoothstep(0.56, 0.72, wetNoise(p) * 0.75 + wetNoise(p * 2.7) * 0.25);
+    return 1.0 - 0.36 * cloudShade * smoothstep(0.7 - cloudCover * 0.5, 0.84 - cloudCover * 0.42, wetNoise(p) * 0.75 + wetNoise(p * 2.7) * 0.25);
   }`;
 
 const SMOOTHER = 'roughnessFactor = mix(roughnessFactor, 0.32, shine);';

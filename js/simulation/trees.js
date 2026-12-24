@@ -95,6 +95,8 @@ export function createTree(rng, kind, share = 0, growth = 0) {
     grew: 0,
     health: 85,
     disease: 0,
+    // Share of its limbs that storms have torn off.
+    broken: 0,
     dead: 0,
     cause: null,
     wood: 1,
@@ -156,7 +158,8 @@ function grow(world, x, y, tree, rng, report, occupied) {
   tree.health += (natural - tree.health) * (natural < tree.health ? FOREST.decline : FOREST.recovery);
   const battered = forest.storm * FOREST.stormDamage * species.frailty * (tree.growth * 0.8 + 0.2);
   tree.health = clamp(tree.health - battered, 0, 100);
-  // Storms break off twigs and branches.
+  // Storms break off twigs and branches, which grow back slowly.
+  tree.broken = clamp((tree.broken ?? 0) + battered * FOREST.breaking - FOREST.regrowth * score * forest.warmth);
   cellAt(world, x, y).litter += battered * 0.0015 * tree.growth;
 
   if (tree.disease > 0) {
@@ -170,6 +173,12 @@ function grow(world, x, y, tree, rng, report, occupied) {
     if (rng.next() < risk) { tree.disease = FOREST.diseaseStart; report('treeSick'); }
   }
 
+  const shaky = tree.health < FOREST.weak || lived > FOREST.oldFrom;
+  if (shaky && forest.storm >= 2 && tree.growth >= FOREST.mature && rng.next() < FOREST.blownDown * species.frailty) {
+    // It lies on the ground at once, instead of standing dead first.
+    tree.wood = FOREST.falls;
+    return die(world, tree, 'storm', report);
+  }
   if (tree.age >= tree.lifespan) return die(world, tree, 'age', report);
   if (tree.health < FOREST.dying && rng.next() < FOREST.dyingChance * (1 - tree.health / FOREST.dying) + 0.02) {
     const { lacks } = conditionsFor(world, x, y, tree.kind, height);

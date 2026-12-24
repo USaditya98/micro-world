@@ -20,7 +20,7 @@ const isValidAnimal = (world, o) => Object.hasOwn(SPECIES, o.speciesId)
   && canBeAt(world, SPECIES[o.speciesId], o.x, o.y);
 
 const isValidTree = (tree) => tree === null || (Object.hasOwn(TREES, tree.kind)
-  && finite(tree.turn, tree.build, tree.age, tree.lifespan, tree.growth, tree.grew, tree.health, tree.disease, tree.dead, tree.wood, tree.nuts ?? 1));
+  && finite(tree.turn, tree.build, tree.age, tree.lifespan, tree.growth, tree.grew, tree.health, tree.disease, tree.dead, tree.wood, tree.nuts ?? 1, tree.broken ?? 0));
 
 const isValidFish = (world, o) => Object.hasOwn(FISH, o.speciesId)
   && typeof o.id === 'string' && typeof o.alive === 'boolean' && o.trail.length > 0
@@ -45,7 +45,8 @@ export function isValidWorld(w) {
       && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.nutrients, c.litter, c.fungi, c.algae, c.puddle, c.soak, c.grass, c.grassMax) && (c.river === undefined || finite(c.river)) && isValidTree(c.tree))
       && finite(w.rngState, w.speed, w.nextId, w.clock.tick, w.clock.day, w.clock.hour)
       && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
-      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet)
+      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet, w.weather.cloud ?? 0)
+      && (!w.weather.next || (Object.hasOwn(WEATHER, w.weather.next.type) && finite(w.weather.next.strength)))
       && finite(w.water.level, w.water.shore, w.water.temperature, w.water.ice) && typeof w.water.frozen === 'boolean'
       && finite(w.forest.warmth, w.forest.light, w.forest.storm)
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))

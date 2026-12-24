@@ -17,7 +17,7 @@ import { createSky } from './sky.js';
 import { createTracks } from './tracks.js';
 import { createRiverView } from './river.js';
 import { createTerrain, surfaceHeight } from './terrain.js';
-import { createFallingLeaves, createTrees, fadeTrees } from './trees.js';
+import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
 import { createWind } from './wind.js';
@@ -35,9 +35,10 @@ const SKY = [
 ].map((k) => ({ ...k, sky: new THREE.Color(k.sky), sun: new THREE.Color(k.sun) }));
 
 // How much clouds hide the sun, from 0 to 1.
-const gloomOf = (weather) => ({ sunny: 0, drought: 0, cloudy: 0.5, storm: 0.97 }[weather.type] ?? 1.15 - lightOf(weather) * 0.85);
+const gloomOf = (weather) => (1 - lightOf(weather)) * 1.49;
 const HAZE = new THREE.Color('#ecd6a0');
 const CLOUD = new THREE.Color('#93a0a6');
+const STORM = new THREE.Color('#5d6a75');
 // Mist starts to rise when it rains harder than this.
 const MIST_FROM = 0.6;
 // While land is being dug or painted, it is redrawn at most this often.
@@ -72,6 +73,8 @@ export function createRenderer(canvas, { onLightning }) {
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
   sun.shadow.mapSize.setScalar(touch ? 1024 : 2048);
+  // Redrawn every other frame, which nobody sees and saves a lot of work.
+  sun.shadow.autoUpdate = false;
   sun.shadow.normalBias = 0.06;
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 130 });
   scene.add(ambient, sun, sun.target);
@@ -101,7 +104,7 @@ export function createRenderer(canvas, { onLightning }) {
   scene.add(brush);
   const precipitation = createPrecipitation();
   scene.add(precipitation.group);
-  const heavens = createSky();
+  const heavens = createSky({ detail: touch ? 0.5 : 1 });
   scene.add(heavens.clouds, heavens.dome);
   const tracks = createTracks();
   scene.add(tracks.mesh);
@@ -111,6 +114,8 @@ export function createRenderer(canvas, { onLightning }) {
   scene.add(wind.group);
   const leaves = createFallingLeaves();
   scene.add(leaves.mesh);
+  const drips = createDrips();
+  scene.add(drips.points);
   const water = createWaterView();
   const river = createRiverView(water);
   const fishView = createFishView();
@@ -173,7 +178,7 @@ export function createRenderer(canvas, { onLightning }) {
 
   // Small plants and weather would hide the colours of Blueprint Mode.
   function showDetails() {
-    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, drips.points, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
     heatmap.mesh.visible = blueprint;
   }
 
@@ -210,6 +215,7 @@ export function createRenderer(canvas, { onLightning }) {
     scene.add(herd.group);
     fishView.clear();
     leaves.clear();
+    drips.clear();
     water.reset();
     precipitation.clear();
     wind.reset(world, calm.matches);
@@ -305,11 +311,13 @@ export function createRenderer(canvas, { onLightning }) {
     const { background } = scene;
     // Cloud takes its brightness from the sky, so nights stay dark.
     const brightness = Math.max(background.r, background.g, background.b);
-    cloud.copy(CLOUD).multiplyScalar(brightness * 1.25);
+    cloud.copy(CLOUD).lerp(STORM, THREE.MathUtils.smoothstep(sky.gloom, 0.6, 0.95)).multiplyScalar(brightness * 1.25);
     background.lerp(cloud, sky.gloom * 0.8);
     cloud.copy(HAZE).multiplyScalar(brightness);
     background.lerp(cloud, sky.haze * 0.45);
     sun.intensity *= 1 - sky.gloom * 0.7;
+    // Clouds spread the light, so shadows turn faint.
+    sun.shadow.intensity = 1 - sky.gloom * 0.75;
     ambient.intensity *= 1 - sky.gloom * 0.15;
     const { flash } = sky;
     ambient.intensity += flash * 1.8;
@@ -322,8 +330,11 @@ export function createRenderer(canvas, { onLightning }) {
     sky.last = time;
     wind.update(world, dt, calm.matches);
     trees.animate(dt);
-    if (!calm.matches && !blueprint) leaves.update(world, trees, dt, wind.strength);
     const snowing = isSnowing(weather);
+    if (!calm.matches && !blueprint) {
+      leaves.update(world, trees, dt, wind.strength);
+      drips.update(world, trees, dt, snowing ? 0 : wetUniforms.wetness.value);
+    }
     sky.passed = dt;
     precipitation.update(weather.rain, snowing, dt, { wind: wind.strength, detail, pixel: pixelSize() });
     const ease = Math.min(1, dt * 1.5);
@@ -373,8 +384,9 @@ export function createRenderer(canvas, { onLightning }) {
     else {
       const hour = menu ? MENU_HOUR : (world.clock.hour + progress) % 24;
       const night = Math.max(THREE.MathUtils.smoothstep(hour, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep(hour, 4.8, 6.6));
-      heavens.clouds.visible = heavens.dome.visible = !menu;
-      heavens.update(world, sky.passed ?? 0, time, { camera, sun, night, gloom: sky.gloom, wind: wind.strength, still: calm.matches, dots: renderer.getPixelRatio() });
+      heavens.clouds.visible = true;
+      heavens.dome.visible = !menu;
+      heavens.update(world, sky.passed ?? 0, time, { camera, sun, night, gloom: sky.gloom, wind: wind.strength, sky: scene.background, flash: sky.flash, still: calm.matches, dots: renderer.getPixelRatio(), menu });
       tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 + sun.intensity * 0.25));
       if (menu) tracks.mesh.visible = false;
     }
@@ -391,8 +403,10 @@ export function createRenderer(canvas, { onLightning }) {
     keepSmooth(now);
     pace.frame += 1;
     if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
-      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, brush, marker, heatmap.mesh]);
+      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, brush, marker, heatmap.mesh]);
     }
+    // Not during reflections, which leave out some of what casts a shadow.
+    sun.shadow.needsUpdate = pace.frame % (pace.average > 20 ? 3 : 2) === 0;
     renderer.render(scene, camera);
   }
 
