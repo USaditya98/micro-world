@@ -24,6 +24,7 @@
         <button type="button" id="play"></button>
         <div id="speeds" role="group" aria-label="Speed"></div>
       </div>
+      <button type="button" id="level" class="chip" aria-controls="goal" hidden></button>
       <div class="cluster" id="counts" role="group" aria-label="Population"></div>
       <div class="cluster" id="now">
         <span id="clock"></span>
@@ -31,12 +32,16 @@
       </div>
       <div class="cluster">
         <span id="save" role="status"></span>
+        <button type="button" id="music"></button>
+        <button type="button" id="sound"></button>
         <button type="button" id="edit" aria-pressed="false"></button>
         <button type="button" id="new"></button>
       </div>
     </header>
 
     <div id="cards">
+      <section class="panel" id="goal" aria-label="Level goal" hidden></section>
+
       <section class="panel" id="population" aria-label="Population graph" hidden></section>
 
       <section class="panel" id="animal" aria-label="Selected animal" hidden>
@@ -62,10 +67,12 @@
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title">Create a new world?</h2>
-      <p>This replaces your current forest and its animals. You can't undo it.</p>
+      <p><strong>Levels</strong> starts small, with only rabbits. Reach goals to add land and unlock animals. <strong>Free play</strong> gives you the whole forest and every animal.</p>
+      <p>Either one replaces your current forest. You can't undo it.</p>
       <div class="actions">
         <button value="cancel">Keep this world</button>
-        <button value="create" class="primary">Create new world</button>
+        <button value="free">Free play</button>
+        <button value="levels" class="primary">Start levels</button>
       </div>
     </form>
   </dialog>

@@ -1,9 +1,10 @@
 import { WATER_LEVEL } from '../config.js';
 import { createRng } from '../core/rng.js';
 import { SPECIES } from '../data/species.js';
+import { isUnlocked, levelOf, restartGoal } from '../simulation/levels.js';
 import { countPopulation, createAnimal } from '../simulation/organism.js';
 import { scarcerSex } from '../simulation/reproduction.js';
-import { canBeAt, cellAt, index, inside, isWalkable, terrainChanged } from './grid.js';
+import { canBeAt, cellAt, inBounds, index, inside, isWalkable, terrainChanged } from './grid.js';
 import { createTree, naturalGrass, setGround } from './ground.js';
 
 const MAX_UNDO = 50;
@@ -115,6 +116,7 @@ export function createEditor(world) {
     // The operations below return null on success, or why nothing happened.
     placeAnimal(speciesId, x, y) {
       const species = SPECIES[speciesId];
+      if (!isUnlocked(world, speciesId)) return `${species.plural} unlock at level ${levelOf(speciesId)}.`;
       if (!canBeAt(world, species, x, y)) return `A ${species.name.toLowerCase()} needs open land to stand on.`;
       if (countPopulation(world)[speciesId] >= species.maxPopulation) {
         return `This forest is full: ${species.maxPopulation} ${species.plural.toLowerCase()} is the most it can hold.`;
@@ -125,6 +127,7 @@ export function createEditor(world) {
       }));
       world.organisms.push(animal);
       change.added.add(animal.id);
+      restartGoal(world, speciesId);
       return null;
     },
 
@@ -175,7 +178,8 @@ export function createEditor(world) {
           if (!change.heights.has(at)) change.heights.set(at, before);
           world.heights[at] = after;
           for (const [ox, oy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
-            if (inside(world, i + ox, j + oy)) touched.add(index(world, i + ox, j + oy));
+            // Land not joined yet shares these corners, so it has to follow.
+            if (inBounds(world, i + ox, j + oy)) touched.add(index(world, i + ox, j + oy));
           }
         }
       }

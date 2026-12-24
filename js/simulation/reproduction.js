@@ -1,5 +1,5 @@
 import { BODY, SPECIES } from '../data/species.js';
-import { cellAt, distance, isWalkable, mainland } from '../world/grid.js';
+import { cellAt, distance, inside, isWalkable, mainland } from '../world/grid.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
 
@@ -106,8 +106,7 @@ export function welcomeStrays(ctx) {
   for (const species of Object.values(SPECIES)) {
     const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
     if (male + female === 0 || (male && female) || rng.next() >= ARRIVAL_CHANCE) continue;
-    const last = world.size - 1;
-    const edge = mainland(world).filter((p) => p.x === 0 || p.y === 0 || p.x === last || p.y === last);
+    const edge = mainland(world).filter(({ x, y }) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([i, j]) => !inside(world, i, j)));
     if (!edge.length) continue;
     const stray = createAnimal(world, rng, species.id, edge[rng.int(0, edge.length - 1)], { sex: male ? 'female' : 'male', age: species.maturity });
     ctx.born.push(stray);

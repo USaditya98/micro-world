@@ -1,3 +1,4 @@
+import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor } from '../world/editor.js';
 import { setIcon } from './icons.js';
 
@@ -98,6 +99,12 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   }
 
   function refresh(message) {
+    for (const id of world ? ANIMALS : []) {
+      const open = isUnlocked(world, id);
+      tools.get(id).disabled = !open;
+      tools.get(id).title = open ? '' : `Unlocks at level ${levelOf(id)}`;
+      if (!open && tool === id) tool = 'rabbit';
+    }
     for (const [id, node] of tools) node.setAttribute('aria-pressed', String(id === tool));
     for (const [node, value] of sizes) {
       node.setAttribute('aria-pressed', String(value === radius && !SINGLE_CELL.includes(tool)));

@@ -30,6 +30,8 @@ function bone(parent, x, y, z, parts) {
   return node;
 }
 
+// size keeps the animals in proportion to each other and to the trees. Small ones
+// are a little larger than life, so they can still be seen.
 // Models face +Z with the ground at y = 0. Each returns its movable bones and a
 // pose function; the herd copies the posed rig once per animal.
 function rabbit() {
@@ -62,9 +64,9 @@ function rabbit() {
   });
   return {
     root,
-    size: 1.25,
-    markerAt: 1.75,
-    hop: 0.3,
+    size: 0.55,
+    markerAt: 0.95,
+    hop: 0.14,
     pose({ state, moving, stride, time }) {
       const resting = state === 'rest';
       const down = state === 'eat' || state === 'drink';
@@ -106,9 +108,9 @@ function fox() {
   ]));
   return {
     root,
-    size: 1.45,
-    markerAt: 1.75,
-    hop: 0.07,
+    size: 0.8,
+    markerAt: 1.15,
+    hop: 0.04,
     pose({ state, moving, stride, time }) {
       const resting = state === 'rest';
       const down = state === 'eat' || state === 'drink';
@@ -161,9 +163,9 @@ function deer() {
   ]));
   return {
     root,
-    size: 1.4,
-    markerAt: 2.7,
-    hop: 0.1,
+    size: 0.95,
+    markerAt: 1.95,
+    hop: 0.07,
     pose({ state, moving, stride, time, antlered }) {
       const resting = state === 'rest';
       const down = state === 'eat' || state === 'drink';
@@ -204,8 +206,8 @@ function owl() {
   ]));
   return {
     root,
-    size: 1.3,
-    markerAt: 1.5,
+    size: 0.62,
+    markerAt: 0.95,
     hop: 0,
     pose({ state, flying, time }) {
       const flap = Math.sin(time * 9) * 0.55;

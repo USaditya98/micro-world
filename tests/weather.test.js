@@ -6,6 +6,7 @@ import { forceWeather, seasonOf, weatherName } from '../js/simulation/weather.js
 import { generateWorld } from '../js/world/generator.js';
 import { isDamp } from '../js/world/grid.js';
 import { isValidWorld } from '../js/world/validate.js';
+import { levelsFor } from '../js/audio/mixer.js';
 import { alive, run } from './helpers.js';
 
 const empty = (seed) => Object.assign(generateWorld(seed), { organisms: [] });
@@ -83,4 +84,13 @@ test('a long drought thins out the rabbits', () => {
     return alive(run(world, 24 * 24), 'rabbit').length;
   };
   assert.ok(after('drought') < after(null) * 0.8);
+});
+
+test('sound follows the weather, and stops with the simulation', () => {
+  const heard = (type, temperature = 12, running = true) => levelsFor({ type, temperature }, running);
+  assert.ok(heard('storm').wind > heard('rain').wind && heard('rain').wind > heard('sunny').wind);
+  assert.ok(heard('storm').rain > heard('rain').rain);
+  assert.equal(heard('sunny').rain, 0);
+  assert.equal(heard('rain', -3).rain, 0, 'snow is silent');
+  assert.deepEqual(heard('storm', 12, false), { wind: 0, rain: 0 });
 });

@@ -1,7 +1,11 @@
 import { CLIMATE } from '../data/climate.js';
+import { BOARD, PIECE } from '../data/levels.js';
 
 export const index = (world, x, y) => y * world.size + x;
-export const inside = (world, x, y) => x >= 0 && y >= 0 && x < world.size && y < world.size;
+export const inBounds = (world, x, y) => x >= 0 && y >= 0 && x < world.size && y < world.size;
+export const pieceAt = (x, y) => Math.floor(y / PIECE) * BOARD + Math.floor(x / PIECE);
+// In levels the whole board exists from the start, but only owned pieces are land.
+export const inside = (world, x, y) => inBounds(world, x, y) && (!world.levels || world.levels.owned.includes(pieceAt(x, y)));
 export const cellAt = (world, x, y) => (inside(world, x, y) ? world.cells[index(world, x, y)] : null);
 export const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
@@ -13,11 +17,12 @@ export function isWalkable(world, x, y) {
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
-// Whether an animal may be here at all. Flyers can be anywhere on the map.
-export const canBeAt = (world, species, x, y) => (species.flies ? inside(world, x, y) : isWalkable(world, x, y));
+// Whether an animal may be here at all. Flyers may also cross
+// the gap between pieces of land.
+export const canBeAt = (world, species, x, y) => (species.flies ? inBounds(world, x, y) : isWalkable(world, x, y));
 
-// Where animals can walk and drink and where soil stays damp, worked out once per world because terrain
-// is fixed. Anything that edits terrain must call terrainChanged afterwards.
+// Where animals can walk and drink and where soil stays damp, worked out once
+// because terrain rarely changes. Edits and new land must call terrainChanged.
 const navigation = new WeakMap();
 export const terrainChanged = (world) => navigation.delete(world.cells);
 
@@ -35,6 +40,7 @@ function navigationFor(world) {
     return {
       x,
       y,
+      land: inside(world, x, y),
       next: steps.map(([dx, dy]) => index(world, x + dx, y + dy)),
       // Water blocks walking, so animals drink from a land cell beside it.
       shore: open(0, 0) && [...ORTHOGONAL, ...DIAGONAL].some(([dx, dy]) => cellAt(world, x + dx, y + dy)?.type === 'water'),
@@ -55,6 +61,7 @@ function nearWater(world, x, y) {
   return false;
 }
 
+export const isLand = (world, i) => navigationFor(world)[i].land;
 export const isDamp = (world, i) => navigationFor(world)[i].damp;
 export const isShore = (world, x, y) => navigationFor(world)[index(world, x, y)].shore;
 
@@ -88,6 +95,18 @@ export function findPath(world, start, isGoal, maxDistance = Infinity) {
     }
   }
   return null;
+}
+
+// The middle of the land and how far it reaches, in cells.
+export function landBounds(world) {
+  if (!world.levels) return { x: world.size / 2, y: world.size / 2, radius: Math.hypot(world.size, world.size) / 2 };
+  const cols = world.levels.owned.map((p) => p % BOARD), rows = world.levels.owned.map((p) => Math.floor(p / BOARD));
+  const left = Math.min(...cols), right = Math.max(...cols) + 1, top = Math.min(...rows), bottom = Math.max(...rows) + 1;
+  return {
+    x: ((left + right) / 2) * PIECE,
+    y: ((top + bottom) / 2) * PIECE,
+    radius: (Math.hypot(right - left, bottom - top) / 2) * PIECE,
+  };
 }
 
 // The largest connected piece of land, where every animal can reach every other.

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
+import { cellAt, landBounds } from '../world/grid.js';
+import { createEdges } from './edges.js';
 import { createHerd } from './herd.js';
 import { isSnowing } from '../simulation/weather.js';
 import { createGrass, createScenery, tintPlants } from './plants.js';
 import { createPrecipitation } from './precipitation.js';
 import { createTerrain } from './terrain.js';
+import { createWind } from './wind.js';
 
 // Sky and light at key hours; values in between are blended.
 const SKY = [
@@ -26,7 +29,7 @@ const HAZE = new THREE.Color('#ecd6a0');
 const CLOUD = new THREE.Color('#93a0a6');
 const FLASH_SECONDS = 0.45;
 
-export function createRenderer(canvas) {
+export function createRenderer(canvas, { onLightning }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
   const scene = new THREE.Scene();
@@ -34,7 +37,7 @@ export function createRenderer(canvas) {
   const camera = new THREE.PerspectiveCamera(32, 1, 1, 300);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
-  controls.minDistance = 7;
+  controls.minDistance = 4;
   controls.maxDistance = 170;
   controls.minPolarAngle = 0.15;
   controls.maxPolarAngle = 1.42;
@@ -69,6 +72,10 @@ export function createRenderer(canvas) {
   scene.add(brush);
   const precipitation = createPrecipitation();
   scene.add(precipitation.group);
+  const wind = createWind();
+  scene.add(wind.group);
+  const edges = createEdges();
+  scene.add(edges.group);
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const sky = { gloom: 0, haze: 0, last: 0, nextFlash: 5, flash: 0 };
   const cloud = new THREE.Color();
@@ -93,6 +100,8 @@ export function createRenderer(canvas) {
 
   function setWorld(next) {
     world = next;
+    fitSun();
+    edges.show(world, []);
     buildGround();
     if (herd) {
       scene.remove(herd.group);
@@ -101,17 +110,30 @@ export function createRenderer(canvas) {
     herd = createHerd();
     scene.add(herd.group);
     precipitation.clear();
+    wind.reset(world, calm.matches);
     sky.gloom = GLOOM[world.weather.type];
     sky.haze = world.weather.type === 'drought' ? 1 : 0;
     resetView();
   }
 
+  // Shadows cover just the land, so they stay crisp on a small map.
+  function fitSun() {
+    const { x, y, radius } = landBounds(world);
+    const reach = radius + 2;
+    sun.target.position.set(x - world.size / 2, 0, y - world.size / 2);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
+
   function resetView() {
     following = false;
+    const { x, y, radius } = landBounds(world);
     // Step back to fit the slab. Narrow phones crop its corners slightly so it stays readable.
-    const distance = Math.min(150, 74 * Math.max(1, 1.65 / camera.aspect));
-    controls.target.set(0, 0, 0);
-    camera.position.set(0.62, 0.62, 0.78).normalize().multiplyScalar(distance);
+    // In levels, leave room beside the land for the squares that can be added.
+    const fit = (radius + (world.levels ? 7 : 0)) * 2.62;
+    const distance = Math.min(160, fit * Math.max(1, 1.65 / camera.aspect));
+    controls.target.set(x - world.size / 2, 0, y - world.size / 2);
+    camera.position.set(0.62, 0.62, 0.78).normalize().multiplyScalar(distance).add(controls.target);
     controls.update();
   }
 
@@ -136,7 +158,7 @@ export function createRenderer(canvas) {
     // By day the sun crosses the sky; by night a fixed moon takes over.
     const day = Math.min(1, Math.max(0, (hour - 5.5) / 14));
     const angle = Math.PI * (0.16 + day * 0.68);
-    sun.position.set(Math.cos(angle) * 55, Math.sin(angle) * 55, 22);
+    sun.position.set(Math.cos(angle) * 55, Math.sin(angle) * 55, 22).add(sun.target.position);
   }
 
   // Clouds, drought haze and lightning, layered over the time of day.
@@ -162,12 +184,14 @@ export function createRenderer(canvas) {
     const { weather } = world;
     const dt = Math.max(0, time - sky.last);
     sky.last = time;
-    precipitation.update(world, DOWNPOUR[weather.type] ?? 0, isSnowing(weather), dt, time);
+    wind.update(world, dt, calm.matches);
+    precipitation.update(world, DOWNPOUR[weather.type] ?? 0, isSnowing(weather), dt, time, wind.strength);
     sky.flash = Math.max(0, sky.flash - dt);
-    if (weather.type !== 'storm' || calm.matches || dt === 0) return;
+    if (weather.type !== 'storm' || dt === 0) return;
     sky.nextFlash -= dt;
     if (sky.nextFlash > 0) return;
-    sky.flash = FLASH_SECONDS;
+    if (!calm.matches) sky.flash = FLASH_SECONDS;
+    onLightning();
     sky.nextFlash = 5 + Math.random() * 7;
   }
 
@@ -188,6 +212,7 @@ export function createRenderer(canvas) {
     target.set(THREE.MathUtils.clamp(target.x, -reach, reach), THREE.MathUtils.clamp(target.y, 0, 5), THREE.MathUtils.clamp(target.z, -reach, reach));
     camera.position.add(shift.subVectors(target, shift));
     controls.update();
+    edges.update(performance.now() / 1000, calm.matches);
     moveWeather(time);
     light((world.clock.hour + progress) % 24);
     renderer.render(scene, camera);
@@ -199,7 +224,7 @@ export function createRenderer(canvas) {
     let found = null;
     for (const [id, { position }] of herd.entries()) {
       projected.copy(position);
-      projected.y += 0.4;
+      projected.y += 0.25;
       projected.project(camera);
       if (Math.abs(projected.z) > 1) continue;
       const dx = box.left + (projected.x + 1) / 2 * box.width - clientX;
@@ -223,7 +248,23 @@ export function createRenderer(canvas) {
     const { cells } = hit.object.userData;
     if (cells) return cells[hit.instanceId];
     const limit = (v) => Math.min(world.size - 1, Math.max(0, Math.floor(v + world.size / 2)));
-    return { x: limit(hit.point.x), y: limit(hit.point.z) };
+    const cell = { x: limit(hit.point.x), y: limit(hit.point.z) };
+    return cellAt(world, cell.x, cell.y) ? cell : null;
+  }
+
+  // Finds the glowing square under a point, unless land is in front of it.
+  function pickEdge(clientX, clientY) {
+    if (!edges.plates.length) return null;
+    const box = canvas.getBoundingClientRect();
+    pointer.set((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2);
+    raycaster.setFromCamera(pointer, camera);
+    const [hit] = raycaster.intersectObjects([...edges.plates, ...terrain.surfaces], false);
+    return hit?.object.userData.piece ?? null;
+  }
+
+  function hoverEdge(piece) {
+    edges.hover(piece);
+    canvas.style.cursor = piece === null ? '' : 'pointer';
   }
 
   function showBrush(cells) {
@@ -251,7 +292,7 @@ export function createRenderer(canvas) {
     following = on;
     if (!on) return;
     const offset = camera.position.clone().sub(controls.target);
-    if (offset.length() > 13) camera.position.copy(controls.target).add(offset.setLength(13));
+    if (offset.length() > 9) camera.position.copy(controls.target).add(offset.setLength(9));
   }
 
   new ResizeObserver(resize).observe(canvas);
@@ -263,6 +304,9 @@ export function createRenderer(canvas) {
     resetView,
     pick,
     pickCell,
+    pickEdge,
+    hoverEdge,
+    showEdges: (pieces) => edges.show(world, pieces),
     showBrush,
     setEditing,
     groundEdited: () => { groundChanged = true; },

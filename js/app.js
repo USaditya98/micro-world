@@ -1,20 +1,27 @@
+import { createSound } from './audio/sound.js';
 import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
 import { countPopulation } from './simulation/organism.js';
+import { addLand, availablePieces } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createGodMode } from './ui/god-mode.js';
 import { setIcon } from './ui/icons.js';
+import { createLevelPanel } from './ui/level-panel.js';
 import { createPopulationPanel } from './ui/population-panel.js';
-import { generateWorld } from './world/generator.js';
+import { generateLevels, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
+
+const sound = createSound();
 
 let world;
 let view;
 let updatePopulation;
+let updateLevel;
+let edgesShown = '';
 let godMode;
 let unsaved = false;
 let saveTimer = 0;
@@ -100,6 +107,7 @@ function showWorld(next) {
   accumulator = 0;
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
   selectedId = null;
+  edgesShown = '';
   view.setWorld(world);
   godMode.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
@@ -118,6 +126,27 @@ function updatePanels() {
   if (selectedId && !selected()) select(null);
   else showCard();
   updatePopulation(world, countPopulation(world));
+  updateLevel(world);
+  updateEdges();
+}
+
+// The squares appear once a level is complete, and make way for God Mode.
+function updateEdges() {
+  const pieces = godMode.on ? [] : availablePieces(world);
+  if (edgesShown === pieces.join()) return;
+  edgesShown = pieces.join();
+  view.showEdges(pieces);
+  if (!pieces.length && !godMode.on) view.hoverEdge(null);
+}
+
+function growLand(piece) {
+  if (!addLand(world, piece)) return;
+  const wasRunning = running;
+  const speed = world.speed;
+  showWorld(world);
+  setSpeed(speed);
+  setRunning(wasRunning);
+  save();
 }
 
 function frame(now) {
@@ -140,6 +169,7 @@ function frame(now) {
     }
     if (now - lastSave > AUTOSAVE_MS) save();
   }
+  sound.update(world, running);
   godMode.update(now);
   view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on ? null : selectedId);
 }
@@ -150,14 +180,28 @@ function bindPicking(canvas) {
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
     if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
+    const piece = view.pickEdge(event.clientX, event.clientY);
+    if (piece !== null) return growLand(piece);
     const id = view.pick(event.clientX, event.clientY);
     if (id) select(id);
+    return undefined;
+  });
+  canvas.addEventListener('pointermove', (event) => {
+    if (edgesShown && !event.buttons) view.hoverEdge(view.pickEdge(event.clientX, event.clientY));
   });
 }
 
 function bindControls() {
   updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
+  updateLevel = createLevelPanel({ button: $('level'), panel: $('goal') });
   setIcon($('new'), 'plus', 'New world');
+  const showSound = () => {
+    setIcon($('sound'), sound.isMuted('weather') ? 'muted' : 'sound', sound.isMuted('weather') ? 'Turn weather sounds on' : 'Mute weather sounds');
+    setIcon($('music'), sound.isMuted('music') ? 'musicOff' : 'music', sound.isMuted('music') ? 'Turn music on' : 'Mute music');
+  };
+  showSound();
+  $('sound').addEventListener('click', () => { sound.toggle('weather'); showSound(); });
+  $('music').addEventListener('click', () => { sound.toggle('music'); showSound(); });
   setIcon($('deselect'), 'close', 'Close');
   for (const speed of SPEEDS) {
     const button = document.createElement('button');
@@ -201,13 +245,19 @@ function bindControls() {
       $('edit').setAttribute('aria-pressed', String(on));
       if (on && following) setFollowing(false);
       showCard();
+      updateEdges();
     },
   });
   $('edit').addEventListener('click', () => godMode.toggle());
-  $('new').addEventListener('click', () => $('confirm').showModal());
+  $('new').addEventListener('click', () => {
+    // Escape leaves the last answer in place, so clear it first.
+    $('confirm').returnValue = '';
+    $('confirm').showModal();
+  });
   $('confirm').addEventListener('close', () => {
-    if ($('confirm').returnValue !== 'create') return;
-    showWorld(generateWorld(newSeed()));
+    const create = { levels: generateLevels, free: generateWorld }[$('confirm').returnValue];
+    if (!create) return;
+    showWorld(create(newSeed()));
     save();
   });
   window.addEventListener('keydown', (event) => {
@@ -221,7 +271,7 @@ function bindControls() {
 
 async function start() {
   try {
-    view = createRenderer($('world'));
+    view = createRenderer($('world'), { onLightning: sound.thunder });
   } catch (error) {
     console.error(error);
     $('message').textContent = 'This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.';
@@ -235,7 +285,7 @@ async function start() {
     console.error('Load failed', error);
   }
   bindControls();
-  showWorld(saved ?? generateWorld(newSeed()));
+  showWorld(saved ?? generateLevels(newSeed()));
   if (saved) $('save').textContent = 'Saved';
   else save();
   document.body.classList.add('ready');

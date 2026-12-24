@@ -1,4 +1,5 @@
 import { SPECIES } from '../data/species.js';
+import { isUnlocked } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
 
@@ -102,7 +103,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     const { button } = chips.find(({ species }) => species.id === openId);
     const area = panel.parentElement.getBoundingClientRect();
     const left = button.getBoundingClientRect().left - area.left;
-    panel.style.marginLeft = `${Math.max(0, Math.min(left, area.width - panel.offsetWidth))}px`;
+    panel.style.left = `${Math.max(0, Math.min(left, area.width - panel.offsetWidth))}px`;
   }
 
   function hover(i) {
@@ -126,10 +127,11 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   function drawTable() {
     if (!details.open || !openId) return;
     const daily = history.filter((p) => (p.tick + 8) % 24 < 6).slice(-30).reverse();
-    const head = el('tr', {}, el('th', { textContent: 'Day' }), ...chips.map(({ species }) => el('th', { textContent: species.plural })));
+    const known = chips.filter(({ button }) => !button.hidden);
+    const head = el('tr', {}, el('th', { textContent: 'Day' }), ...known.map(({ species }) => el('th', { textContent: species.plural })));
     table.replaceChildren(head, ...daily.map((p) => el('tr', {},
       el('td', { textContent: Math.floor((p.tick + 8) / 24) + 1 }),
-      ...chips.map(({ species }) => el('td', { textContent: p[species.id] })))));
+      ...known.map(({ species }) => el('td', { textContent: p[species.id] })))));
   }
 
   function draw() {
@@ -157,10 +159,12 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, count, button } of chips) {
       const n = counts[species.id];
+      button.hidden = !isUnlocked(world, species.id);
       count.textContent = n;
       button.classList.toggle('gone', n === 0);
       button.title = n ? `Show the ${species.plural.toLowerCase()} graph` : `No ${species.plural.toLowerCase()} left. Show the graph`;
     }
-    draw();
+    if (openId && !isUnlocked(world, openId)) open(null);
+    else draw();
   };
 }

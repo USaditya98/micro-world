@@ -1,5 +1,5 @@
 import { BODY, GRASS, SPECIES } from '../data/species.js';
-import { cellAt, findPath, isShore, isWalkable } from '../world/grid.js';
+import { cellAt, findPath, isLand, isShore, isWalkable } from '../world/grid.js';
 import { flee, hunt, nearestThreat } from './hunting.js';
 import { fly, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
@@ -42,7 +42,7 @@ const isDay = (hour) => hour >= 6 && hour < 19;
 
 // Heads for the nearest tree and sleeps there, or on the ground if none is left.
 function roost(world, animal, species) {
-  if (cellAt(world, animal.x, animal.y).tree) return rest(animal, species);
+  if (cellAt(world, animal.x, animal.y)?.tree) return rest(animal, species);
   const perch = nearestCell(world, animal, (cell) => cell.tree)
     ?? nearestCell(world, animal, (cell) => cell.type !== 'water');
   if (!perch || (perch.x === animal.x && perch.y === animal.y)) return rest(animal, species);
@@ -56,7 +56,7 @@ function nearestCell(world, from, suits) {
   world.cells.forEach((cell, i) => {
     const x = i % world.size, y = Math.floor(i / world.size);
     const d = Math.hypot(x - from.x, y - from.y);
-    if (d < bestDistance && suits(cell)) { best = { x, y }; bestDistance = d; }
+    if (d < bestDistance && isLand(world, i) && suits(cell)) { best = { x, y }; bestDistance = d; }
   });
   return best;
 }

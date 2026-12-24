@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+import { WEATHER } from '../data/climate.js';
+import { landBounds } from '../world/grid.js';
+
+export const WIND_DIRECTION = new THREE.Vector2(0.86, 0.51);
+
+const uniforms = {
+  windPhase: { value: 0 },
+  windStrength: { value: 0 },
+  windDirection: { value: WIND_DIRECTION },
+};
+
+// Makes instanced plants bend with the wind, more towards the top. The bend is
+// worked out on the graphics card, so it costs the same for one tree or hundreds.
+export function swayInWind(material, flex) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        uniform float windPhase;
+        uniform float windStrength;
+        uniform vec2 windDirection;`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+          vec3 root = instanceMatrix[3].xyz;
+          // Gusts roll across the land, with a quicker flutter on top.
+          float gust = 0.55 + 0.45 * sin(windPhase - dot(root.xz, windDirection) * 0.35);
+          float flutter = 0.22 * sin(windPhase * 2.7 + root.x * 3.1 + root.z * 2.3);
+          float bend = ${flex.toFixed(3)} * windStrength * (gust + flutter) * position.y * position.y;
+          // Plants are turned at random, but all lean the same way.
+          vec3 lean = vec3(windDirection.x, 0.0, windDirection.y) * mat3(instanceMatrix);
+          float size = length(instanceMatrix[1].xyz);
+          transformed += lean * bend / max(size, 0.001);
+        #endif`);
+  };
+  material.customProgramCacheKey = () => `wind${flex}`;
+  return material;
+}
+
+const STREAKS = 16;
+const LENGTH = 7;
+const SEGMENTS = 14;
+
+// The wind itself: its strength now, and pale streaks that show the gusts.
+export function createWind() {
+  const group = new THREE.Group();
+  const streaks = Array.from({ length: STREAKS }, (_, i) => {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(LENGTH, 0.07, SEGMENTS, 1).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    // A gentle wave along each streak.
+    const { position } = mesh.geometry.attributes;
+    for (let k = 0; k < position.count; k++) {
+      const t = position.getX(k) / LENGTH + 0.5;
+      position.setY(k, position.getY(k) + Math.sin(t * Math.PI * 2 + i) * 0.22);
+      position.setZ(k, position.getZ(k) * Math.sin(t * Math.PI));
+    }
+    mesh.rotation.y = -Math.atan2(WIND_DIRECTION.y, WIND_DIRECTION.x);
+    group.add(mesh);
+    return { mesh, life: i / STREAKS, x: 0, y: 0, z: 0, placed: false };
+  });
+  let strength = 0;
+
+  function place(streak, world) {
+    const { x, y, radius } = landBounds(world);
+    const reach = radius * 0.75;
+    streak.x = x - world.size / 2 + (Math.random() * 2 - 1) * reach;
+    streak.z = y - world.size / 2 + (Math.random() * 2 - 1) * reach;
+    streak.y = 5 + Math.random() * 3.5;
+    streak.placed = true;
+  }
+
+  function update(world, dt, still) {
+    const target = still ? 0 : WEATHER[world.weather.type].wind;
+    strength += (target - strength) * Math.min(1, dt * 0.8);
+    uniforms.windStrength.value = strength;
+    uniforms.windPhase.value += dt * (1.1 + strength * 2.2);
+    const speed = 3 + strength * 11;
+    // A light breeze shows a few faint streaks, a storm shows them all.
+    const count = Math.round(STREAKS * strength);
+    streaks.forEach((streak, i) => {
+      const { mesh } = streak;
+      streak.life += dt * (0.25 + strength * 0.45);
+      if (streak.life >= 1 || !streak.placed) {
+        streak.life %= 1;
+        place(streak, world);
+      }
+      const travel = (streak.life - 0.5) * speed * 2;
+      mesh.position.set(streak.x + WIND_DIRECTION.x * travel, streak.y, streak.z + WIND_DIRECTION.y * travel);
+      mesh.visible = i < count;
+      mesh.material.opacity = Math.sin(streak.life * Math.PI) * (0.2 + strength * 0.35);
+    });
+  }
+
+  // Starts at full strength in a newly opened world instead of building up.
+  function reset(world, still) {
+    strength = still ? 0 : WEATHER[world.weather.type].wind;
+    for (const streak of streaks) streak.placed = false;
+    update(world, 0, still);
+  }
+
+  return { group, update, reset, get strength() { return strength; } };
+}

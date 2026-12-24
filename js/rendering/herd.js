@@ -4,6 +4,7 @@ import { SPECIES } from '../data/species.js';
 import { isAdult } from '../simulation/organism.js';
 import { cellAt } from '../world/grid.js';
 import { MODELS } from './models.js';
+import { TREE_HEIGHT } from './plants.js';
 import { surfaceHeight } from './terrain.js';
 
 const hash = (text) => {
@@ -12,7 +13,7 @@ const hash = (text) => {
   return (h >>> 0) / 4294967296;
 };
 
-const FLYING_HEIGHT = 2.6;
+const FLYING_HEIGHT = 4.6;
 // Where a bird sits on each kind of tree, before the tree's own scale.
 const PERCH = { pine: 2.3, oak: 1.85 };
 
@@ -88,9 +89,10 @@ export function createHerd() {
     let ground = surfaceHeight(world, x, y);
     let flying = false;
     if (SPECIES[animal.speciesId].flies) {
-      const { tree, type } = cellAt(world, animal.x, animal.y);
+      // Crossing a gap between pieces of land counts as open water.
+      const { tree, type } = cellAt(world, animal.x, animal.y) ?? { tree: null, type: 'water' };
       flying = animal.alive && (moving || (type === 'water' && !tree));
-      const perch = tree && animal.alive && animal.state !== 'eat' ? PERCH[tree.kind] * tree.scale : 0;
+      const perch = tree && animal.alive && animal.state !== 'eat' ? PERCH[tree.kind] * TREE_HEIGHT * tree.scale : 0;
       const lift = flying ? FLYING_HEIGHT : perch;
       // Birds climb and settle smoothly instead of jumping between heights.
       entry.lift = entry.lift === null ? lift : entry.lift + (lift - entry.lift) * 0.08;
@@ -100,7 +102,7 @@ export function createHerd() {
     entry.markerAt = model.markerAt;
     root.position.copy(entry.position);
     root.position.y += moving ? Math.sin(Math.PI * stride) * model.hop : 0;
-    if (!animal.alive) root.position.y += 0.15;
+    if (!animal.alive) root.position.y += 0.12 * model.size;
     root.rotation.set(0, entry.heading, animal.alive ? 0 : Math.PI / 2);
     root.scale.setScalar(model.size * (0.45 + 0.55 * grown));
     model.pose({ state: animal.state, moving, stride, flying, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });

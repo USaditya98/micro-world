@@ -1,6 +1,6 @@
 import { CLIMATE, WEATHER } from '../data/climate.js';
 import { GRASS } from '../data/species.js';
-import { isDamp } from '../world/grid.js';
+import { isDamp, isLand } from '../world/grid.js';
 import { growingWarmth } from './weather.js';
 
 export const daylight = (hour) => Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
@@ -14,7 +14,7 @@ export function growGrass(world) {
 
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    if (cell.grassMax === 0) continue;
+    if (cell.grassMax === 0 || !isLand(world, i)) continue;
     // Lakes keep their surroundings green through a drought.
     const damp = isDamp(world, i);
     const water = damp ? Math.max(weather.water, CLIMATE.dampWater) : weather.water;

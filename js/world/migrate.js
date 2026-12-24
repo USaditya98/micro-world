@@ -39,6 +39,11 @@ const STEPS = {
     world.rngState = rng.state;
     world.version = 4;
   },
+  // Version 4 had no levels. Those worlds stay in free play.
+  4: (world) => {
+    world.levels = null;
+    world.version = 5;
+  },
 };
 
 export function migrate(world) {

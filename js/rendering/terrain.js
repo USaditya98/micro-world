@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
-import { index, isDamp } from '../world/grid.js';
+import { cellAt, index, inside, isDamp } from '../world/grid.js';
 
-const BASE = -1.6;
+// The underside of the land.
+export const BASE = -1.6;
 const color = (hex) => new THREE.Color(hex);
 const COLORS = {
   soil: color('#8d6847'),
@@ -52,12 +53,17 @@ export function createTerrain(world) {
   const h = (x, y) => world.heights[y * (n + 1) + x];
   const group = new THREE.Group();
 
-  const top = [];
-  for (let y = 0; y < n; y++) {
-    for (let x = 0; x < n; x++) {
-      const p = (i, j) => [x + i - half, h(x + i, y + j), y + j - half];
-      top.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
-    }
+  const land = [];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (inside(world, x, y)) land.push({ x, y });
+
+  const top = [], sea = [];
+  for (const { x, y } of land) {
+    const square = (out, height) => {
+      const p = (i, j) => [x + i - half, height(x + i, y + j), y + j - half];
+      out.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
+    };
+    square(top, h);
+    square(sea, () => WATER_LEVEL);
   }
   const surface = meshFrom(top, new Array(top.length).fill(1), LAND);
   surface.receiveShadow = true;
@@ -81,16 +87,15 @@ export function createTerrain(world) {
       wall(waterSides, a, b, ha, Math.max(ha, WATER_LEVEL), hb, Math.max(hb, WATER_LEVEL));
     }
   };
-  for (let i = 0; i < n; i++) {
-    edge(i, n, i + 1, n);
-    edge(i + 1, 0, i, 0);
-    edge(n, i + 1, n, i);
-    edge(0, i, 0, i + 1);
+  for (const { x, y } of land) {
+    if (!cellAt(world, x, y + 1)) edge(x, y + 1, x + 1, y + 1);
+    if (!cellAt(world, x, y - 1)) edge(x + 1, y, x, y);
+    if (!cellAt(world, x + 1, y)) edge(x + 1, y + 1, x + 1, y);
+    if (!cellAt(world, x - 1, y)) edge(x, y, x, y + 1);
   }
   group.add(meshFrom(sides, sideColors, LAND));
 
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(n, n).rotateX(-Math.PI / 2), WATER);
-  water.position.y = WATER_LEVEL;
+  const water = meshFrom(sea, null, WATER);
   water.receiveShadow = true;
   group.add(water);
   if (waterSides.length) group.add(meshFrom(waterSides, null, WATER));
@@ -100,22 +105,20 @@ export function createTerrain(world) {
   const update = () => {
     const dry = dryness(world.weather);
     const snow = world.weather.snow * 0.85;
-    for (let y = 0; y < n; y++) {
-      for (let x = 0; x < n; x++) {
-        const i = index(world, x, y);
-        const cell = world.cells[i];
-        c.copy(COLORS[cell.type]);
-        if (cell.grassMax > 0) {
-          c.lerp(COLORS.grassLow, Math.min(1, cell.grass * 3));
-          c.lerp(COLORS.grassHigh, cell.grass);
-          if (dry > 0 && !isDamp(world, i)) c.lerp(COLORS.straw, dry * 0.75);
-        }
-        if (cell.type !== 'water') c.lerp(COLORS.snow, snow);
-        // Slight per-tile variation keeps large areas from looking flat.
-        const shade = 0.95 + ((x * 7 + y * 13 + x * y) % 11) * 0.009;
-        for (let v = 0; v < 6; v++) attribute.setXYZ(i * 6 + v, c.r * shade, c.g * shade, c.b * shade);
+    land.forEach(({ x, y }, k) => {
+      const i = index(world, x, y);
+      const cell = world.cells[i];
+      c.copy(COLORS[cell.type]);
+      if (cell.grassMax > 0) {
+        c.lerp(COLORS.grassLow, Math.min(1, cell.grass * 3));
+        c.lerp(COLORS.grassHigh, cell.grass);
+        if (dry > 0 && !isDamp(world, i)) c.lerp(COLORS.straw, dry * 0.75);
       }
-    }
+      if (cell.type !== 'water') c.lerp(COLORS.snow, snow);
+      // Slight per-tile variation keeps large areas from looking flat.
+      const shade = 0.95 + ((x * 7 + y * 13 + x * y) % 11) * 0.009;
+      for (let v = 0; v < 6; v++) attribute.setXYZ(k * 6 + v, c.r * shade, c.g * shade, c.b * shade);
+    });
     attribute.needsUpdate = true;
   };
   update();

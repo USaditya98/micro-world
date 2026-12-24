@@ -1,10 +1,14 @@
 import { SAVE_VERSION, WATER_LEVEL, WORLD_SIZE } from '../config.js';
 import { createRng } from '../core/rng.js';
+import { BOARD, PIECE, START_PIECE } from '../data/levels.js';
 import { recordPopulation } from '../simulation/engine.js';
+import { createLevels, settle } from '../simulation/levels.js';
 import { populate } from '../simulation/organism.js';
 import { createWeather } from '../simulation/weather.js';
-import { mainland } from './grid.js';
+import { mainland, pieceAt } from './grid.js';
 import { createTree, naturalGrass } from './ground.js';
+
+const MAX_ATTEMPTS = 60;
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -24,14 +28,15 @@ function createNoise(rng, cells) {
 
 const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.floor(q * (values.length - 1))];
 
-export function generateWorld(seed, name = 'My Forest') {
-  const size = WORLD_SIZE;
-  const rng = createRng(seed);
-  const broad = createNoise(rng, 4);
-  const medium = createNoise(rng, 9);
-  const fine = createNoise(rng, 20);
-  const damp = createNoise(rng, 6);
-  const rich = createNoise(rng, 8);
+// Builds the ground. shape may adjust the raw heights before water is filled in.
+function createLand(rng, size, shape) {
+  // Hills keep the same width however large the map is.
+  const detail = (perWorld) => Math.round((perWorld * size) / WORLD_SIZE);
+  const broad = createNoise(rng, detail(4));
+  const medium = createNoise(rng, detail(9));
+  const fine = createNoise(rng, detail(20));
+  const damp = createNoise(rng, detail(6));
+  const rich = createNoise(rng, detail(8));
 
   // Heights live on tile corners, giving smooth slopes. Shifting by a quantile
   // guarantees every seed has a similar share of water.
@@ -43,6 +48,7 @@ export function generateWorld(seed, name = 'My Forest') {
     }
   }
   const shore = quantile(raw, 0.15);
+  shape?.(raw, shore);
   const top = Math.max(...raw);
   const heights = raw.map((h) => {
     const t = (h - shore) / (top - shore);
@@ -76,7 +82,10 @@ export function generateWorld(seed, name = 'My Forest') {
     if (cell.tree) cell.grassMax *= 0.4;
     cell.grass = cell.grassMax * (0.45 + rng.next() * 0.55);
   }
+  return { heights, cells };
+}
 
+function createWorld(seed, name, size, rng, { heights, cells }, levels) {
   const world = {
     version: SAVE_VERSION,
     name,
@@ -84,6 +93,7 @@ export function generateWorld(seed, name = 'My Forest') {
     size,
     rngState: 0,
     speed: 1,
+    levels,
     clock: { tick: 0, day: 1, hour: 8 },
     weather: createWeather(),
     heights,
@@ -94,10 +104,96 @@ export function generateWorld(seed, name = 'My Forest') {
     nextId: 1,
   };
 
+  return world;
+}
+
+export function generateWorld(seed, name = 'My Forest') {
+  const rng = createRng(seed);
+  const world = createWorld(seed, name, WORLD_SIZE, rng, createLand(rng, WORLD_SIZE), null);
   populate(world, rng, mainland(world));
   recordPopulation(world);
   world.rngState = rng.state;
   return world;
+}
+
+// A world for levels. All nine pieces are made together, so hills and lakes run
+// straight across the joins, but only the middle one is open at first.
+export function generateLevels(seed, name = 'My Forest') {
+  const size = PIECE * BOARD;
+  const rng = createRng(seed);
+  let land;
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    land = createLand(rng, size, digPonds);
+    if (isPlayable(land.cells, size)) break;
+  }
+  const world = createWorld(seed, name, size, rng, land, createLevels());
+  world.rngState = rng.state;
+  settle(world, START_PIECE);
+  recordPopulation(world);
+  return world;
+}
+
+const PIECES = Array.from({ length: BOARD ** 2 }, (_, i) => i);
+
+// Animals need to drink, so every piece gets water of its own.
+function digPonds(raw, shore) {
+  const corners = PIECE * BOARD + 1;
+  const margin = 5;
+  for (const piece of PIECES) {
+    const left = (piece % BOARD) * PIECE, top = Math.floor(piece / BOARD) * PIECE;
+    let wet = 0, lowest = null;
+    for (let y = top; y <= top + PIECE; y++) {
+      for (let x = left; x <= left + PIECE; x++) {
+        const h = raw[y * corners + x];
+        if (h < shore) wet += 1;
+        const central = Math.min(x - left, left + PIECE - x, y - top, top + PIECE - y) >= margin;
+        if (central && (!lowest || h < lowest.h)) lowest = { x, y, h };
+      }
+    }
+    if (wet >= PIECE ** 2 * 0.06) continue;
+    const depth = lowest.h - shore + 0.08;
+    for (let y = top; y <= top + PIECE; y++) {
+      for (let x = left; x <= left + PIECE; x++) {
+        // Fades to nothing at the join, so neighbouring pieces still line up.
+        const d = Math.hypot(x - lowest.x, y - lowest.y) / margin;
+        if (d < 1) raw[y * corners + x] -= depth * (1 - d * d) ** 2;
+      }
+    }
+  }
+}
+
+// Every piece needs plenty of joined-up land with a shore, and a way for animals
+// to walk into each of its neighbours, whichever side the player picks.
+function isPlayable(cells, size) {
+  const open = (i) => (cells[i].type === 'soil' || cells[i].type === 'sand') && !cells[i].tree;
+  const largest = (pieces) => {
+    const seen = new Set();
+    let best = [];
+    cells.forEach((_, start) => {
+      const allowed = (i) => open(i) && pieces.includes(pieceAt(i % size, Math.floor(i / size)));
+      if (seen.has(start) || !allowed(start)) return;
+      const region = [start];
+      seen.add(start);
+      for (let k = 0; k < region.length; k++) {
+        const i = region[k], x = i % size;
+        for (const n of [x > 0 ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) {
+          if (n < 0 || n >= cells.length || seen.has(n) || !allowed(n)) continue;
+          seen.add(n);
+          region.push(n);
+        }
+      }
+      if (region.length > best.length) best = region;
+    });
+    return best;
+  };
+  const alone = PIECES.map((piece) => largest([piece]));
+  if (alone.some((region) => region.length < PIECE ** 2 * 0.5)) return false;
+  const hasShore = (region) => region.some((i) => [i - 1, i + 1, i - size, i + size].some((n) => cells[n]?.type === 'water'));
+  if (!alone.every(hasShore)) return false;
+  return PIECES.every((a) => [a % BOARD < BOARD - 1 ? a + 1 : -1, a + BOARD].every((b) => {
+    if (b < 0 || b >= PIECES.length) return true;
+    return largest([a, b]).length >= alone[a].length + alone[b].length;
+  }));
 }
 
 const moistureToForest = (moisture) => 0.05 + moisture * 0.17;
