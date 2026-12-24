@@ -40,7 +40,8 @@ export function lightUnderwater(material) {
         }
         ${WET_GROUND.color}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${WET_GROUND.rough}`)
-      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${WET_GROUND.glow}`);
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${WET_GROUND.glow}`)
+      .replace('#include <opaque_fragment>', `${WET_GROUND.air}\n#include <opaque_fragment>`);
   };
   material.customProgramCacheKey = () => 'ground';
   return material;

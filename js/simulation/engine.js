@@ -2,6 +2,7 @@ import { HISTORY_EVERY, MAX_EVENTS, MAX_HISTORY } from '../config.js';
 import { createRng } from '../core/rng.js';
 import { SPECIES } from '../data/species.js';
 import { isLand } from '../world/grid.js';
+import { updateAtmosphere } from './atmosphere.js';
 import { updateBehaviour } from './animals.js';
 import { growGrass } from './grass.js';
 import { updateLevels } from './levels.js';
@@ -48,6 +49,7 @@ export function tick(world, report = () => {}) {
 
   updateWeather(world, rng);
   updateWater(world, report);
+  updateAtmosphere(world);
   updateRunoff(world);
   growGrass(world, report);
   // Cells crossed during this tick, which the renderer animates between.

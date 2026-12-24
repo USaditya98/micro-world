@@ -25,7 +25,7 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
         uniform float windPhase;
         uniform float windStrength;
         uniform vec2 windDirection;
-        ${low ? 'uniform sampler2D treadMap;\nuniform float landSize;\nvarying float vTall;' : ''}
+        ${low ? 'uniform sampler2D treadMap;\nvarying float vTall;' : ''}
         varying vec3 vWet;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
@@ -47,7 +47,7 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
           vWet = (instanceMatrix * vec4(position, 1.0)).xyz;
         #endif`);
     // Shadows stay the same when wet.
-    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
+    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet', low ? 1 : 0.4);
     // Less light gets down between the blades.
     if (low) {
       shader.fragmentShader = shader.fragmentShader

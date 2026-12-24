@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { seasonOf } from '../simulation/weather.js';
 import { ball, merge } from './models.js';
+import { inWeather } from './wet.js';
 
 // Small birds that sit in the trees and fly from branch to branch. They are only there
 // to be seen: the simulation does not know them, so nothing hunts or counts them.
@@ -40,7 +41,7 @@ export function createSongbirds({ detail }) {
   const flocks = COATS.map((coat) => {
     const { body, left, right } = shapes(coat);
     const make = (geometry) => {
-      const mesh = new THREE.InstancedMesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }), PER_COAT);
+      const mesh = new THREE.InstancedMesh(geometry, inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 })), PER_COAT);
       mesh.frustumCulled = false;
       mesh.castShadow = true;
       mesh.count = 0;

@@ -1,12 +1,12 @@
 // Network first, so updates always arrive; the cache takes over when offline.
 const PREFIX = 'micro-world-';
-const CACHE = `${PREFIX}v24`;
+const CACHE = `${PREFIX}v25`;
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'assets/icon-192.png', 'assets/icon-512.png',
   'vendor/three/three.module.js', 'vendor/three/three.core.js', 'vendor/three/OrbitControls.js',
   'js/app.js', 'js/config.js', 'js/core/rng.js', 'js/audio/forest.js', 'js/audio/mixer.js', 'js/audio/music.js', 'js/audio/sound.js', 'js/data/climate.js', 'js/data/dashboard.js', 'js/data/fish.js', 'js/data/trees.js', 'js/data/water.js', 'js/data/layers.js', 'js/data/land.js', 'js/data/levels.js', 'js/data/nests.js', 'js/data/rain.js', 'js/data/soil.js', 'js/data/species.js',
-  'js/rendering/ambience.js', 'js/rendering/fish.js', 'js/rendering/pond.js', 'js/rendering/river.js', 'js/rendering/trees.js', 'js/rendering/tree-shapes.js', 'js/rendering/water.js', 'js/rendering/water-light.js', 'js/rendering/wet.js', 'js/rendering/lightning.js', 'js/rendering/sky.js', 'js/rendering/clouds.js', 'js/rendering/contact.js', 'js/rendering/particles.js', 'js/rendering/songbirds.js', 'js/rendering/tracks.js', 'js/rendering/nests.js', 'js/rendering/heatmap.js', 'js/rendering/herd.js', 'js/rendering/models.js', 'js/rendering/plants.js', 'js/rendering/precipitation.js', 'js/rendering/wind.js', 'js/rendering/edges.js', 'js/rendering/renderer.js', 'js/rendering/terrain.js',
+  'js/rendering/ambience.js', 'js/rendering/fish.js', 'js/rendering/pond.js', 'js/rendering/river.js', 'js/rendering/trees.js', 'js/rendering/tree-shapes.js', 'js/rendering/water.js', 'js/rendering/water-light.js', 'js/rendering/wet.js', 'js/rendering/lightning.js', 'js/rendering/sky.js', 'js/rendering/clouds.js', 'js/rendering/air.js', 'js/rendering/contact.js', 'js/data/atmosphere.js', 'js/simulation/atmosphere.js', 'js/rendering/particles.js', 'js/rendering/songbirds.js', 'js/rendering/tracks.js', 'js/rendering/nests.js', 'js/rendering/heatmap.js', 'js/rendering/herd.js', 'js/rendering/models.js', 'js/rendering/plants.js', 'js/rendering/precipitation.js', 'js/rendering/wind.js', 'js/rendering/edges.js', 'js/rendering/renderer.js', 'js/rendering/terrain.js',
   'js/simulation/animals.js', 'js/simulation/fish.js', 'js/simulation/trees.js', 'js/simulation/water.js', 'js/simulation/engine.js', 'js/simulation/grass.js',
   'js/simulation/hunting.js', 'js/simulation/log.js', 'js/simulation/report.js', 'js/simulation/nests.js', 'js/simulation/runoff.js', 'js/simulation/movement.js', 'js/simulation/needs.js',
   'js/simulation/organism.js', 'js/simulation/soil.js', 'js/simulation/survey.js', 'js/simulation/reproduction.js', 'js/simulation/weather.js', 'js/simulation/levels.js',

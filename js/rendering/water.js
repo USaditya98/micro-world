@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
 import { cellAt, inside, isWet, streamNear } from '../world/grid.js';
 import { waterUniforms } from './water-light.js';
+import { AIR, wetUniforms } from './wet.js';
 import { WIND_DIRECTION, windUniforms } from './wind.js';
 
 // The surface sits a little above the level that decides which cells are wet,
@@ -60,6 +61,7 @@ const VERTEX = `
   }`;
 
 const FRAGMENT = `
+  ${AIR}
   uniform float waterTime;
   uniform float waterHeight;
   uniform float chop;
@@ -176,6 +178,13 @@ const FRAGMENT = `
         alpha = mix(alpha, 0.8 + 0.2 * drift, iced);
       }
     }
+    if (vSide < 0.001) {
+      // The shade of clouds, and mist over the water.
+      color *= mix(1.0, underCloud(vSpot.xz), 0.7);
+      float hidden = veil(vSpot);
+      color = mix(color, airColor, hidden);
+      alpha = mix(alpha, 1.0, hidden);
+    }
     gl_FragColor = vec4(color, min(alpha, 1.0));
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -248,6 +257,7 @@ export function createWaterView() {
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     ...waterUniforms,
     ...windUniforms,
+    ...wetUniforms,
     chop: { value: 0 },
     ice: { value: 0 },
     snowy: { value: 0 },

@@ -12,6 +12,7 @@ import { coverOf, grassRoom, isAlive, stageOf } from './trees.js';
 import { NESTS } from '../data/nests.js';
 import { isDependent, isInside } from './nests.js';
 import { hasPuddle } from './runoff.js';
+import { airOf } from './atmosphere.js';
 import { cloudName, cloudOf, isSnowing, windOf, lightOf, seasonOf, weatherName } from './weather.js';
 
 // Turns the state of the world into the rows of the dashboard. It only reads.
@@ -194,12 +195,17 @@ export function buildReport(world, survey, log) {
     ];
   }
 
+  // Fog is what you would notice first, then dew.
+  const airName = ({ fog, mist, dew, frost }) => (fog > 0.35 ? 'Fog' : mist > 0.35 ? 'Mist over water' : dew > 0.25 ? (frost > 0.5 ? 'Frost' : 'Dew') : 'Clear');
+
   function environment() {
+    const air = airOf(world);
     const season = seasonOf(clock.day);
     const falling = weather.type === 'rain' || weather.type === 'storm';
     return [
       { id: 'season', label: 'Season', value: season.name, details: [['Usual temperature', `${season.temperature} °C`]] },
       { id: 'weather', label: 'Weather', value: weatherName(weather), details: [['Clouds', `${cloudName(weather, world.clock.hour)}, ${percent(cloudOf(weather))}`], ['Wind', percent(windOf(weather))], ['Sunlight', percent(lightOf(weather))], ...(weather.forced ? [['Held in', 'God Mode']] : [['Changes in', `${Math.max(0, weather.hoursLeft)} hours`]])] },
+      { id: 'humidity', label: 'Humidity', value: percent(air.humidity), share: air.humidity, details: [['Air', airName(air)], ['Fog', percent(air.fog)], ['Mist over water', percent(air.mist)], [air.frost > 0.5 ? 'Frost on plants' : 'Dew on plants', percent(air.dew)]] },
       { id: 'temperature', label: 'Temperature', value: `${weather.temperature.toFixed(1)} °C`, layer: 'temperature', details: [['Water', `${water.temperature.toFixed(1)} °C`], ['Snow cover', percent(weather.snow)]] },
       { id: 'rain', label: 'Rainfall', value: falling ? (isSnowing(weather) ? 'Snowing' : weatherName(weather)) : 'Dry', share: weather.rain, details: [['Strength', percent(weather.rain)], ['Puddles', count(land.filter(hasPuddle).length)], ['Wet leaves and stones', percent(weather.wet)], ['Hours of rain', count(log.hourly('rain').filter((v) => v > 0).length)]], chart: log.hourly('rain'), note: `Rain, ${span}.` },
       { id: 'time', label: 'Time', value: `Day ${clock.day}, ${String(clock.hour).padStart(2, '0')}:00`, details: [['Hours simulated', count(clock.tick)], ['Speed', `${world.speed}×`]] },

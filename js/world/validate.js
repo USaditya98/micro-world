@@ -45,7 +45,7 @@ export function isValidWorld(w) {
       && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.nutrients, c.litter, c.fungi, c.algae, c.puddle, c.soak, c.grass, c.grassMax) && (c.river === undefined || finite(c.river)) && isValidTree(c.tree))
       && finite(w.rngState, w.speed, w.nextId, w.clock.tick, w.clock.day, w.clock.hour)
       && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
-      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet, w.weather.cloud ?? 0)
+      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet, w.weather.cloud ?? 0, w.weather.vapour ?? 0, w.weather.fog ?? 0, w.weather.mist ?? 0, w.weather.dew ?? 0)
       && (!w.weather.next || (Object.hasOwn(WEATHER, w.weather.next.type) && finite(w.weather.next.strength)))
       && finite(w.water.level, w.water.shore, w.water.temperature, w.water.ice) && typeof w.water.frozen === 'boolean'
       && finite(w.forest.warmth, w.forest.light, w.forest.storm)

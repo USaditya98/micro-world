@@ -3,6 +3,7 @@ import { NESTS } from '../data/nests.js';
 import { cellAt } from '../world/grid.js';
 import { ball, merge } from './models.js';
 import { surfaceHeight } from './terrain.js';
+import { inWeather } from './wet.js';
 import { perchOf } from './trees.js';
 
 const EARTH = '#7a5638', LOOSE = '#94704a', HOLE = '#1d130d', TWIG = '#7c5b3a', PALE = '#a37f55';
@@ -39,7 +40,7 @@ const MOST = 40;
 // Burrows, dens and nests, growing as they are built.
 export function createNestView() {
   const group = new THREE.Group();
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+  const material = inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
   const meshes = Object.fromEntries(Object.keys(NESTS).map((id) => {
     const mesh = new THREE.InstancedMesh(SHAPES[id], material, MOST);
     mesh.castShadow = true;

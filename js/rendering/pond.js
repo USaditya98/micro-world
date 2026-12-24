@@ -5,6 +5,7 @@ import { ball, merge } from './models.js';
 import { surfaceHeight } from './terrain.js';
 import { waterUniforms } from './water-light.js';
 import { swayInWind } from './wind.js';
+import { inWeather } from './wet.js';
 
 const hash = (n) => { const s = Math.sin(n * 91.7 + 3.1) * 43758.5453; return s - Math.floor(s); };
 const BUBBLES = 40;
@@ -32,7 +33,7 @@ function swayInWater(material) {
   return material;
 }
 
-const flat = () => new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+const flat = () => inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
 const WEED = { geometry: ribbons('#3f8f45', '#7fbf4f'), material: swayInWater(flat()) };
 const STONE = { geometry: merge([[new THREE.DodecahedronGeometry(0.5, 0).scale(1, 0.62, 0.85), '#8b938c', 0, 0.1, 0]]), material: flat() };
 const LILY = {

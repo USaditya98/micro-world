@@ -97,6 +97,10 @@ Storms tear off branches, which grow back over the following weeks, and can blow
 
 Oaks and maples want rich soil, willows and alders wet ground, birches light, and pines and larches stand on the heights. Larches turn gold and maples red in autumn. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
 
+## Air: humidity, fog and dew
+
+`js/simulation/atmosphere.js` works out how damp the air is each hour from the season, temperature, rain, wind and water. Fog, mist over water, dew and frost follow from that, so fog gathers on clear, still nights and lifts as the morning warms. It only reads the rest of the world and uses no random numbers, so animals, plants and weather are the same with or without it. The numbers are in `js/data/atmosphere.js`, and `js/rendering/air.js` draws it, together with the shafts of sunlight between the trees. The dashboard shows humidity under Environment.
+
 ## Small details
 
 These are drawn only, and the simulation does not know about them:

@@ -9,6 +9,7 @@ import { MODELS } from './models.js';
 import { FOREST } from '../data/trees.js';
 import { perchOf } from './trees.js';
 import { surfaceHeight } from './terrain.js';
+import { inWeather } from './wet.js';
 import { waterUniforms } from './water-light.js';
 import { PRINTS } from './tracks.js';
 
@@ -37,7 +38,7 @@ export function createHerd(tracks, { onRun }) {
     const parts = [];
     model.root.traverse((node) => {
       if (!node.userData.geometry) return;
-      const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+      const material = inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
       const mesh = new THREE.InstancedMesh(node.userData.geometry, material, capacity);
       mesh.castShadow = true;
       mesh.frustumCulled = false;

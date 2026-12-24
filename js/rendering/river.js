@@ -3,6 +3,7 @@ import { WATER_LEVEL } from '../config.js';
 import { inside } from '../world/grid.js';
 import { surfaceHeight } from './terrain.js';
 import { waterUniforms } from './water-light.js';
+import { AIR, wetUniforms } from './wet.js';
 
 // How far the water reaches to each side, and how many strips that is drawn in.
 const HALF = 1.5;
@@ -32,6 +33,7 @@ const VERTEX = `
   }`;
 
 const FRAGMENT = `
+  ${AIR}
   uniform float waterTime;
   uniform vec3 daylight;
   uniform vec3 sky;
@@ -63,14 +65,14 @@ const FRAGMENT = `
     foam = clamp(foam, 0.0, 1.0);
     color = mix(color, vec3(0.94, 0.98, 1.0) * daylight, foam);
     float alpha = mix(0.62, 0.95, max(foam, steep)) * smoothstep(0.0, 0.03, vDeep + steep * 0.05);
-    gl_FragColor = vec4(color, alpha);
+    gl_FragColor = vec4(mix(color * mix(1.0, underCloud(vSpot.xz), 0.7), airColor, veil(vSpot)), alpha);
     #include <colorspace_fragment>
     #include <fog_fragment>
   }`;
 
 // The river from the mountains, its waterfalls, and the spray beneath them.
 export function createRiverView(water) {
-  const uniforms = { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...waterUniforms, daylight: water.daylight, sky: water.sky };
+  const uniforms = { ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog), ...waterUniforms, ...wetUniforms, daylight: water.daylight, sky: water.sky };
   const surface = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.ShaderMaterial({
     uniforms, vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, fog: true, side: THREE.DoubleSide,
   }));

@@ -2,6 +2,25 @@ import * as THREE from 'three';
 import { RAIN } from '../data/rain.js';
 import { inside } from '../world/grid.js';
 
+// Smooth noise that repeats without a seam, so that shaders only have to look it up.
+function noise() {
+  const size = 256, step = 4, n = size / step;
+  const dots = Float32Array.from({ length: n * n }, Math.random), data = new Uint8Array(size * size);
+  const ease = (t) => t * t * (3 - 2 * t);
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = Math.floor(x / step), j = Math.floor(y / step), u = ease((x % step) / step), v = ease((y % step) / step);
+      const at = (a, b) => dots[((j + b) % n) * n + ((i + a) % n)];
+      data[y * size + x] = 255 * ((at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v);
+    }
+  }
+  const made = new THREE.DataTexture(data, size, size, THREE.RedFormat);
+  made.wrapS = made.wrapT = THREE.RepeatWrapping;
+  made.minFilter = made.magFilter = THREE.LinearFilter;
+  made.needsUpdate = true;
+  return made;
+}
+
 // What rain leaves on every surface. Shared by all materials, so changing the
 // weather only changes a few numbers.
 export const wetUniforms = {
@@ -11,7 +30,8 @@ export const wetUniforms = {
   rainTime: { value: 0 },
   // The colour that puddles reflect.
   wetSky: { value: new THREE.Color() },
-  // One dot per square: lying water, water in the ground, and whether it is land.
+  // One dot per square: lying water, water in the ground, whether it is land, and how
+  // near it is to open water.
   landMap: { value: null },
   // One dot per corner: the height of the ground.
   heightMap: { value: null },
@@ -21,6 +41,15 @@ export const wetUniforms = {
   cloudShade: { value: 0 },
   // How much of the sky they fill.
   cloudCover: { value: 0 },
+  // Fog over the land and mist over water, how far they have drifted, and their colour.
+  airFog: { value: 0 },
+  airMist: { value: 0 },
+  airDrift: { value: new THREE.Vector2() },
+  airColor: { value: new THREE.Color() },
+  airNoise: { value: noise() },
+  // Dew on the plants, or frost when it is cold.
+  dewy: { value: 0 },
+  frosty: { value: 0 },
 };
 
 const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -68,6 +97,10 @@ const SHARED = `
   uniform vec2 cloudDrift;
   uniform float cloudShade;
   uniform float cloudCover;
+  uniform vec3 airColor;
+  uniform sampler2D airNoise;
+  uniform float dewy;
+  uniform float frosty;
   float wetHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
   float wetNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
@@ -78,21 +111,68 @@ const SHARED = `
   float underCloud(vec2 at) {
     if (cloudShade < 0.01) return 1.0;
     vec2 p = at * 0.085 + cloudDrift;
-    return 1.0 - 0.36 * cloudShade * smoothstep(0.7 - cloudCover * 0.5, 0.84 - cloudCover * 0.42, wetNoise(p) * 0.75 + wetNoise(p * 2.7) * 0.25);
-  }`;
+    return 1.0 - 0.44 * cloudShade * smoothstep(0.0, 0.12, cloudCover) * smoothstep(0.6 - cloudCover * 0.45, 0.72 - cloudCover * 0.4, texture2D(airNoise, p * 0.0156).r * 0.75 + texture2D(airNoise, p * 0.0422).r * 0.25);
+  }
+`;
+
+// Worked out for each corner of plants and animals, which are small, and for each dot of
+// the ground and the water.
+export const VEIL = `
+  uniform sampler2D heightMap;
+  uniform float airFog;
+  uniform float airMist;
+  uniform vec2 airDrift;
+  // How much of a place the fog hides. It lies on the ground, gathers in low places and
+  // over water, and drifts in patches.
+  float veil(vec3 at) {
+    if (airFog + airMist < 0.01) return 0.0;
+    vec2 on = at.xz / landSize + 0.5;
+    float ground = texture2D(heightMap, (at.xz + landSize * 0.5 + 0.5) / (landSize + 1.0)).r;
+    float near = texture2D(landMap, on).a;
+    float high = max(0.0, at.y - ground);
+    float low = 1.0 - smoothstep(1.6, 4.2, ground);
+    vec2 p = (at.xz - airDrift) * 0.16;
+    float patchy = smoothstep(0.2, 0.75, texture2D(airNoise, p * 0.0156).r * 0.7 + texture2D(airNoise, p * 0.0453 + 0.3).r * 0.3);
+    float thick = airFog * (0.3 + 0.5 * near + 0.5 * patchy) * low * exp(-high * 0.75)
+      + airMist * near * near * (0.25 + 0.55 * patchy) * exp(-high * 1.5);
+    vec3 way = cameraPosition - at;
+    float far = length(way);
+    // Seen across, there is more of it to look through than from above.
+    float deep = min(far * 0.16, 1.15 / max(0.28, way.y / far));
+    return min(0.82, 1.0 - exp(-thick * deep));
+  }
+`;
+const VEIL_ALONE = `
+  uniform sampler2D landMap;
+  uniform sampler2D airNoise;
+  uniform float landSize;${VEIL}
+  varying float vVeil;`;
+// spot: where the corner is, in the world.
+export function veilPlants(shader, spot) {
+  shader.vertexShader = shader.vertexShader
+    .replace('#include <common>', `#include <common>${VEIL_ALONE}`)
+    .replace('#include <project_vertex>', `#include <project_vertex>\nvVeil = veil(${spot});`);
+}
 
 const SMOOTHER = 'roughnessFactor = mix(roughnessFactor, 0.32, shine);';
 
 // Leaves, bark, grass and stones: darker and glossier when wet, with drops that
 // catch the light. spot is where the pixel is, in the world.
-export function wetPlants(shader, spot) {
+// leafy: how much dew settles there.
+export function wetPlants(shader, spot, leafy = 0.3) {
   Object.assign(shader.uniforms, wetUniforms);
+  veilPlants(shader, spot);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', `#include <common>\nvarying vec3 ${spot};${SHARED}`)
+    .replace('#include <common>', `#include <common>\nvarying float vVeil;\nvarying vec3 ${spot};${SHARED}`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       diffuseColor.rgb *= underCloud(${spot}.xz);
-      if (wetness > 0.01) {
-        shine = wetness * 0.75;
+      float dew = dewy * ${leafy.toFixed(2)} * (1.0 - wetness), rime = frosty * ${leafy.toFixed(2)};
+      // Frost, and the silver look of fine drops.
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.92, 0.97), rime * 0.6);
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.74, 0.72), dew * 0.24);
+      if (wetness + dew > 0.01) {
+        float drops = max(wetness, dew);
+        shine = max(wetness * 0.75, dew * 0.85);
         diffuseColor.rgb *= 1.0 - 0.24 * wetness;
         // Too small to see from far away, where they would only flicker.
         float near = 1.0 - smoothstep(0.02, 0.06, fwidth(${spot}.x) + fwidth(${spot}.y) + fwidth(${spot}.z));
@@ -101,12 +181,37 @@ export function wetPlants(shader, spot) {
           vec3 box = floor(grid);
           float pick = wetHash(box.xy + box.z * 7.3);
           vec3 away = fract(grid) - 0.5 - 0.25 * (vec3(pick, fract(pick * 7.0), fract(pick * 13.0)) - 0.5);
-          float bead = step(1.0 - wetness * 0.4, pick) * smoothstep(0.24, 0.12, length(away));
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + wetSky * 0.3 + 0.05, bead * near * 0.7);
+          float bead = step(1.0 - drops * 0.4, pick) * smoothstep(0.24, 0.12, length(away));
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.7 + wetSky * 0.3 + 0.05, bead * near * (0.7 + dew * 0.3));
         }
       }`)
-    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${SMOOTHER}`);
+    .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${SMOOTHER}`)
+    .replace('#include <opaque_fragment>', `outgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>`);
 }
+
+// The shade of clouds, and fog, for things that do not get wet, such as animals.
+export function inWeather(material) {
+  material.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, wetUniforms);
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vAir;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vAir = transformed;
+        #ifdef USE_INSTANCING
+          vAir = (instanceMatrix * vec4(transformed, 1.0)).xyz;
+        #endif`);
+    veilPlants(shader, 'vAir');
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\nvarying float vVeil;\nvarying vec3 vAir;${SHARED}`)
+      .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= underCloud(vAir.xz);')
+      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>');
+  };
+  material.customProgramCacheKey = () => 'air';
+  return material;
+}
+
+// For shaders of their own, such as water.
+export const AIR = SHARED + VEIL;
 
 // Stones do not sway, so they only need this.
 export function wetStone(material) {
@@ -126,9 +231,13 @@ export function wetStone(material) {
 
 // The ground: dark where water has soaked in, trickles on slopes, and puddles.
 export const WET_GROUND = {
-  head: SHARED,
+  head: SHARED + VEIL,
   color: `
     diffuseColor.rgb *= underCloud(vSpot.xz);
+    // Only where it is green.
+    float green = smoothstep(0.0, 0.08, diffuseColor.g - diffuseColor.r);
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.74, 0.72), dewy * green * 0.16 * (1.0 - wetness));
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.84, 0.9, 0.95), frosty * (0.12 + 0.3 * green));
     if (wetness > 0.01 && facing.y > 0.3 && vSpot.y > waterHeight) {
       vec4 lie = texture2D(landMap, vSpot.xz / landSize + 0.5);
       float damp = max(wetness * 0.75, lie.g);
@@ -158,4 +267,6 @@ export const WET_GROUND = {
     }`,
   rough: SMOOTHER,
   glow: 'totalEmissiveRadiance += wetSky * puddleSky;',
+  // Not under water, which has its own surface, nor on the cut sides of the land.
+  air: 'if (vSpot.y > waterHeight && facing.y > 0.12) outgoingLight = mix(outgoingLight, airColor, veil(vSpot));',
 };

@@ -7,6 +7,7 @@ import { surfaceHeight } from './terrain.js';
 import { treeShapes, VARIANTS } from './tree-shapes.js';
 import { waterUniforms } from './water-light.js';
 import { moveTree, pushedBy } from './wind.js';
+import { inWeather } from './wet.js';
 
 // Draws the forest as the simulation describes it: size from growth, leaves from
 // the season and health, and colour from kind, thirst, disease and decay.
@@ -299,7 +300,7 @@ const TORN = { storm: 0.55, rain: 0.06 };
 
 // Leaves drifting down from the trees that are losing them.
 export function createFallingLeaves() {
-  const mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.085, 4).scale(1, 0.58, 1), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), LEAF_COUNT + AFLOAT);
+  const mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.085, 4).scale(1, 0.58, 1), inWeather(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 })), LEAF_COUNT + AFLOAT);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((LEAF_COUNT + AFLOAT) * 3).fill(1), 3);
   mesh.frustumCulled = false;
   const leaves = Array.from({ length: LEAF_COUNT }, (_, i) => ({ live: false, phase: i * 2.4, x: 0, y: 0, z: 0, floor: 0 }));
