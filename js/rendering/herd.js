@@ -4,7 +4,7 @@ import { SPECIES } from '../data/species.js';
 import { bodyOf } from '../simulation/soil.js';
 import { isInside } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
-import { cellAt, isIce } from '../world/grid.js';
+import { cellAt, isIce, isWet } from '../world/grid.js';
 import { MODELS } from './models.js';
 import { FOREST } from '../data/trees.js';
 import { perchOf } from './trees.js';
@@ -20,7 +20,7 @@ const hash = (text) => {
 
 const FLYING_HEIGHT = 4.6;
 // States that look like another one.
-const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt' };
+const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt', swim: 'idle' };
 
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
@@ -109,7 +109,15 @@ export function createHerd(tracks) {
       }
     }
     let flying = false;
-    if (SPECIES[animal.speciesId].flies) {
+    if (SPECIES[animal.speciesId].swims) {
+      const cell = cellAt(world, animal.x, animal.y);
+      const afloat = isWet(world, cell) || animal.state === 'swim';
+      flying = animal.alive && moving && animal.state !== 'swim';
+      if (afloat && !flying) ground = Math.max(ground, (cell?.river ?? waterUniforms.waterHeight.value) - (world.water.frozen ? 0 : 0.06));
+      const lift = flying ? FLYING_HEIGHT * 0.45 : 0;
+      entry.lift = entry.lift === null ? lift : entry.lift + (lift - entry.lift) * 0.08;
+      ground = Math.max(ground, WATER_LEVEL) + entry.lift;
+    } else if (SPECIES[animal.speciesId].flies) {
       // Crossing a gap between pieces of land counts as open water.
       const { tree, type } = cellAt(world, animal.x, animal.y) ?? { tree: null, type: 'water' };
       flying = animal.alive && (moving || (type === 'water' && !tree));

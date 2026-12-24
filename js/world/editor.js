@@ -11,7 +11,7 @@ import { canBeAt, cellAt, inBounds, index, inside, isWet, nearestWalkable, terra
 import { naturalGrass, setGround } from './ground.js';
 
 const MAX_UNDO = 50;
-const MAX_HEIGHT = 4.5;
+const MAX_HEIGHT = 11;
 const SCULPT_STEP = 0.16;
 
 // Fish and land animals are kept in separate lists.
@@ -217,6 +217,8 @@ export function createEditor(world) {
         const at = Math.floor(i / world.size) * corners + (i % world.size);
         const around = [at, at + 1, at + corners, at + corners + 1].map((k) => world.heights[k]);
         cell.elevation = around.reduce((a, b) => a + b) / 4;
+        if (cell.type === 'water' && cell.elevation < cell.river) continue;
+        delete cell.river;
         if (cell.elevation < WATER_LEVEL) {
           if (cell.type !== 'water') setGround(cell, 'water');
         } else if (cell.type === 'water') {

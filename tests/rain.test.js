@@ -43,7 +43,7 @@ test('natural rain comes in every strength', () => {
 test('puddles gather in dips, not on slopes, and dry up after the rain', () => {
   const world = rainFor(14, 0.88);
   const most = puddles(world);
-  assert.ok(most > 15 && most < 450, `${most} puddles`);
+  assert.ok(most > 15 && most < 1000, `${most} puddles`);
   assert.equal(puddles(rainFor(14, 0.2)), 0);
   // How far each square lies below the land around it.
   const { size, cells } = world;

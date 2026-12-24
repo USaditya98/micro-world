@@ -6,6 +6,9 @@ import { isShelter } from './trees.js';
 
 const ARRIVAL_HOUR = 6;
 const ARRIVAL_CHANCE = 0.15;
+// Groups this small may also be joined by a newcomer now and then.
+const FEW = 3;
+const JOINING_CHANCE = 0.06;
 const NEST_REACH = 8;
 
 function isCrowded(ctx, animal) {
@@ -37,8 +40,8 @@ function hasPasture(ctx, animal, { pasture, pastureRadius }) {
 }
 
 // Birds need a tree to nest in.
-function hasNest(ctx, animal, { flies }) {
-  if (!flies) return true;
+function hasNest(ctx, animal, { flies, swims }) {
+  if (!flies || swims) return true;
   for (let y = animal.y - NEST_REACH; y <= animal.y + NEST_REACH; y++) {
     for (let x = animal.x - NEST_REACH; x <= animal.x + NEST_REACH; x++) if (isShelter(cellAt(ctx.world, x, y)?.tree)) return true;
   }
@@ -110,17 +113,19 @@ export function scarcerSex(animals, speciesId, rng) {
   return male < female ? 'male' : 'female';
 }
 
-// When every survivor is the same sex, a mate may wander in from the map's edge.
+// When every survivor is the same sex, a mate may wander in from the map's edge, and
+// the last few of a species may be joined by another.
 // A species that has died out completely stays gone.
 export function welcomeStrays(ctx) {
   const { world, rng } = ctx;
   if (world.clock.hour !== ARRIVAL_HOUR) return;
   for (const species of Object.values(SPECIES)) {
     const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
-    if (male + female === 0 || (male && female) || rng.next() >= ARRIVAL_CHANCE) continue;
+    if (male + female === 0 || (male && female && male + female > FEW)) continue;
+    if (rng.next() >= (male && female ? JOINING_CHANCE : ARRIVAL_CHANCE)) continue;
     const edge = mainland(world).filter(({ x, y }) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([i, j]) => !inside(world, i, j)));
     if (!edge.length) continue;
-    const stray = createAnimal(world, rng, species.id, edge[rng.int(0, edge.length - 1)], { sex: male ? 'female' : 'male', age: species.maturity });
+    const stray = createAnimal(world, rng, species.id, edge[rng.int(0, edge.length - 1)], { sex: male > female ? 'female' : 'male', age: species.maturity });
     ctx.born.push(stray);
     ctx.population[species.id] += 1;
     ctx.record('arrival', stray);

@@ -80,10 +80,12 @@ function rabbit() {
   };
 }
 
-function fox() {
-  const COAT = '#d8672c', PALE = '#fbeedd', DARK = '#33241f';
+const fox = () => canine({ COAT: '#d8672c', PALE: '#fbeedd', DARK: '#33241f', LEG: '#33241f', size: 0.8, markerAt: 1.15, longer: 1, brush: 1 });
+
+function canine({ COAT, PALE, DARK, LEG, size, markerAt, longer, brush }) {
+  const stand = 0.08 + 0.36 * longer;
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.44, 0, [
+  const body = bone(root, 0, stand, 0, [
     [ball(0.22, 0.8, 0.88, 1.75), COAT, 0, 0, -0.06],
     [ball(0.19, 0.85, 1, 1), COAT, 0, 0.03, 0.24],
     [ball(0.14, 0.85, 1.1, 0.8), PALE, 0, -0.03, 0.34],
@@ -100,22 +102,22 @@ function fox() {
     ]),
   ]);
   const tail = bone(body, 0, 0.04, -0.4, [
-    [ball(0.13, 0.85, 0.85, 2), COAT, 0, 0, -0.24],
-    [ball(0.09, 0.85, 0.85, 1.5), PALE, 0, 0, -0.47],
+    [ball(0.13, 0.85 * brush, 0.85 * brush, 2 * brush), COAT, 0, 0, -0.24 * brush],
+    [ball(0.09, 0.85 * brush, 0.85 * brush, 1.5), brush < 1 ? DARK : PALE, 0, 0, -0.47 * brush],
   ]);
   const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.1, -0.08, end * 0.24, [
-    [new THREE.CylinderGeometry(0.05, 0.035, 0.36, 5), DARK, 0, -0.18, 0],
+    [new THREE.CylinderGeometry(0.05, 0.035, 0.36 * longer, 5), LEG, 0, -0.18 * longer, 0],
   ]));
   return {
     root,
-    size: 0.8,
-    markerAt: 1.15,
+    size,
+    markerAt,
     hop: 0.04,
     pose({ state, moving, stride, time }) {
       const resting = state === 'rest';
       const down = state === 'eat' || state === 'drink';
       const stalking = state === 'hunt';
-      body.position.y = resting ? 0.2 : stalking ? 0.4 : 0.44;
+      body.position.y = resting ? 0.2 : stalking ? stand - 0.04 : stand;
       body.rotation.x = down ? 0.16 : 0;
       head.rotation.x = down ? 0.6 + Math.sin(time * 10) * 0.08 : resting ? 0.35 : 0;
       head.position.y = down ? 0.02 : resting ? 0.08 : stalking ? 0.12 : 0.2;
@@ -224,4 +226,114 @@ function owl() {
   };
 }
 
-export const MODELS = { rabbit, deer, fox, owl };
+function squirrel() {
+  const FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16';
+  const root = new THREE.Object3D();
+  const body = bone(root, 0, 0.2, 0, [
+    [ball(0.17, 0.8, 0.95, 1.25), FUR, 0, 0, -0.02],
+    [ball(0.11, 0.8, 1, 0.9), PALE, 0, -0.02, 0.12],
+    ...[-1, 1].flatMap((s) => [
+      [ball(0.085, 0.7, 0.9, 1.2), FUR, s * 0.11, -0.08, -0.08],
+      [ball(0.04, 0.8, 1.6, 0.9), FUR, s * 0.07, -0.12, 0.14],
+    ]),
+  ]);
+  const head = bone(body, 0, 0.17, 0.2, [
+    [ball(0.12, 0.9, 0.95, 1.1), FUR, 0, 0, 0.02],
+    [ball(0.055), PALE, 0, -0.035, 0.12],
+    ...[-1, 1].flatMap((s) => [[ball(0.021), DARK, s * 0.085, 0.03, 0.09], [cone(0.035, 0.12), FUR, s * 0.07, 0.14, -0.01]]),
+  ]);
+  const tail = bone(body, 0, 0.02, -0.2, [
+    [ball(0.12, 0.7, 1.5, 0.85), FUR, 0, 0.16, -0.07],
+    [ball(0.13, 0.75, 1.1, 0.9), FUR, 0, 0.36, -0.04],
+    [ball(0.09, 0.7, 0.8, 0.9), PALE, 0, 0.46, 0.04],
+  ]);
+  return {
+    root, size: 0.62, markerAt: 0.85, hop: 0.16,
+    pose({ state, moving, stride, time }) {
+      const eating = state === 'eat';
+      // Sits up to eat, with the nut in its paws.
+      body.rotation.x = eating ? -0.75 : moving ? Math.cos(Math.PI * stride) * -0.25 : 0;
+      head.rotation.x = eating ? 0.75 + Math.sin(time * 16) * 0.06 : state === 'rest' ? 0.4 : 0;
+      tail.rotation.x = moving ? -1.05 : state === 'rest' ? 0.45 : Math.sin(time * 2.4) * 0.12;
+    },
+  };
+}
+
+function duck() {
+  const BODY = '#8f8272', HEAD = '#2f7a4d', BREAST = '#7a4a34', PALE = '#efe9dc', BILL = '#e3a72f', DARK = '#1e1a18';
+  const root = new THREE.Object3D();
+  const body = bone(root, 0, 0.13, 0, [
+    [ball(0.2, 0.85, 0.72, 1.4), BODY, 0, 0, -0.02],
+    [ball(0.14, 0.95, 0.85, 0.9), BREAST, 0, 0.01, 0.18],
+    [cone(0.09, 0.2).rotateX(-1.25), PALE, 0, 0.07, -0.32],
+  ]);
+  const head = bone(body, 0, 0.1, 0.22, [
+    [new THREE.CylinderGeometry(0.045, 0.065, 0.2, 6), HEAD, 0, 0.08, 0],
+    [ball(0.09, 0.9, 0.95, 1.15), HEAD, 0, 0.2, 0.03],
+    [new THREE.CylinderGeometry(0.052, 0.05, 0.03, 6), PALE, 0, 0.03, 0],
+    [ball(0.045, 0.9, 0.4, 1.7), BILL, 0, 0.18, 0.16],
+    ...[-1, 1].map((s) => [ball(0.016), DARK, s * 0.07, 0.225, 0.075]),
+  ]);
+  const wings = [-1, 1].map((s) => bone(body, s * 0.13, 0.06, 0, [[ball(0.19, 1.1, 0.2, 0.75), '#7b7061', s * 0.16, 0, -0.02], [ball(0.1, 1, 0.24, 0.5), '#3a63a8', s * 0.24, 0.005, -0.08]]));
+  return {
+    root, size: 0.75, markerAt: 0.8, hop: 0,
+    pose({ state, flying, time }) {
+      const dipping = state === 'eat';
+      body.rotation.x = dipping ? 0.45 + Math.sin(time * 1.6) * 0.3 : flying ? -0.1 : 0;
+      body.position.y = 0.13 + (flying ? 0 : Math.sin(time * 1.7) * 0.012);
+      head.rotation.x = dipping ? 1 : flying ? 0.9 : state === 'rest' ? 0.35 : Math.sin(time * 1.1) * 0.07;
+      wings.forEach((wing, i) => {
+        const s = i ? 1 : -1;
+        wing.rotation.z = flying ? s * Math.sin(time * 17) * 0.75 : -s * 1.35;
+        wing.scale.x = flying ? 1.5 : 0.75;
+      });
+    },
+  };
+}
+
+function goat() {
+  const COAT = '#ebe6da', SHADE = '#cfc6b4', DARK = '#3a332d', HORN = '#6d6154';
+  const root = new THREE.Object3D();
+  const body = bone(root, 0, 0.62, 0, [
+    [ball(0.27, 0.85, 0.95, 1.5), COAT, 0, 0, -0.04],
+    [ball(0.24, 0.9, 1.1, 0.95), COAT, 0, 0.05, 0.24],
+    [ball(0.2, 0.85, 0.6, 1.5), SHADE, 0, -0.16, 0],
+    [cone(0.05, 0.14).rotateX(-0.7), SHADE, 0, 0.12, -0.44],
+  ]);
+  const neck = bone(body, 0, 0.14, 0.34, [
+    [new THREE.CylinderGeometry(0.1, 0.16, 0.34, 6).rotateX(0.5), COAT, 0, 0.12, 0.05],
+    [ball(0.125, 0.85, 0.9, 1.35), COAT, 0, 0.29, 0.17],
+    [ball(0.07, 0.9, 0.8, 1), SHADE, 0, 0.25, 0.32],
+    [ball(0.024), DARK, 0, 0.27, 0.39],
+    [cone(0.05, 0.2).rotateX(Math.PI), SHADE, 0, 0.1, 0.27],
+    ...[-1, 1].flatMap((s) => [
+      [ball(0.022), DARK, s * 0.095, 0.33, 0.22],
+      [ball(0.08, 1.2, 0.45, 0.35), COAT, s * 0.15, 0.34, 0.08],
+      [new THREE.CylinderGeometry(0.02, 0.035, 0.2, 5).rotateX(-0.45), HORN, s * 0.055, 0.46, 0.08],
+      [cone(0.02, 0.2, 5).rotateX(-1.1), HORN, s * 0.06, 0.6, -0.05],
+    ]),
+  ]);
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.13, -0.14, end * 0.25, [
+    [new THREE.CylinderGeometry(0.075, 0.042, 0.42, 5), COAT, 0, -0.21, 0],
+    [new THREE.CylinderGeometry(0.044, 0.05, 0.07, 5), DARK, 0, -0.445, 0],
+  ]));
+  return {
+    root, size: 0.9, markerAt: 1.55, hop: 0.12,
+    pose({ state, moving, stride, time }) {
+      const resting = state === 'rest';
+      const down = state === 'eat' || state === 'drink';
+      body.position.y = resting ? 0.27 : 0.62;
+      body.rotation.x = down ? 0.12 : 0;
+      neck.rotation.x = down ? 1.35 + Math.sin(time * 6) * 0.06 : moving ? 0.2 : Math.sin(time * 0.8) * 0.05;
+      legs.forEach((leg, i) => {
+        const swing = Math.sin(Math.PI * 2 * stride + (i === 0 || i === 3 ? 0 : Math.PI));
+        leg.rotation.x = resting ? (i < 2 ? -1.5 : 1.5) : moving ? swing * 0.55 : 0;
+      });
+    },
+  };
+}
+
+// Built like a fox, but larger, longer in the leg and grey.
+const wolf = () => canine({ COAT: '#7f858c', PALE: '#d6d3cb', DARK: '#33353a', LEG: '#8d9196', size: 1.12, markerAt: 1.15, longer: 1.28, brush: 0.72 });
+
+export const MODELS = { rabbit, deer, fox, owl, squirrel, duck, goat, wolf };

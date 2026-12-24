@@ -44,6 +44,10 @@ header {
 .dot.deer { background: #3fa66a; }
 .dot.fox { background: #e0703c; }
 .dot.owl { background: #a57fe0; }
+.dot.squirrel { background: #c98a3a; }
+.dot.duck { background: #5bbf4a; }
+.dot.goat { background: #d9d6cc; }
+.dot.wolf { background: #8f9bb0; }
 .dot.fish { background: #2fb7b0; }
 
 #cards { position: relative; flex: 1; min-height: 0; display: flex; align-items: flex-start; }
@@ -67,6 +71,10 @@ header {
 .line.deer { stroke: #3fa66a; }
 .line.fox { stroke: #e0703c; }
 .line.owl { stroke: #a57fe0; }
+.line.squirrel { stroke: #c98a3a; }
+.line.duck { stroke: #5bbf4a; }
+.line.goat { stroke: #d9d6cc; }
+.line.wolf { stroke: #8f9bb0; }
 .line.fish { stroke: #2fb7b0; }
 .base, .cursor { stroke: var(--line); stroke-width: 1; vector-effect: non-scaling-stroke; }
 .cursor { stroke: var(--text); }
@@ -150,16 +158,21 @@ th:first-child, td:first-child { text-align: left; }
 .heat-area dt { color: var(--muted); }
 .heat-area dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 
-#god-mode { width: 312px; }
-.hint { min-height: 2.8em; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+#god-mode { width: 320px; }
+.hint { margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 .hint.problem { color: var(--accent); }
 .note { margin-top: 8px; color: var(--muted); font-size: 13px; }
-.tools { display: grid; grid-template-columns: 56px 1fr; align-items: center; }
-.tools + .tools { margin-top: 5px; }
-.tools > span { font-size: 13px; color: var(--muted); }
-.tools > div { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 4px; }
-.tools > .grid { grid-auto-flow: row; grid-template-columns: repeat(3, 1fr); }
-.tools button { min-height: 32px; padding: 0 4px; font-size: 13px; background: var(--raised); }
+.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 2px; margin: 4px 0 12px; padding: 3px; border-radius: 10px; background: var(--raised); }
+.tabs button { min-height: 32px; padding: 0; font-size: 13px; color: var(--muted); }
+.tabs button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+.tools { margin-bottom: 12px; }
+.tools > span { display: block; margin-bottom: 5px; font-size: 12px; color: var(--muted); }
+.tools > div { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.tools button { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; align-content: center; gap: 0 6px; min-height: 38px; padding: 0 4px; font-size: 13px; background: var(--raised); }
+.tools b { font-weight: 600; }
+.tools small { flex-basis: 100%; font-size: 11px; font-weight: 400; line-height: 1.1; }
+.tools small:empty { display: none; }
+.page[hidden], .tools[hidden] { display: none; }
 
 button {
   min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--text);
@@ -192,6 +205,20 @@ header .cluster:last-child .icon { width: 34px; }
   header .cluster:last-child .icon { width: 31px; }
 }
 
+/* With many species, each name goes under its number. */
+@media (min-width: 701px) {
+  #counts.many { gap: 0; }
+  #counts.many .chip { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; gap: 0 4px; padding: 0 4px; line-height: 1.15; }
+  #counts.many .chip strong { min-width: 0; text-align: left; }
+  #counts.many .chip span { grid-area: 2 / 1 / 3 / 3; font-size: 11px; text-align: center; color: var(--muted); }
+}
+
+/* Small windows: the counts get a line of their own. */
+@media (min-width: 701px) and (max-width: 1080px) and (pointer: fine) {
+  #counts.many { order: 3; flex: 1 1 100%; justify-content: space-between; }
+  #counts.many .chip { flex: 1; }
+}
+
 /* Phones held upright: time and counts on top, the menu under the thumb, and cards
    that open as sheets above it. */
 @media (max-width: 700px) {
@@ -206,6 +233,8 @@ header .cluster:last-child .icon { width: 34px; }
   #counts .chip { display: grid; grid-template-columns: auto auto; justify-content: center; align-content: center; flex: 1; min-height: 40px; gap: 0 5px; padding: 0 2px; font-size: 15px; line-height: 1.15; }
   #counts .chip strong { min-width: 0; text-align: left; }
   #counts .chip span { grid-area: 2 / 1 / 3 / 3; font-size: 11.5px; text-align: center; color: var(--muted); }
+  #counts.many { flex-wrap: wrap; }
+  #counts.many .chip { flex: 1 0 19%; min-height: 36px; }
   #level { order: 2; }
   #menu-bar {
     position: fixed; z-index: 1; left: calc(var(--gap) + env(safe-area-inset-left)); right: calc(var(--gap) + env(safe-area-inset-right)); bottom: calc(var(--gap) + env(safe-area-inset-bottom));
@@ -223,7 +252,7 @@ header .cluster:last-child .icon { width: 34px; }
   #cards #dashboard { max-height: min(62vh, 100%); }
   .heading { position: sticky; top: -10px; z-index: 1; margin: -10px -14px 6px; padding: 8px 8px 4px 14px; background: var(--panel); }
   .heading .icon { width: 44px; min-height: 40px; }
-  .tools button, .layers button, .small { min-height: 40px; }
+  .tools button, .tabs button, .layers button, .small { min-height: 40px; }
   .layers { display: flex; margin-inline: -14px; padding-inline: 14px; overflow-x: auto; scrollbar-width: none; }
   .layers button { flex: none; padding: 0 12px; }
   .dash-row { min-height: 40px; }

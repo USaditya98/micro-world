@@ -1,3 +1,4 @@
+import { SMALL_WORLD } from '../config.js';
 import { tick } from '../simulation/engine.js';
 import { forceWeather } from '../simulation/weather.js';
 import { generateWorld } from './generator.js';
@@ -9,7 +10,7 @@ const SEED = 393;
 const MORNING = 8;
 
 export function createBackdrop() {
-  const world = generateWorld(SEED);
+  const world = generateWorld(SEED, 'Start screen', SMALL_WORLD);
   forceWeather(world, 'sunny');
   // Opens up the view from the camera to the lake.
   for (let y = 24; y < world.size; y++) {

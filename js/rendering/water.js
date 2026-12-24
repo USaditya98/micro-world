@@ -419,5 +419,5 @@ export function createWaterView() {
     uniforms.reflecting.value = 1;
   }
 
-  return { group, surface: mesh, build, update, reflect, reset: () => { settled = false; } };
+  return { group, daylight: uniforms.daylight, sky: uniforms.sky, surface: mesh, build, update, reflect, reset: () => { settled = false; } };
 }

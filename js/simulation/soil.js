@@ -13,10 +13,10 @@ export function bodyOf({ speciesId, age }) {
 
 // Droppings return most of the food an animal has just used up.
 export function dropWaste(world, animal, hungerUsed) {
-  const { diet, hungerPerGrass, hungerPerPrey } = SPECIES[animal.speciesId];
-  const eaten = diet.grass
-    ? (hungerUsed / hungerPerGrass) * SOIL.uptake
-    : (hungerUsed / hungerPerPrey) * SPECIES.rabbit.body * (1 - SOIL.leftovers);
+  const { diet, hungerPerGrass, hungerPerPrey, hungerPerNut, hungerPerWeed } = SPECIES[animal.speciesId];
+  const eaten = diet.prey.length
+    ? (hungerUsed / hungerPerPrey) * SPECIES.rabbit.body * (1 - SOIL.leftovers)
+    : (hungerUsed / (hungerPerNut ?? hungerPerWeed ?? hungerPerGrass)) * SOIL.uptake;
   const cell = cellAt(world, animal.x, animal.y);
   if (cell) cell.litter += eaten * SOIL.droppings;
 }

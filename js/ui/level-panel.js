@@ -84,8 +84,8 @@ export function createLevelPanel({ button, panel }) {
     button.classList.toggle('done', levels.ready);
     let text = advice(world, goal);
     if (levels.ready) {
-      text = next ? wording(`Click a glowing square to add land there. ${SPECIES[next.unlocks].plural} will move in.`) : 'Your forest is whole. Keep it going for as long as you like.';
-    } else if (!text && next) text = `Next: more land and ${plural(next.unlocks)}.`;
+      text = next ? wording(`Click a glowing square to add land there.${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
+    } else if (!text && next) text = next.unlocks ? `Next: more land and ${plural(next.unlocks)}.` : 'Next: the last piece of land.';
     if (tip.textContent !== text) tip.textContent = text;
     return undefined;
   };

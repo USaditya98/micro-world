@@ -2,7 +2,7 @@
 
 A low-poly 3D ecosystem sandbox that runs in the browser.
 
-**Status:** living ecosystem. Rabbits and deer graze, foxes hunt by day and night, and owls hunt after dark, through changing weather and seasons. Minnows, carp and perch live in the lakes and streams. Trees sprout, grow, age and die. Animals dig burrows and dens, nest in trees and raise their young. It works on computers, tablets and phones.
+**Status:** living ecosystem. A river falls from snowy mountains through a valley to the lakes and open grassland. Rabbits, deer and mountain goats graze, squirrels gather nuts and ducks live on the water. Foxes, owls and wolves hunt them, through changing weather and seasons. Minnows, carp and perch live in the lakes and streams. Trees sprout, grow, age and die. Animals dig burrows and dens, nest in trees and raise their young. It works on computers, tablets and phones.
 
 ## Play
 
@@ -17,13 +17,13 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
-- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing square to add land on that side and unlock the next animal. **Free play** opens the whole forest at once
+- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing square to add land on that side and unlock the next animal. There are nine levels, and the land ends up 60 by 60. **Free play** opens the whole forest at once
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click a count in the top bar for its graph
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
 - The chart button (**D**) opens the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
 - The layers button (**B**) opens **Blueprint Mode**: 14 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
-- **Edit world** opens God Mode: place animals, fish, grass and four kinds of tree, paint the ground, raise or lower land, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
+- **Edit world** opens God Mode: place animals, fish, grass and seven kinds of tree, paint the ground, raise or lower land, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
 - **Space** plays and pauses. The note button mutes the music, and the speaker button mutes nature sounds: wind, rain, thunder, birds and crickets
 - The disk button (**Ctrl+S**) keeps named copies of a world, which you can open or delete later
 - The world saves on pause, every 30 seconds while running, and when the page is hidden. No time passes while it is closed or while the start screen is open.
@@ -40,7 +40,7 @@ npm test
 |---|---|
 | `js/world` | Seeded world generation, grid, pathfinding, save validation |
 | `js/simulation` | One tick = one simulated hour. No graphics code. |
-| `js/data` | Balancing values for species, fish, trees, nests, climate, rain, soil, water and levels, and the heatmap colours |
+| `js/data` | Balancing values for land, species, fish, trees, nests, climate, rain, soil, water and levels, and the heatmap colours |
 | `js/ui` | Menus, cards, graphs, the dashboard and Blueprint Mode |
 | `js/audio` | Music, weather, birds and crickets, all made in code |
 | `js/rendering` | Three.js scene, built entirely from code-made models |
@@ -51,13 +51,21 @@ npm test
 
 The numbers live in `js/data/species.js`, `js/data/climate.js`, `js/data/soil.js` and `js/data/levels.js`. A year is 60 days, 15 per season. Small changes can wipe out a species weeks later, so test over at least 180 simulated days (three years) and many seeds, including seeds you did not tune on. `tests/survival.test.js` is a quick guard, not a full check.
 
-If every survivor of a species is the same sex, a mate may wander in from the edge of the map. A species that dies out completely stays gone.
+If every survivor of a species is the same sex, a mate may wander in from the edge of the map. The last three or fewer of a species may also be joined by another. A species that dies out completely stays gone.
 
 Saves are versioned. When the saved data changes shape, raise `SAVE_VERSION` and add a step to `js/world/migrate.js`.
 
 Anything that edits the world should go through `js/world/editor.js`, which keeps undo, pathfinding and animals consistent.
 
 When you add a file the game loads, also add it to `FILES` in `service-worker.js`.
+
+## Land
+
+A new world gets a mountain range on one side and grassland across from it. A river starts at a high spring and takes the easiest way down to a lake, cutting its valley and dropping over waterfalls where the ground is steep. Shallow fords let animals cross. Peaks above the snow line stay white, and the line moves with the seasons. The numbers are in `js/data/land.js`, and `js/world/mountains.js` shapes the land.
+
+Each square has one ground type, but `js/rendering/terrain.js` blends them so that the squares do not show.
+
+Worlds saved before version 12 keep their land and their animals. Add the newer animals to them with **Edit world**.
 
 ## Nutrient cycle
 
@@ -85,11 +93,11 @@ In lasting frost still water freezes, while streams stay open. Thick ice carries
 
 ## Forest
 
-Oaks, pines, birches and willows each need different light, water and soil. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
+Oaks and maples want rich soil, willows and alders wet ground, birches light, and pines and larches stand on the heights. Larches turn gold and maples red in autumn. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
 
 ## Homes and families
 
-Rabbits share burrows, foxes dig dens and owls nest in trees. Animals in a burrow or den are out of sight and safe. Mothers feed their young, which stay at the nest at first and then follow her. Foxes and owls drive rivals off their territory, and deer keep to a herd. Bitter cold and great heat harm animals without shelter. The numbers are in `js/data/nests.js`.
+Rabbits share burrows, foxes and wolves dig dens and owls nest in trees. Animals in a burrow or den are out of sight and safe. Mothers feed their young, which stay at the nest at first and then follow her. Foxes, wolves and owls drive rivals off their territory, and deer and goats keep to a herd. Goats climb rock that stops other animals. A squirrel beside a tree and a duck on the water are out of reach of hunters on foot. Bitter cold and great heat harm animals without shelter. The numbers are in `js/data/nests.js`.
 
 ## Analysis
 

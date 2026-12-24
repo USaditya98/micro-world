@@ -8,7 +8,7 @@ import { generateWorld } from '../js/world/generator.js';
 import { cellAt, isLand } from '../js/world/grid.js';
 import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
-import { asOldSave, alive, run, worldWith } from './helpers.js';
+import { asOldSave, alive, run, smallWorld, worldWith } from './helpers.js';
 
 const ctx = (world) => ({ world, record() {} });
 const total = (world) => world.cells.reduce((sum, c) => sum + c.nutrients + c.litter, 0);
@@ -66,7 +66,7 @@ test('grass uses up nutrients, and grows faster in rich soil', () => {
 
 test('worn out soil supports fewer rabbits', () => {
   const rabbits = (nutrients) => [31, 32, 33].reduce((sum, seed) => {
-    const world = generateWorld(seed);
+    const world = smallWorld(seed);
     for (const cell of world.cells) { cell.fertility = nutrients; cell.nutrients = nutrients; }
     return sum + alive(run(world, 24 * 30), 'rabbit').length;
   }, 0);

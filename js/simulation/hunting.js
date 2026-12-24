@@ -1,9 +1,10 @@
 import { BODY, GRASS, SPECIES } from '../data/species.js';
-import { cellAt, distance } from '../world/grid.js';
-import { approach, runFrom } from './movement.js';
+import { cellAt, distance, isWet } from '../world/grid.js';
+import { approach, fly, runFrom } from './movement.js';
 import { isInside } from './nests.js';
 import { clamp, die } from './needs.js';
 import { isAdult } from './organism.js';
+import { isSheltered } from './trees.js';
 
 function hunts(predator, animal) {
   const { prey, young = [] } = SPECIES[predator.speciesId].diet;
@@ -25,9 +26,35 @@ export function nearestThreat(ctx, animal) {
   return threat;
 }
 
+function nearestWaterAway(world, animal, threat) {
+  let best = null, nearest = Infinity;
+  for (let y = animal.y - 12; y <= animal.y + 12; y++) {
+    for (let x = animal.x - 12; x <= animal.x + 12; x++) {
+      const d = distance(animal, { x, y });
+      if (d < nearest && distance(threat, { x, y }) > 2 && isWet(world, cellAt(world, x, y))) { best = { x, y }; nearest = d; }
+    }
+  }
+  return best;
+}
+
 export function flee(ctx, animal, threat) {
   animal.state = 'flee';
+  const species = SPECIES[animal.speciesId];
+  if (species.swims) {
+    // Out to the nearest open water, away from the hunter.
+    animal.path = [];
+    const water = nearestWaterAway(ctx.world, animal, threat);
+    if (water) fly(animal, water, species.fleeSpeed);
+    return;
+  }
   runFrom(ctx.world, animal, threat, SPECIES[animal.speciesId].fleeSpeed);
+}
+
+// Up a tree or out on the water, nothing on foot can get at it.
+function isOutOfReach(world, predator, prey) {
+  if (SPECIES[predator.speciesId].flies) return false;
+  const { escapesUp, swims } = SPECIES[prey.speciesId];
+  return Boolean((escapesUp && isSheltered(world, prey.x, prey.y)) || (swims && isWet(world, cellAt(world, prey.x, prey.y))));
 }
 
 // Returns true when the predator spent its turn hunting.
@@ -35,10 +62,12 @@ export function hunt(ctx, predator) {
   const species = SPECIES[predator.speciesId];
   let prey = null;
   for (const other of ctx.living) {
-    if (!other.alive || !hunts(predator, other) || isInside(ctx.world, other)) continue;
-    const hidden = cellAt(ctx.world, other.x, other.y).grass >= GRASS.coverAt;
+    if (!other.alive || !hunts(predator, other)) continue;
     const d = distance(predator, other);
-    if (d <= species.perception * (hidden ? 0.5 : 1) && (!prey || d < distance(predator, prey))) prey = other;
+    if (d > species.perception) continue;
+    const hidden = (cellAt(ctx.world, other.x, other.y)?.grass ?? 0) >= GRASS.coverAt;
+    if (d > species.perception * (hidden ? 0.5 : 1) || (prey && d >= distance(predator, prey))) continue;
+    if (!isInside(ctx.world, other) && !isOutOfReach(ctx.world, predator, other)) prey = other;
   }
   if (!prey) return false;
   predator.state = 'hunt';

@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const STATES = {
   idle: 'Looking around',
   wander: 'Exploring',
-  search_food: 'Looking for grass',
+  search_food: 'Looking for food',
   search_water: 'Heading to water',
   eat: 'Eating',
   drink: 'Drinking',
@@ -38,6 +38,7 @@ const CAUSES = {
   age: 'Died of old age',
   fox: 'Caught by a fox',
   owl: 'Caught by an owl',
+  wolf: 'Caught by a wolf',
   oxygen: 'Died from too little oxygen',
   heat: 'Died because the water was too warm',
   cold: 'Died of cold',

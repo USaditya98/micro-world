@@ -1,5 +1,6 @@
-import { SAVE_VERSION, WATER_LEVEL, WORLD_SIZE } from '../config.js';
+import { SAVE_VERSION, SMALL_WORLD, WATER_LEVEL, WORLD_SIZE } from '../config.js';
 import { createRng } from '../core/rng.js';
+import { LAND } from '../data/land.js';
 import { BOARD, PIECE, START_PIECE } from '../data/levels.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { createLevels, settle } from '../simulation/levels.js';
@@ -8,8 +9,9 @@ import { populate } from '../simulation/organism.js';
 import { createWater } from '../simulation/water.js';
 import { createWeather } from '../simulation/weather.js';
 import { createForest, grassRoom, grownTree } from '../simulation/trees.js';
-import { mainland, pieceAt } from './grid.js';
+import { isShore, mainland, pieceAt } from './grid.js';
 import { naturalGrass } from './ground.js';
+import { carveRiver, fromSide, mountainSide, raiseMountains, riverCells } from './mountains.js';
 import { carveStream } from './streams.js';
 
 const MAX_ATTEMPTS = 60;
@@ -33,9 +35,10 @@ function createNoise(rng, cells) {
 const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.floor(q * (values.length - 1))];
 
 // Builds the ground. shape may adjust the raw heights before water is filled in.
-function createLand(rng, size, shape) {
+// Large worlds also get mountains, a river and open grassland.
+function createLand(rng, size, shape, large = false) {
   // Hills keep the same width however large the map is.
-  const detail = (perWorld) => Math.round((perWorld * size) / WORLD_SIZE);
+  const detail = (perWorld) => Math.round((perWorld * size) / SMALL_WORLD);
   const broad = createNoise(rng, detail(4));
   const medium = createNoise(rng, detail(9));
   const fine = createNoise(rng, detail(20));
@@ -60,37 +63,56 @@ function createLand(rng, size, shape) {
     return t < 0 ? Math.max(0, WATER_LEVEL + t * 2.6) : WATER_LEVEL + t ** 1.25 * 2.9;
   });
 
-  const cells = [];
+  let river = [], side = 0;
+  if (large) {
+    side = mountainSide(stream, size);
+    const noise = { broad: createNoise(rng, 5), ridge: createNoise(rng, 6), fine: createNoise(rng, 14) };
+    raiseMountains(heights, size, side, noise);
+    river = carveRiver(heights, size, side, noise);
+  }
+  // How open the ground is: the grassland lies across from the mountains.
+  const plain = large ? createNoise(rng, 5) : null;
+  const openness = (x, y) => (plain ? clamp01((fromSide(side, size, x, y) / size - 0.42) * 3.2 + (plain(x / size, y / size) - 0.5) * 2.6) : 0);
+
+  const beside = riverCells(river, size);
+  const cells = [], open_ = [];
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const c = [0, 1, size + 1, size + 2].map((o) => heights[y * (size + 1) + x + o]);
       const elevation = (c[0] + c[1] + c[2] + c[3]) / 4;
       const u = (x + 0.5) / size, v = (y + 0.5) / size;
-      const moisture = clamp01(damp(u, v) * 0.8 + 0.45 - (elevation - WATER_LEVEL) * 0.16);
-      const fertility = clamp01(0.3 + rich(u, v) * 0.8);
+      const moisture = clamp01(damp(u, v) * 0.8 + 0.45 - (Math.min(elevation, 2.6) - WATER_LEVEL) * 0.16);
+      const open = openness(x, y);
+      const fertility = clamp01(0.3 + rich(u, v) * 0.8 + open * 0.15 - Math.max(0, elevation - LAND.treesThin) * 0.07);
+      const running = beside.get(y * size + x) ?? null;
       let type = 'soil';
-      if (elevation < WATER_LEVEL) type = 'water';
+      if (elevation < WATER_LEVEL || (running !== null && elevation < running)) type = 'water';
       else if (Math.min(...c) < WATER_LEVEL + 0.08) type = 'sand';
-      else if (elevation > 2.3 && rng.next() < 0.22) type = 'rock';
+      else if (large && Math.max(...c) - Math.min(...c) > LAND.cliff) type = 'rock';
+      else if (elevation > 2.3 && rng.next() < (large ? 0.08 : 0.22)) type = 'rock';
       cells.push({ type, elevation, moisture, fertility, nutrients: fertility, litter: 0, fungi: 0, algae: 0, puddle: 0, soak: 0, grass: 0, grassMax: 0, tree: null });
+      const cell = cells.at(-1);
+      if (type === 'water' && elevation >= WATER_LEVEL - 0.05 && running !== null) cell.river = running;
+      open_.push(open);
     }
   }
 
-  for (const cell of cells) {
+  cells.forEach((cell, i) => {
     const roll = rng.next();
     if (cell.type === 'water') cell.algae = 0.35 + roll * 0.5;
-    if (cell.type !== 'soil') continue;
-    const density = moistureToForest(cell.moisture);
+    if (cell.type !== 'soil') return;
+    const high = clamp01((LAND.treeLine - cell.elevation) / (LAND.treeLine - LAND.treesThin));
+    const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees));
     if (roll < density) {
-      cell.tree = grownTree(rng, kindFor(cell, rng.next()));
+      cell.tree = grownTree(rng, kindFor(cell, rng.next(), large));
     }
     cell.grassMax = naturalGrass(cell);
     cell.grass = grassRoom(cell) * (0.45 + rng.next() * 0.55);
-  }
-  return { heights, cells, stream };
+  });
+  return { heights, cells, stream, river, side };
 }
 
-function createWorld(seed, name, size, rng, { heights, cells, stream }, levels) {
+function createWorld(seed, name, size, rng, { heights, cells, stream, river }, levels) {
   const world = {
     version: SAVE_VERSION,
     name,
@@ -105,6 +127,7 @@ function createWorld(seed, name, size, rng, { heights, cells, stream }, levels) 
     forest: createForest(),
     puddled: false,
     stream,
+    river,
     heights,
     cells,
     organisms: [],
@@ -118,14 +141,24 @@ function createWorld(seed, name, size, rng, { heights, cells, stream }, levels) 
   return world;
 }
 
-export function generateWorld(seed, name = 'My Forest') {
+export function generateWorld(seed, name = 'My Forest', size = WORLD_SIZE) {
   const rng = createRng(seed);
-  const world = createWorld(seed, name, WORLD_SIZE, rng, createLand(rng, WORLD_SIZE), null);
+  let world;
+  for (let i = 0; i < MAX_ATTEMPTS; i++) {
+    world = createWorld(seed, name, size, rng, createLand(rng, size, null, size > SMALL_WORLD), null);
+    if (size <= SMALL_WORLD || isRoomy(world)) break;
+  }
   populate(world, rng, mainland(world));
   stockFish(world, rng);
   recordPopulation(world);
   world.rngState = rng.state;
   return world;
+}
+
+// Most of the ground must be joined up, with a river running down to a lake.
+function isRoomy(world) {
+  const land = mainland(world);
+  return world.river.length > 30 && land.length > world.cells.length * 0.58 && land.some(({ x, y }) => isShore(world, x, y));
 }
 
 // A world for levels. All nine pieces are made together, so hills and lakes run
@@ -135,8 +168,8 @@ export function generateLevels(seed, name = 'My Forest') {
   const rng = createRng(seed);
   let land;
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    land = createLand(rng, size, digPonds);
-    if (isPlayable(land.cells, size)) break;
+    land = createLand(rng, size, digPonds, true);
+    if (isPlayable(land.cells, size, land.side)) break;
   }
   const world = createWorld(seed, name, size, rng, land, createLevels());
   world.rngState = rng.state;
@@ -176,7 +209,7 @@ function digPonds(raw, shore) {
 
 // Every piece needs plenty of joined-up land with a shore, and a way for animals
 // to walk into each of its neighbours, whichever side the player picks.
-function isPlayable(cells, size) {
+function isPlayable(cells, size, side) {
   const open = (i) => (cells[i].type === 'soil' || cells[i].type === 'sand') && !cells[i].tree;
   const largest = (pieces) => {
     const seen = new Set();
@@ -199,7 +232,9 @@ function isPlayable(cells, size) {
     return best;
   };
   const alone = PIECES.map((piece) => largest([piece]));
-  if (alone.some((region) => region.length < PIECE ** 2 * 0.5)) return false;
+  // Cliffs take up much of the pieces in the mountains.
+  const middle = (piece) => fromSide(side, size, (piece % BOARD + 0.5) * PIECE, (Math.floor(piece / BOARD) + 0.5) * PIECE);
+  if (alone.some((region, piece) => region.length < PIECE ** 2 * (middle(piece) < PIECE ? 0.28 : 0.5))) return false;
   const hasShore = (region) => region.some((i) => [i - 1, i + 1, i - size, i + size].some((n) => cells[n]?.type === 'water'));
   if (!alone.every(hasShore)) return false;
   return PIECES.every((a) => [a % BOARD < BOARD - 1 ? a + 1 : -1, a + BOARD].every((b) => {
@@ -208,8 +243,12 @@ function isPlayable(cells, size) {
   }));
 }
 
-// Willows line the water, pines hold the heights, and oaks want the best soil.
-function kindFor({ elevation, moisture, fertility }, roll) {
+// Willows and alders line the water, pines and larches hold the heights, and oaks
+// and maples want the best soil.
+function kindFor({ elevation, moisture, fertility }, roll, large) {
+  if (large && elevation > 2.6) return roll < 0.5 ? 'larch' : roll < 0.92 ? 'pine' : 'birch';
+  if (large && elevation < WATER_LEVEL + 0.45 && moisture > 0.62) return roll < 0.42 ? 'willow' : roll < 0.84 ? 'alder' : 'birch';
+  if (large && fertility > 0.6 && elevation < 1.7) return roll < 0.4 ? 'maple' : roll < 0.78 ? 'oak' : 'birch';
   if (elevation < WATER_LEVEL + 0.35 && moisture > 0.7) return roll < 0.55 ? 'willow' : roll < 0.8 ? 'birch' : 'oak';
   if (elevation > 1.5) return roll < 0.72 ? 'pine' : 'birch';
   if (fertility > 0.6) return roll < 0.6 ? 'oak' : roll < 0.8 ? 'birch' : 'pine';

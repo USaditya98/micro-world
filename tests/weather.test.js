@@ -4,13 +4,12 @@ import { RAIN } from '../js/data/rain.js';
 import { SEASON_DAYS, SEASONS, WEATHER } from '../js/data/climate.js';
 import { tick } from '../js/simulation/engine.js';
 import { forceWeather, seasonOf, weatherName } from '../js/simulation/weather.js';
-import { generateWorld } from '../js/world/generator.js';
 import { isDamp } from '../js/world/grid.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { levelsFor } from '../js/audio/mixer.js';
-import { alive, run } from './helpers.js';
+import { alive, run, smallWorld } from './helpers.js';
 
-const empty = (seed) => Object.assign(generateWorld(seed), { organisms: [] });
+const empty = (seed) => Object.assign(smallWorld(seed), { organisms: [] });
 const grassOn = (world, damp) => world.cells.reduce((sum, c, i) => sum + (isDamp(world, i) === damp ? c.grass : 0), 0);
 
 test('seasons follow each other and repeat every year', () => {
@@ -80,7 +79,7 @@ test('forced weather holds until released, and survives a save', () => {
 
 test('a long drought thins out the rabbits', () => {
   const after = (force) => {
-    const world = run(generateWorld(2), 24 * 16);
+    const world = run(smallWorld(2), 24 * 16);
     if (force) forceWeather(world, force);
     return alive(run(world, 24 * 24), 'rabbit').length;
   };

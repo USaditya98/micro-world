@@ -25,7 +25,7 @@ const NAMES = { ...SPECIES, ...FISH };
 const CAUSES = {
   cold: 'Cold',
   hot: 'Heat',
-  hunger: 'Hunger', thirst: 'Thirst', age: 'Old age', fox: 'Caught by a fox', owl: 'Caught by an owl', perch: 'Eaten by a perch',
+  hunger: 'Hunger', thirst: 'Thirst', age: 'Old age', fox: 'Caught by a fox', owl: 'Caught by an owl', wolf: 'Caught by a wolf', perch: 'Eaten by a perch',
   oxygen: 'Too little oxygen', heat: 'Water too warm', stranded: 'Stranded by low water', light: 'Too much shade', water: 'Too little water', soil: 'Poor soil', disease: 'Disease', trampled: 'Trampled on a path',
 };
 const percent = (v) => `${Math.round(v * 100)}%`;

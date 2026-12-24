@@ -236,7 +236,8 @@ export function updateTrees(world, rng, report = () => {}) {
   let cover = null;
   let standing = null;
   const occupied = (x, y) => {
-    standing ??= new Set(world.organisms.filter((o) => o.alive).map((o) => index(world, o.x, o.y)));
+    // Bodies count too, or a tree would grow over them.
+    standing ??= new Set(world.organisms.map((o) => index(world, o.x, o.y)));
     return standing.has(index(world, x, y));
   };
   for (let i = clock.hour; i < cells.length; i += 24) {
@@ -250,6 +251,8 @@ export function updateTrees(world, rng, report = () => {}) {
     grow(world, x, y, tree, rng, report, occupied);
     if (tree.dead) continue;
     shed(world, cell, tree);
+    // Trees from before there were squirrels count as full.
+    if (tree.growth >= FOREST.shelter) tree.nuts = clamp((tree.nuts ?? 1) + FOREST.nuts[season] * (tree.health / 100));
     const { seeds, seedSeason } = TREES[tree.kind];
     if (season === seedSeason && tree.growth >= FOREST.mature && tree.health > 45 && rng.next() < seeds) {
       cover ??= coverOf(world);

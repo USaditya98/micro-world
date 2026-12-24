@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SPECIES } from '../js/data/species.js';
 import { FISH } from '../js/data/fish.js';
 import { WATER } from '../js/data/water.js';
 import { createFish, lakeAt } from '../js/simulation/fish.js';
@@ -8,7 +9,7 @@ import { lakeConditions } from '../js/simulation/water.js';
 import { forceWeather } from '../js/simulation/weather.js';
 import { createEditor } from '../js/world/editor.js';
 import { generateLevels, generateWorld } from '../js/world/generator.js';
-import { cellAt, isWalkable, isWet, lakesOf } from '../js/world/grid.js';
+import { canBeAt, cellAt, isWalkable, isWet, lakesOf } from '../js/world/grid.js';
 import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { asOldSave, run } from './helpers.js';
@@ -56,7 +57,7 @@ test('rain fills lakes, and drought shrinks them until rain returns', () => {
   forceWeather(world, 'rain');
   run(world, 24 * 6);
   assert.ok(biggest(world).cells.length >= full, 'and it fills again');
-  for (const o of world.organisms.filter((a) => a.alive && a.speciesId !== 'owl')) assert.ok(isWalkable(world, o.x, o.y));
+  for (const o of world.organisms.filter((a) => a.alive)) assert.ok(canBeAt(world, SPECIES[o.speciesId], o.x, o.y));
 });
 
 test('warm, dirty and crowded water holds less oxygen, and wind adds some', () => {

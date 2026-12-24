@@ -3,7 +3,7 @@ import { BOARD, LEVELS, START_PIECE } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { mainland, pieceAt, terrainChanged } from '../world/grid.js';
 import { stockFish } from './fish.js';
-import { countPopulation, createAnimal } from './organism.js';
+import { countPopulation, createAnimal, placesFor } from './organism.js';
 import { seasonOf } from './weather.js';
 
 // world.levels is null in free play. progress counts hours, or births.
@@ -70,14 +70,18 @@ export function addLand(world, piece) {
 export function settle(world, piece) {
   const { unlocks, arrivals } = LEVELS[world.levels.number - 1];
   const rng = createRng(world.rngState);
+  if (unlocks) moveIn(world, rng, piece, unlocks, arrivals);
+  stockFish(world, rng, (p) => pieceAt(p.x, p.y) === piece);
+  world.rngState = rng.state;
+}
+
+function moveIn(world, rng, piece, unlocks, arrivals) {
   const land = mainland(world);
   const fresh = land.filter((p) => pieceAt(p.x, p.y) === piece);
-  const places = fresh.length ? fresh : land;
+  const places = placesFor(world, SPECIES[unlocks], fresh.length ? fresh : land);
   const { maturity, lifespan } = SPECIES[unlocks];
   for (let i = 0; i < arrivals; i++) {
     const age = maturity + rng.int(0, Math.floor(lifespan * 0.2));
     world.organisms.push(createAnimal(world, rng, unlocks, places[rng.int(0, places.length - 1)], { sex: i % 2 ? 'male' : 'female', age }));
   }
-  stockFish(world, rng, (p) => pieceAt(p.x, p.y) === piece);
-  world.rngState = rng.state;
 }

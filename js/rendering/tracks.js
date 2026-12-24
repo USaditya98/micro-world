@@ -9,6 +9,9 @@ export const PRINTS = {
   rabbit: { size: 0.17, shape: 0, step: 0.42 },
   deer: { size: 0.17, shape: 1, step: 0.34 },
   fox: { size: 0.14, shape: 2, step: 0.3 },
+  squirrel: { size: 0.11, shape: 0, step: 0.34 },
+  goat: { size: 0.15, shape: 1, step: 0.32 },
+  wolf: { size: 0.19, shape: 2, step: 0.36 },
 };
 
 // Footprints in snow, left where animals really walked. The oldest are used again.

@@ -35,8 +35,10 @@ export function carveStream(raw, shore, size) {
   // No fords where the course runs through a lake.
   const inLake = course.map(([x, y]) => raw[Math.min(size, Math.round(y)) * corners + Math.min(size, Math.round(x))] < shore);
 
+  const box = [0, 1].map((a) => [Math.min(...course.map((p) => p[a])) - 9, Math.max(...course.map((p) => p[a])) + 9]);
   for (let y = 0; y < corners; y++) {
     for (let x = 0; x < corners; x++) {
+      if (x < box[0][0] || x > box[0][1] || y < box[1][0] || y > box[1][1]) continue;
       let near = Infinity, at = 0;
       course.forEach(([cx, cy], k) => { const d = Math.hypot(cx - x, cy - y); if (d < near) { near = d; at = k; } });
       if (near > 9) continue;

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isLand } from '../world/grid.js';
-import { dryness, surfaceHeight } from './terrain.js';
+import { LAND } from '../data/land.js';
+import { dryness, steepness, surfaceHeight } from './terrain.js';
 import { wetStone } from './wet.js';
 import { swayInWind } from './wind.js';
 
@@ -40,6 +41,8 @@ export function createRocks(world) {
   const rocks = [];
   world.cells.forEach((cell, i) => {
     if (cell.type !== 'rock' || !isLand(world, i)) return;
+    // Cliffs are bare rock already.
+    if (steepness(world, i % world.size, Math.floor(i / world.size)) > LAND.cliff * 0.6) return;
     const x = (i % world.size) + 0.5, y = Math.floor(i / world.size) + 0.5;
     rocks.push({ cell: { x: x - 0.5, y: y - 0.5 }, x: x - world.size / 2, z: y - world.size / 2, h: surfaceHeight(world, x, y), scale: 0.7 + hash(i) * 0.7, turn: hash(i + 0.5) * 6.28 });
   });

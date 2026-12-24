@@ -1,5 +1,7 @@
-export const SAVE_VERSION = 11;
-export const WORLD_SIZE = 40;
+export const SAVE_VERSION = 12;
+export const WORLD_SIZE = 60;
+// Worlds were this size before they had mountains. The start screen still is.
+export const SMALL_WORLD = 40;
 export const WATER_LEVEL = 0.6;
 
 // One tick is one simulated hour. All ages, rates and durations are in hours.

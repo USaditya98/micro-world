@@ -1,3 +1,4 @@
+import { SMALL_WORLD } from '../js/config.js';
 import { tick } from '../js/simulation/engine.js';
 import { generateWorld } from '../js/world/generator.js';
 
@@ -38,12 +39,18 @@ export function asOldSave(world, version) {
 // Fish, waterweed, streams and the lives of trees are made afresh when an old
 // save is opened.
 export function withoutWater(world) {
-  const { fish, stream, forest, nextId, rngState, ...rest } = structuredClone(world);
+  const { fish, stream, river, forest, nextId, rngState, ...rest } = structuredClone(world);
   for (const cell of rest.cells) {
     delete cell.algae;
     // Old saves had no saplings, so those are not compared.
     cell.tree = cell.tree && !(cell.tree.growth < 0.25) ? cell.tree.kind : null;
   }
-  for (const sample of rest.history) { delete sample.fish; delete sample.trees; }
+  // Animals that came with later versions.
+  const LATER = ['squirrel', 'duck', 'goat', 'wolf'];
+  rest.organisms = rest.organisms.filter((o) => !LATER.includes(o.speciesId));
+  for (const sample of rest.history) { for (const id of LATER) delete sample[id]; delete sample.fish; delete sample.trees; }
   return rest;
 }
+
+// Smaller land, for tests that need many years or a full country rather than room.
+export const smallWorld = (seed) => generateWorld(seed, undefined, SMALL_WORLD);

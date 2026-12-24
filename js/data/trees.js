@@ -32,6 +32,24 @@ export const TREES = {
     light: 0.85, water: 0.8, soil: 0.42,
     seeds: 0.7, seedSeason: 'spring', reach: 5, drift: 0.5, frailty: 1, leafFall: 0.0007,
   },
+  maple: {
+    id: 'maple', name: 'Maple', plural: 'Maples', evergreen: false,
+    lifespan: 340 * DAY, matureDays: 34, height: 3.7, shade: 1,
+    light: 0.6, water: 0.58, soil: 0.62,
+    seeds: 0.45, seedSeason: 'autumn', reach: 5, drift: 0.6, frailty: 0.8, leafFall: 0.0008,
+  },
+  larch: {
+    id: 'larch', name: 'Larch', plural: 'Larches', evergreen: false,
+    lifespan: 300 * DAY, matureDays: 26, height: 4.3, shade: 0.55,
+    light: 0.95, water: 0.36, soil: 0.25,
+    seeds: 0.4, seedSeason: 'autumn', reach: 5, drift: 0.6, frailty: 0.6, leafFall: 0.0003,
+  },
+  alder: {
+    id: 'alder', name: 'Alder', plural: 'Alders', evergreen: false,
+    lifespan: 160 * DAY, matureDays: 14, height: 3.4, shade: 0.75,
+    light: 0.75, water: 0.78, soil: 0.3,
+    seeds: 0.6, seedSeason: 'autumn', reach: 5, drift: 0.4, frailty: 0.9, leafFall: 0.0008,
+  },
 };
 
 export const FOREST = {
@@ -79,6 +97,9 @@ export const FOREST = {
   seedNeeds: 0.5,
   // Most of the soil that trees may cover. The rest stays open for grazing.
   mostCover: 0.24,
+
+  // Nuts and cones on a grown tree run from 0 to 1. This much ripens in a day.
+  nuts: { spring: 0.1, summer: 0.14, autumn: 0.3, winter: 0.06 },
 
   // Water taken from a spot by each full tree beside it.
   thirst: 0.045,

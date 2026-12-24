@@ -1,4 +1,17 @@
 import { SPECIES } from '../data/species.js';
+import { cellAt, isShore } from '../world/grid.js';
+import { isSheltered } from './trees.js';
+
+// The places in a list that suit a species, or all of them when none do.
+export function placesFor(world, species, places) {
+  const suits = {
+    trees: ({ x, y }) => isSheltered(world, x, y),
+    water: ({ x, y }) => isShore(world, x, y),
+    heights: ({ x, y }) => cellAt(world, x, y).elevation > 2.6,
+  }[species.startsNear];
+  const found = suits ? places.filter(suits) : places;
+  return found.length ? found : places;
+}
 
 export function createAnimal(world, rng, speciesId, place, { sex, age = 0, mother = null, nest = null }) {
   const species = SPECIES[speciesId];
@@ -36,8 +49,9 @@ export const isAdult = (animal) => animal.age >= SPECIES[animal.speciesId].matur
 // Starting animals are young adults, evenly split by sex.
 export function populate(world, rng, places, speciesIds = Object.keys(SPECIES)) {
   for (const species of speciesIds.map((id) => SPECIES[id])) {
+    const suited = placesFor(world, species, places);
     for (let i = 0; i < species.startCount; i++) {
-      const place = places[rng.int(0, places.length - 1)];
+      const place = suited[rng.int(0, suited.length - 1)];
       const age = species.maturity + rng.int(0, Math.floor(species.lifespan * 0.3));
       world.organisms.push(createAnimal(world, rng, species.id, place, { sex: i % 2 ? 'male' : 'female', age }));
     }

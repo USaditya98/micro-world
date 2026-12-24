@@ -8,7 +8,7 @@ import { lakeAt } from '../simulation/fish.js';
 import { averageNutrients } from '../simulation/soil.js';
 import { conditionsFor, heightOf, stageOf } from '../simulation/trees.js';
 import { lakeConditions } from '../simulation/water.js';
-import { cellAt } from '../world/grid.js';
+import { cellAt, isRiver, isWet } from '../world/grid.js';
 import { setIcon } from './icons.js';
 
 const el = (tag, props = {}, ...children) => {
@@ -90,6 +90,14 @@ const WATER_CARD = {
   },
 };
 
+const RIVER_CARD = {
+  gather: () => ({}),
+  meters: [['Water level', 'level', (_, { water }) => (water.level - WATER.lowest) / (WATER.highest - WATER.lowest)]],
+  title: () => 'Mountain river',
+  about: () => 'Runs from the peaks to the lakes, and never freezes. Animals drink here and cross at the shallow fords.',
+  note: (_, world) => `${Math.round(world.water.temperature)} °C. Too fast for fish`,
+};
+
 const STAGES = { seed: 'seed', sapling: 'sapling', young: 'young tree', mature: 'mature tree', old: 'old tree' };
 const LACKS = { light: 'Taller trees around it take its light.', water: 'It is short of water.', soil: 'The soil here is too poor for it.' };
 const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', trampled: 'It was trampled by passing animals.' };
@@ -132,6 +140,7 @@ const cardFor = (world, place) => {
   if (!place) return null;
   if (lakeAt(world, place.x, place.y)) return WATER_CARD;
   const cell = cellAt(world, place.x, place.y);
+  if (isRiver(cell) && isWet(world, cell)) return RIVER_CARD;
   if (cell?.tree) return TREE_CARD;
   return cell?.type === 'soil' ? SOIL_CARD : null;
 };
@@ -155,7 +164,7 @@ export function createSoilCard({ panel, onClose }) {
     if (card === next) return;
     card = next;
     stats.replaceChildren();
-    panel.setAttribute('aria-label', card === WATER_CARD ? 'Water' : card === TREE_CARD ? 'Tree' : 'Soil');
+    panel.setAttribute('aria-label', card === WATER_CARD || card === RIVER_CARD ? 'Water' : card === TREE_CARD ? 'Tree' : 'Soil');
     meters = card.meters.map(([label, id, read]) => {
       const bar = el('i');
       const value = el('span', { className: 'value' });

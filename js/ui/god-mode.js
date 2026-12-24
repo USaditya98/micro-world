@@ -1,16 +1,17 @@
 import { FISH } from '../data/fish.js';
+import { SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor } from '../world/editor.js';
 import { setIcon } from './icons.js';
 import { isTouch, wording } from './touch.js';
 
-const GROUPS = [
-  ['Animals', [['rabbit', 'Rabbit'], ['deer', 'Deer'], ['fox', 'Fox'], ['owl', 'Owl']]],
-  ['Fish', [['minnow', 'Minnow'], ['carp', 'Carp'], ['perch', 'Perch']]],
-  ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine'], ['birch', 'Birch'], ['willow', 'Willow']]],
-  ['Ground', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]],
-  ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]],
+// Each tab holds groups of tools. Brush sizes show with the tools that use one.
+const TABS = [
+  ['Animals', [['Land and air', [['rabbit', 'Rabbit'], ['deer', 'Deer'], ['fox', 'Fox'], ['owl', 'Owl'], ['squirrel', 'Squirrel'], ['duck', 'Duck'], ['goat', 'Goat'], ['wolf', 'Wolf']]], ['Water', [['minnow', 'Minnow'], ['carp', 'Carp'], ['perch', 'Perch']]]]],
+  ['Plants', [['Ground cover', [['grass', 'Grass']]], ['Trees', [['oak', 'Oak'], ['pine', 'Pine'], ['birch', 'Birch'], ['willow', 'Willow'], ['maple', 'Maple'], ['larch', 'Larch'], ['alder', 'Alder']]]]],
+  ['Land', [['Surface', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]], ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]]]],
+  ['Weather', []],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
 // null hands the weather back to the seasons.
@@ -20,6 +21,10 @@ const HINTS = {
   deer: 'Click open land to add a deer.',
   fox: 'Click open land to add a fox.',
   owl: 'Click anywhere to add an owl. Owls hunt at night.',
+  squirrel: 'Click open land near trees to add a squirrel.',
+  duck: 'Click anywhere to add a duck. Ducks live on lakes.',
+  goat: 'Click land or rock to add a goat. Goats climb cliffs.',
+  wolf: 'Click open land to add a wolf. Wolves hunt deer, goats and rabbits.',
   minnow: 'Click water to add a minnow.',
   carp: 'Click water to add a carp.',
   perch: 'Click water to add a perch. Perch hunt minnows.',
@@ -28,6 +33,9 @@ const HINTS = {
   pine: 'Drag across soil to plant pines.',
   birch: 'Drag across soil to plant birches. They grow fast and love light.',
   willow: 'Drag across soil to plant willows. They need wet ground.',
+  maple: 'Drag across soil to plant maples. They like rich soil and turn red in autumn.',
+  larch: 'Drag across soil to plant larches. They stand poor, high ground and turn gold.',
+  alder: 'Drag across soil to plant alders. They need wet ground, but not good soil.',
   soil: 'Drag to lay bare soil.',
   sand: 'Drag to lay sand.',
   rock: 'Drag to lay rock. Animals walk around it.',
@@ -35,7 +43,7 @@ const HINTS = {
   lower: 'Hold to lower the land. Low ground fills with water.',
   remove: 'Click or drag over animals, trees and rocks.',
 };
-const ANIMALS = ['rabbit', 'deer', 'fox', 'owl'];
+const ANIMALS = Object.keys(SPECIES);
 const FISHES = Object.keys(FISH);
 const SINGLE_CELL = [...ANIMALS, ...FISHES, ...Object.keys(TREES)];
 const SCULPT_EVERY_MS = 60;
@@ -70,30 +78,51 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   setIcon(closeButton, 'close', 'Finish editing (Esc)');
   const heading = Object.assign(document.createElement('div'), { className: 'heading' });
   heading.append(title, undoButton, redoButton, closeButton);
-  panel.append(heading, hint);
+  panel.append(heading);
 
+  const make = (tag, props, ...children) => {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  };
   const row = (label, buttons) => {
-    const group = Object.assign(document.createElement('div'), { className: 'tools' });
+    const group = make('div', { className: 'tools' }, make('span', { textContent: label }), make('div', {}, ...buttons));
     group.setAttribute('role', 'group');
     group.setAttribute('aria-label', label);
-    const name = Object.assign(document.createElement('span'), { textContent: label });
-    const holder = document.createElement('div');
-    holder.append(...buttons);
-    group.append(name, holder);
-    panel.append(group);
+    return group;
   };
-  for (const [label, entries] of GROUPS) {
-    row(label, entries.map(([id, text]) => {
-      const node = button(text, () => choose(id));
-      tools.set(id, node);
-      return node;
-    }));
-  }
-  row('Brush', SIZES.map(([text, value]) => {
+  const bar = make('div', { className: 'tabs' });
+  bar.setAttribute('role', 'group');
+  bar.setAttribute('aria-label', 'What to change');
+  panel.append(bar);
+  // The tool last used in each tab, taken up again when the tab is opened.
+  const tabs = TABS.map(([label, groups]) => {
+    const ids = groups.flatMap(([, entries]) => entries.map(([id]) => id));
+    const tab = { label, ids, last: ids[0], page: make('div', { className: 'page' }) };
+    tab.button = button(label, () => { open = tab; if (tab.last) tool = tab.last; refresh(); });
+    bar.append(tab.button);
+    for (const [name, entries] of groups) {
+      tab.page.append(row(name, entries.map(([id, text]) => {
+        const node = button('', () => choose(id));
+        node.append(make('b', { textContent: text }));
+        if (id in SPECIES) {
+          node.prepend(make('i', { className: `dot ${id}` }));
+          node.append(make('small', {}));
+        }
+        tools.set(id, node);
+        return node;
+      })));
+    }
+    panel.append(tab.page);
+    return tab;
+  });
+  let open = tabs[0];
+  const brush = row('Brush size', SIZES.map(([text, value]) => {
     const node = button(text, () => { radius = value; refresh(); });
     sizes.push([node, value]);
     return node;
   }));
+  panel.append(brush);
   const weathers = WEATHERS.map(([text, type, strength]) => {
     const node = button(text, () => {
       onWeather(type, strength);
@@ -102,9 +131,8 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     });
     return [node, type, strength];
   });
-  row('Weather', weathers.map(([node]) => node));
-  panel.lastElementChild.lastElementChild.className = 'grid';
-  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' }));
+  tabs.at(-1).page.append(row('Sky', weathers.map(([node]) => node)));
+  panel.append(hint, Object.assign(document.createElement('p'), { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' }));
 
   function choose(id) {
     tool = id;
@@ -113,21 +141,24 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
 
   function refresh(message) {
     for (const id of world ? ANIMALS : []) {
-      const open = isUnlocked(world, id);
-      tools.get(id).disabled = !open;
-      tools.get(id).title = open ? '' : `Unlocks at level ${levelOf(id)}`;
-      if (!open && tool === id) tool = 'rabbit';
+      const free = isUnlocked(world, id);
+      tools.get(id).disabled = !free;
+      tools.get(id).lastElementChild.textContent = free ? '' : `Level ${levelOf(id)}`;
+      if (!free && tool === id) tool = 'rabbit';
     }
+    for (const tab of tabs) {
+      if (tab.ids.includes(tool)) tab.last = tool;
+      tab.page.hidden = tab !== open;
+      tab.button.setAttribute('aria-pressed', String(tab === open));
+    }
+    brush.hidden = !open.ids.includes(tool) || SINGLE_CELL.includes(tool);
     for (const [id, node] of tools) node.setAttribute('aria-pressed', String(id === tool));
-    for (const [node, value] of sizes) {
-      node.setAttribute('aria-pressed', String(value === radius && !SINGLE_CELL.includes(tool)));
-      node.disabled = SINGLE_CELL.includes(tool);
-    }
+    for (const [node, value] of sizes) node.setAttribute('aria-pressed', String(value === radius));
     const { weather } = world ?? {};
     for (const [node, type, strength] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null) && (strength === undefined || Math.abs(strength - weather.strength) < 0.05)));
     undoButton.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
-    hint.textContent = message ?? wording(HINTS[tool]);
+    hint.textContent = message ?? (open.ids.length ? wording(HINTS[tool]) : 'Choose the weather. Natural hands it back to the seasons.');
     hint.classList.toggle('problem', Boolean(message));
   }
 
@@ -222,7 +253,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
       } else if (moved) apply(cell);
       lastCell = cell;
     }
-    view.showBrush(cell ? brushCells(world, cell.x, cell.y, brushRadius()) : []);
+    view.showBrush(cell, brushRadius());
   }
 
   function toggle(next = !on) {
@@ -230,7 +261,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     on = next;
     panel.hidden = !on;
     view.setEditing(on);
-    if (!on) view.showBrush([]);
+    if (!on) view.showBrush(null);
     refresh();
     onToggle(on);
   }

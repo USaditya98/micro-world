@@ -15,7 +15,8 @@ import { createPond } from './pond.js';
 import { createPrecipitation } from './precipitation.js';
 import { createSky } from './sky.js';
 import { createTracks } from './tracks.js';
-import { createTerrain } from './terrain.js';
+import { createRiverView } from './river.js';
+import { createTerrain, surfaceHeight } from './terrain.js';
 import { createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
@@ -89,10 +90,10 @@ export function createRenderer(canvas, { onLightning }) {
   const shift = new THREE.Vector3();
   const projected = new THREE.Vector3();
 
-  // Outlines the cells the current tool would affect.
+  // Shows where the current tool would work.
   const brush = new THREE.Mesh(
     new THREE.BufferGeometry(),
-    new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+    new THREE.MeshBasicMaterial({ color: '#ffe08a', vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
   );
   brush.frustumCulled = false;
   // Above the colours of Blueprint Mode.
@@ -111,8 +112,9 @@ export function createRenderer(canvas, { onLightning }) {
   const leaves = createFallingLeaves();
   scene.add(leaves.mesh);
   const water = createWaterView();
+  const river = createRiverView(water);
   const fishView = createFishView();
-  scene.add(water.group, fishView.group);
+  scene.add(river.group, water.group, fishView.group);
   // Reflections are redrawn every few frames, and less often on a slow computer.
   const pace = { last: 0, average: 16, frame: 0, checked: 0 };
   let sharpness = 1;
@@ -154,6 +156,7 @@ export function createRenderer(canvas, { onLightning }) {
     nests.update(world);
     pond = createPond(world);
     water.build(world);
+    river.build(world);
     mapLand(world);
     precipitation.setLand(world);
     scene.add(terrain.group, grass.group, mushrooms.group, rocks, trees.group, pond.group);
@@ -226,6 +229,16 @@ export function createRenderer(canvas, { onLightning }) {
     sun.shadow.camera.updateProjectionMatrix();
   }
 
+  // Looks towards the mountains, or they would stand in front of everything.
+  function viewFrom() {
+    const from = new THREE.Vector3(0.62, 0.62, 0.78);
+    if (!world.river.length) return from;
+    const [x, y] = world.river[0];
+    const [ex, ey] = world.river.at(-1);
+    for (let turn = 0; turn < 4 && from.x * (x - ex) + from.z * (y - ey) > -0.3 * Math.hypot(x - ex, y - ey); turn++) from.set(-from.z, from.y, from.x);
+    return from;
+  }
+
   function resetView() {
     following = false;
     const { x, y, radius } = landBounds(world);
@@ -234,7 +247,7 @@ export function createRenderer(canvas, { onLightning }) {
     const fit = (radius + (world.levels ? 7 : 0)) * 2.62;
     const distance = Math.min(160, fit * Math.max(1, 1.65 / camera.aspect));
     controls.target.set(x - world.size / 2, 0, y - world.size / 2);
-    camera.position.set(0.62, 0.62, 0.78).normalize().multiplyScalar(distance).add(controls.target);
+    camera.position.copy(viewFrom()).normalize().multiplyScalar(distance).add(controls.target);
     controls.update();
   }
 
@@ -368,6 +381,7 @@ export function createRenderer(canvas, { onLightning }) {
     showMist();
     // Low water turns murky.
     const murk = Math.min(0.7, Math.max(0, -world.water.level - 0.05) * 3.5);
+    river.update(renderer.domElement.height);
     water.update(world, time, { wind: wind.strength, rain, murk, light: { sun, sky: scene.background, ambient: ambient.intensity }, fishView, still: calm.matches });
     fishView.update(world, progress, time);
     pond.animate(time);
@@ -477,17 +491,34 @@ export function createRenderer(canvas, { onLightning }) {
     canvas.style.cursor = piece === null ? '' : 'pointer';
   }
 
-  function showBrush(cells) {
-    brush.visible = cells.length > 0;
-    if (!cells.length) return;
-    const points = [];
-    const half = world.size / 2;
-    for (const { x, y } of cells) {
-      const p = (i, j) => [x + i - half, Math.max(WATER_LEVEL, world.heights[(y + j) * (world.size + 1) + x + i]) + 0.05, y + j - half];
-      points.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
+  // A round patch of light lying on the ground, brighter at its rim. Without a place
+  // it is hidden.
+  function showBrush(place, radius = 0) {
+    brush.visible = Boolean(place);
+    if (!place) return;
+    const points = [], shades = [];
+    const half = world.size / 2, reach = radius ? radius + 0.4 : 0.55;
+    const cx = place.x + 0.5, cy = place.y + 0.5;
+    const rings = [0, 0.25, 0.5, 0.75, 0.9, 0.91, 1], turns = 40;
+    const spot = (ring, turn) => {
+      const angle = (turn / turns) * Math.PI * 2;
+      const x = cx + Math.cos(angle) * rings[ring] * reach, y = cy + Math.sin(angle) * rings[ring] * reach;
+      const cell = cellAt(world, Math.floor(x), Math.floor(y));
+      return cell && [x - half, Math.max(WATER_LEVEL, cell.river ?? -9, surfaceHeight(world, x, y)) + 0.06, y - half];
+    };
+    for (let ring = 1; ring < rings.length; ring++) {
+      const shade = ring === rings.length - 1 ? 0.95 : 0.28;
+      for (let turn = 0; turn < turns; turn++) {
+        const [a, b, c, d] = [spot(ring - 1, turn), spot(ring - 1, turn + 1), spot(ring, turn), spot(ring, turn + 1)];
+        if (!a || !b || !c || !d) continue;
+        points.push(...a, ...b, ...c, ...b, ...d, ...c);
+        for (let k = 0; k < 6; k++) shades.push(1, 1, 1, shade);
+      }
     }
     brush.geometry.dispose();
-    brush.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    brush.geometry = new THREE.BufferGeometry();
+    brush.geometry.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+    brush.geometry.setAttribute('color', new THREE.Float32BufferAttribute(shades, 4));
   }
 
   // While editing, the left button belongs to the tool and the right one rotates.

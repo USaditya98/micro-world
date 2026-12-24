@@ -23,7 +23,7 @@ export const isNestling = (animal) => isDependent(animal) && animal.nest !== nul
 
 export function isSleepTime(speciesId, hour) {
   const hours = LIFE.sleeps[speciesId];
-  return Boolean(hours) && hour >= hours[0] && hour < hours[1];
+  return Boolean(hours) && (hours[0] < hours[1] ? hour >= hours[0] && hour < hours[1] : hour >= hours[0] || hour < hours[1]);
 }
 
 // Homes empty out, fall in, flood, or go with the tree that held them.
@@ -46,10 +46,10 @@ function suits(world, speciesId, x, y) {
   return cell.type === 'soil' && isWalkable(world, x, y);
 }
 
-// Foxes dig beside a tree or rock. Rabbits only need open soil.
+// Foxes and wolves dig beside a tree or rock. Rabbits only need open soil.
 function isGoodSite(world, speciesId, x, y) {
   if (!suits(world, speciesId, x, y)) return false;
-  if (speciesId === 'fox') {
+  if (speciesId === 'fox' || speciesId === 'wolf') {
     const backed = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
       const cell = cellAt(world, x + dx, y + dy);
       return cell?.type === 'rock' || isShelter(cell?.tree);
@@ -217,8 +217,8 @@ export function guard(ctx, animal, nest) {
 // Where an animal wanders around: its home, its mother's herd, or nowhere special.
 export function rangeOf(ctx, animal, nest) {
   if (nest) return { x: nest.x, y: nest.y, reach: NESTS[animal.speciesId].range };
-  if (animal.speciesId !== 'deer') return null;
-  const herd = ctx.living.filter((o) => o.alive && o.speciesId === 'deer' && distance(o, animal) <= LIFE.herdReach);
+  if (!SPECIES[animal.speciesId].herds) return null;
+  const herd = ctx.living.filter((o) => o.alive && o.speciesId === animal.speciesId && distance(o, animal) <= LIFE.herdReach);
   if (herd.length < 2) return null;
   const mean = (key) => Math.round(herd.reduce((sum, o) => sum + o[key], 0) / herd.length);
   return { x: mean('x'), y: mean('y'), reach: LIFE.herd };

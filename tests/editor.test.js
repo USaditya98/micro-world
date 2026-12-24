@@ -32,7 +32,7 @@ test('placing animals adds healthy adults and balances the sexes', () => {
 test('invalid placements are refused and change nothing', () => {
   const { world, editor } = setup();
   const before = structuredClone(world);
-  const wet = findCell(world, (c) => c.type === 'water');
+  const wet = findCell(world, (c, x, y) => c.type === 'water' && !world.fish.some((f) => f.x === x && f.y === y));
   for (const action of [
     () => editor.placeAnimal('rabbit', wet.x, wet.y),
     () => editor.plantTree('oak', wet.x, wet.y),

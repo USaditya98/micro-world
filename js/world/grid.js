@@ -1,6 +1,7 @@
 import { WATER_LEVEL } from '../config.js';
 import { CLIMATE } from '../data/climate.js';
 import { BOARD, PIECE } from '../data/levels.js';
+import { SPECIES } from '../data/species.js';
 import { FOREST } from '../data/trees.js';
 
 export const index = (world, x, y) => y * world.size + x;
@@ -12,17 +13,20 @@ export const cellAt = (world, x, y) => (inside(world, x, y) ? world.cells[index(
 export const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 // Lake beds that have dried out count as land until the water returns.
-export const isWet = (world, cell) => cell?.type === 'water' && cell.elevation < WATER_LEVEL + (world.water?.shore ?? 0);
+// A river has a height of its own all the way down.
+export const isWet = (world, cell) => cell?.type === 'water' && cell.elevation < (cell.river ?? WATER_LEVEL + (world.water?.shore ?? 0));
+export const isRiver = (cell) => cell?.river !== undefined;
 
 // Ice that bears an animal. Running water does not freeze over.
-export const isIce = (world, x, y) => Boolean(world.water?.frozen) && isWet(world, cellAt(world, x, y)) && streamNear(world, x, y) === null;
+export const isIce = (world, x, y) => Boolean(world.water?.frozen) && isWet(world, cellAt(world, x, y)) && !isRiver(cellAt(world, x, y)) && streamNear(world, x, y) === null;
 
 // Trees in saves from before version 8 have no size yet, and all block the way.
 const blocksPath = (tree) => Boolean(tree) && (tree.growth ?? 1) >= FOREST.blocks;
 
-export function isWalkable(world, x, y) {
+// climbs: for animals that can cross rock.
+export function isWalkable(world, x, y, climbs = false) {
   const cell = cellAt(world, x, y);
-  return !!cell && (!isWet(world, cell) || isIce(world, x, y)) && cell.type !== 'rock' && !blocksPath(cell.tree);
+  return !!cell && (!isWet(world, cell) || isIce(world, x, y)) && (climbs || cell.type !== 'rock') && !blocksPath(cell.tree);
 }
 
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -30,15 +34,17 @@ const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
 // Whether an animal may be here at all. Flyers may also cross
 // the gap between pieces of land.
-export const canBeAt = (world, species, x, y) => (species.flies ? inBounds(world, x, y) : isWalkable(world, x, y));
+export const canBeAt = (world, species, x, y) => (species.flies ? inBounds(world, x, y) : isWalkable(world, x, y, species.climbs));
 
 // Where animals can walk and drink and where soil stays damp, worked out once
 // because terrain rarely changes. Edits, new land and a moving shoreline must call
 // terrainChanged.
 const navigation = new WeakMap();
+const climbing = new WeakMap();
 const water = new WeakMap();
 export function terrainChanged(world) {
   navigation.delete(world.cells);
+  climbing.delete(world.cells);
   water.delete(world.cells);
 }
 
@@ -48,7 +54,8 @@ export function lakesOf(world) {
   if (found) return found;
   const lakeOf = new Int32Array(world.cells.length).fill(-1);
   const lakes = [];
-  const wetAt = (x, y) => isWet(world, cellAt(world, x, y));
+  // Fish keep to the lakes. A river is too fast and shallow for them.
+  const wetAt = (x, y) => { const cell = cellAt(world, x, y); return isWet(world, cell) && !isRiver(cell); };
   world.cells.forEach((_, start) => {
     if (lakeOf[start] !== -1 || !wetAt(start % world.size, Math.floor(start / world.size))) return;
     const lake = { id: lakes.length, cells: [start], flows: false };
@@ -68,6 +75,14 @@ export function lakesOf(world) {
   found = { lakes, lakeOf };
   water.set(world.cells, found);
   return found;
+}
+
+// Whether running water, which never freezes over, is this close.
+export function isRunningNear(world, x, y, reach) {
+  if (streamNear(world, x, y, reach) !== null) return true;
+  const r = Math.floor(reach);
+  for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) if (isRiver(cellAt(world, x + dx, y + dy))) return true;
+  return false;
 }
 
 // The direction a stream runs past a cell, or null away from any stream. The
@@ -95,54 +110,65 @@ function flowBeside(course, x, y, reach) {
   return { x: (b[0] - a[0]) / length, y: (b[1] - a[1]) / length };
 }
 
-function navigationFor(world) {
-  let nav = navigation.get(world.cells);
+function navigationFor(world, climbs = false) {
+  const known = climbs ? climbing : navigation;
+  let nav = known.get(world.cells);
   if (nav) return nav;
-  nav = world.cells.map((_, i) => {
-    const x = i % world.size, y = Math.floor(i / world.size);
-    const open = (dx, dy) => isWalkable(world, x + dx, y + dy);
+  const { cells, size } = world;
+  // Rebuilt whenever trees or water move, so everything is looked up only once.
+  const open = new Uint8Array(cells.length), wet = new Uint8Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const x = i % size, y = (i - x) / size;
+    open[i] = isWalkable(world, x, y, climbs) ? 1 : 0;
+    wet[i] = isWet(world, cellAt(world, x, y)) ? 1 : 0;
+  }
+  nav = cells.map((_, i) => {
+    const x = i % size, y = (i - x) / size;
+    const at = (list, dx, dy) => (x + dx < 0 || y + dy < 0 || x + dx >= size || y + dy >= size ? 0 : list[i + dy * size + dx]);
+    const next = [];
+    for (const [dx, dy] of ORTHOGONAL) if (at(open, dx, dy)) next.push(i + dy * size + dx);
     // No squeezing diagonally between two blocked cells.
-    const steps = [
-      ...ORTHOGONAL.filter(([dx, dy]) => open(dx, dy)),
-      ...DIAGONAL.filter(([dx, dy]) => open(dx, dy) && open(dx, 0) && open(0, dy)),
-    ];
-    return {
-      x,
-      y,
-      land: inside(world, x, y),
-      next: steps.map(([dx, dy]) => index(world, x + dx, y + dy)),
-      // Water blocks walking, so animals drink from a land cell beside it.
-      shore: open(0, 0) && [...ORTHOGONAL, ...DIAGONAL].some(([dx, dy]) => isWet(world, cellAt(world, x + dx, y + dy))),
-    };
+    for (const [dx, dy] of DIAGONAL) if (at(open, dx, dy) && at(open, dx, 0) && at(open, 0, dy)) next.push(i + dy * size + dx);
+    // Water blocks walking, so animals drink from a land cell beside it.
+    const shore = Boolean(open[i]) && (ORTHOGONAL.some(([dx, dy]) => at(wet, dx, dy)) || DIAGONAL.some(([dx, dy]) => at(wet, dx, dy)));
+    return { x, y, land: inside(world, x, y), next, shore };
   });
-  for (const node of nav) node.damp = nearWater(world, node.x, node.y);
-  navigation.set(world.cells, nav);
+  if (!climbs) markDamp(world, nav);
+  known.set(world.cells, nav);
   return nav;
 }
 
-function nearWater(world, x, y) {
-  const reach = CLIMATE.dampRadius;
-  for (let dy = -reach; dy <= reach; dy++) {
-    for (let dx = -reach; dx <= reach; dx++) {
-      if (Math.hypot(dx, dy) <= reach && cellAt(world, x + dx, y + dy)?.type === 'water') return true;
+const DAMP = [];
+for (let dy = -CLIMATE.dampRadius; dy <= CLIMATE.dampRadius; dy++) {
+  for (let dx = -CLIMATE.dampRadius; dx <= CLIMATE.dampRadius; dx++) if (Math.hypot(dx, dy) <= CLIMATE.dampRadius) DAMP.push([dx, dy]);
+}
+
+// Marks everything within reach of water.
+function markDamp({ cells, size }, nav) {
+  for (const node of nav) node.damp = false;
+  nav.forEach((node, i) => {
+    if (cells[i].type !== 'water' || !node.land) return;
+    for (const [dx, dy] of DAMP) {
+      const x = node.x + dx, y = node.y + dy;
+      if (x >= 0 && y >= 0 && x < size && y < size) nav[y * size + x].damp = true;
     }
-  }
-  return false;
+  });
 }
 
 export const isLand = (world, i) => navigationFor(world)[i].land;
 export const isDamp = (world, i) => navigationFor(world)[i].damp;
 export const isShore = (world, x, y) => navigationFor(world)[index(world, x, y)].shore;
 
-export function walkableNeighbours(world, x, y) {
-  const nav = navigationFor(world);
+export function walkableNeighbours(world, x, y, climbs) {
+  const nav = navigationFor(world, climbs);
   return nav[index(world, x, y)].next.map((i) => ({ x: nav[i].x, y: nav[i].y }));
 }
 
 // Breadth-first search to the nearest cell accepted by isGoal. Returns the steps
-// to take (empty when already there), or null when nothing is reachable.
+// to take (empty when already there), or null when nothing is reachable. start may
+// be an animal, whose own way of walking then counts.
 export function findPath(world, start, isGoal, maxDistance = Infinity) {
-  const nav = navigationFor(world);
+  const nav = navigationFor(world, SPECIES[start.speciesId]?.climbs);
   const first = index(world, start.x, start.y);
   const from = new Int32Array(nav.length).fill(-1);
   const steps = new Int32Array(nav.length);

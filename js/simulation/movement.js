@@ -15,7 +15,7 @@ const pace = (animal, speed) => (animal.energy > 0 ? speed : 1);
 export function walk(world, animal, speed) {
   for (let i = pace(animal, speed); i > 0 && animal.path.length; i--) {
     const next = animal.path[0];
-    if (!isWalkable(world, next.x, next.y)) {
+    if (!isWalkable(world, next.x, next.y, SPECIES[animal.speciesId].climbs)) {
       animal.path = [];
       return;
     }
@@ -61,7 +61,7 @@ export function runFrom(world, animal, threat, speed) {
   for (let i = pace(animal, speed); i > 0; i--) {
     let best = null;
     let bestScore = Math.hypot(animal.x - threat.x, animal.y - threat.y);
-    for (const option of walkableNeighbours(world, animal.x, animal.y)) {
+    for (const option of walkableNeighbours(world, animal.x, animal.y, SPECIES[animal.speciesId].climbs)) {
       const score = Math.hypot(option.x - threat.x, option.y - threat.y);
       if (score > bestScore) { best = option; bestScore = score; }
     }

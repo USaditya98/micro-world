@@ -24,7 +24,8 @@ const when = (tick) => {
 
 // All fish share one count, which is known from the start.
 const SHOWN = { ...SPECIES, fish: { id: 'fish', name: 'Fish', plural: 'Fish' } };
-const isKnown = (world, id) => id === 'fish' || isUnlocked(world, id);
+// Worlds from before a species existed do not list it until it is added.
+const isKnown = (world, id, count) => id === 'fish' || (isUnlocked(world, id) && (count > 0 || world.levels !== null || world.history.some((sample) => sample[id] > 0)));
 
 // A count per species in the top bar. Clicking one opens its graph in the panel.
 export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
@@ -163,12 +164,13 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, count, button } of chips) {
       const n = counts[species.id];
-      button.hidden = !isKnown(world, species.id);
+      button.hidden = !isKnown(world, species.id, n);
       count.textContent = n;
       button.classList.toggle('gone', n === 0);
       button.title = n ? `Show the ${species.plural.toLowerCase()} graph` : `No ${species.plural.toLowerCase()} left. Show the graph`;
     }
-    if (openId && !isKnown(world, openId)) open(null);
+    bar.classList.toggle('many', chips.filter(({ button }) => !button.hidden).length > 6);
+    if (openId && !isKnown(world, openId, counts[openId])) open(null);
     else draw();
   };
 }

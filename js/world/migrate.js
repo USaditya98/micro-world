@@ -1,4 +1,5 @@
 import { createRng } from '../core/rng.js';
+import { SPECIES } from '../data/species.js';
 import { RAIN } from '../data/rain.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { populate } from '../simulation/organism.js';
@@ -7,7 +8,7 @@ import { createWater } from '../simulation/water.js';
 import { bodyOf } from '../simulation/soil.js';
 import { createWeather } from '../simulation/weather.js';
 import { createForest, grownTree } from '../simulation/trees.js';
-import { mainland } from './grid.js';
+import { canBeAt, mainland, nearestWalkable, terrainChanged } from './grid.js';
 import { naturalGrass } from './ground.js';
 
 // Upgrades older saves one version at a time. Each step changes the world in place.
@@ -62,6 +63,10 @@ const STEPS = {
     const rng = createRng(world.rngState);
     for (const cell of world.cells) cell.algae = cell.type === 'water' ? 0.35 + rng.next() * 0.5 : 0;
     Object.assign(world, { water: createWater(), stream: [], fish: [] });
+    terrainChanged(world);
+    for (const animal of world.organisms) {
+      if (!canBeAt(world, SPECIES[animal.speciesId], animal.x, animal.y)) Object.assign(animal, nearestWalkable(world, animal), { path: [] });
+    }
     stockFish(world, rng);
     for (const sample of world.history) sample.fish ??= 0;
     world.rngState = rng.state;
@@ -100,6 +105,13 @@ const STEPS = {
   10: (world) => {
     Object.assign(world.water, { ice: 0, frozen: false });
     world.version = 11;
+  },
+  // Rivers came with version 12. Older land keeps its shape.
+  11: (world) => {
+    world.river = [];
+    // None of the animals that came with it live there yet. God Mode can add them.
+    for (const sample of world.history) for (const id of ['squirrel', 'duck', 'goat', 'wolf']) sample[id] ??= 0;
+    world.version = 12;
   },
 };
 

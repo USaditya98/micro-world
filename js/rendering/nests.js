@@ -24,6 +24,14 @@ const SHAPES = {
     [new THREE.DodecahedronGeometry(0.15, 0), '#9aa09b', 0.44, 0.08, 0.26],
     [new THREE.CircleGeometry(0.23, 9).rotateX(-0.42), HOLE, 0, 0.23, 0.46],
   ]),
+  wolf: merge([
+    [ball(0.72, 1.25, 0.7, 1), EARTH, 0, 0.04, -0.16],
+    [ball(0.3, 1.5, 0.4, 1), LOOSE, 0.06, 0.02, 0.62],
+    [new THREE.DodecahedronGeometry(0.3, 0), '#80878a', -0.56, 0.16, 0.28],
+    [new THREE.DodecahedronGeometry(0.24, 0), '#9aa09b', 0.58, 0.12, 0.3],
+    [new THREE.DodecahedronGeometry(0.26, 0), '#8b938c', 0.1, 0.5, 0.2],
+    [new THREE.CircleGeometry(0.3, 9).rotateX(-0.42), HOLE, 0, 0.28, 0.58],
+  ]),
   owl: merge([ring(0.3, 0.075, TWIG, 0), ring(0.25, 0.07, PALE, 0.07), [new THREE.CylinderGeometry(0.26, 0.16, 0.1, 9), TWIG, 0, -0.04, 0]]),
 };
 const MOST = 40;

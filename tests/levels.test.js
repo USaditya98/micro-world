@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { SPECIES } from '../js/data/species.js';
 import { LEVELS, START_PIECE } from '../js/data/levels.js';
 import { addLand, availablePieces, goalTarget, isUnlocked } from '../js/simulation/levels.js';
 import { createEditor } from '../js/world/editor.js';
 import { generateLevels, generateWorld } from '../js/world/generator.js';
-import { cellAt, findPath, isWalkable, mainland, pieceAt } from '../js/world/grid.js';
+import { canBeAt, cellAt, findPath, mainland, pieceAt } from '../js/world/grid.js';
 import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { asOldSave, alive, run, withoutWater } from './helpers.js';
@@ -51,7 +52,7 @@ test('each level brings its animal, and every piece joins up on foot, whichever 
       assert.ok(findPath(world, start, (x, y) => pieceAt(x, y) === piece));
       assert.ok(isValidWorld(run(world, 40)));
     }
-    assert.equal(land(world), 1600);
+    assert.equal(land(world), 3600);
   }
 });
 
@@ -63,7 +64,7 @@ test('walkers never leave the land, and owls can still be saved over a gap', () 
   }
   for (let i = 0; i < 600; i++) {
     run(world, 1);
-    for (const o of world.organisms) if (o.speciesId !== 'owl') assert.ok(isWalkable(world, o.x, o.y));
+    for (const o of world.organisms) assert.ok(canBeAt(world, SPECIES[o.speciesId], o.x, o.y));
   }
   assert.ok(isValidWorld(world));
 });

@@ -2,7 +2,7 @@ import { LIFE } from '../data/nests.js';
 import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { FOREST } from '../data/trees.js';
 import { WATER } from '../data/water.js';
-import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, streamNear } from '../world/grid.js';
+import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, isRunningNear, isWet } from '../world/grid.js';
 import { flee, hunt, nearestThreat } from './hunting.js';
 import { fly, runFrom, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
@@ -42,7 +42,7 @@ export function updateBehaviour(ctx, animal) {
   const nest = nestOf(world, animal);
   if (species.nocturnal && isDay(world.clock.hour) && animal.hunger < 85) return roost(world, animal, species, nest);
   // Birds keep to their trees in rough weather, unless they are hungry.
-  if (species.flies && severe && animal.hunger < 65) return roost(world, animal, species, nest);
+  if (species.flies && !species.swims && severe && animal.hunger < 65) return roost(world, animal, species, nest);
 
   // The need already being served gets a head start, so an animal that is both
   // hungry and thirsty finishes one trip instead of dithering between two.
@@ -62,6 +62,9 @@ export function updateBehaviour(ctx, animal) {
   // Bad weather, bitter cold and great heat are waited out at home or by a tree.
   const { temperature } = world.weather;
   const hard = severe || exposure(world, animal) !== 0 || temperature > LIFE.shadeAbove || temperature < LIFE.cold[species.id];
+  if (species.swims && (hard || isSleepTime(species.id, world.clock.hour))) {
+    return isWet(world, cellAt(world, animal.x, animal.y)) ? sleep(animal, species) : drift(world, animal, species, ctx.rng);
+  }
   if (hard || isSleepTime(species.id, world.clock.hour)) {
     if (sleepAtHome(ctx, animal, nest)) return undefined;
     if (isBuilt(nest) && nest.x === animal.x && nest.y === animal.y) return sleep(animal, species);
@@ -99,13 +102,25 @@ function roost(world, animal, species, nest) {
   return fly(animal, perch, species.speed);
 }
 
-function nearestCell(world, from, suits) {
-  let best = null, bestDistance = Infinity;
-  world.cells.forEach((cell, i) => {
-    const x = i % world.size, y = Math.floor(i / world.size);
+function nearestCell(world, from, suits, reach = Infinity) {
+  let best = null, bestDistance = reach;
+  const { size, cells } = world;
+  const look = (x, y) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
     const d = Math.hypot(x - from.x, y - from.y);
-    if (d < bestDistance && isLand(world, i) && suits(cell)) { best = { x, y }; bestDistance = d; }
-  });
+    if (d < bestDistance && isLand(world, y * size + x) && suits(cells[y * size + x])) { best = { x, y }; bestDistance = d; }
+  };
+  // Outwards in square rings, until nothing further out could be nearer.
+  for (let ring = 0; ring < size && ring < bestDistance; ring++) {
+    for (let k = -ring; k <= ring; k++) {
+      look(from.x + k, from.y - ring);
+      if (ring) look(from.x + k, from.y + ring);
+    }
+    for (let k = -ring + 1; k < ring; k++) {
+      look(from.x - ring, from.y + k);
+      look(from.x + ring, from.y + k);
+    }
+  }
   return best;
 }
 
@@ -117,7 +132,7 @@ function rest(animal, species) {
 
 function drink(ctx, animal) {
   const { world } = ctx;
-  const iced = world.water.frozen && streamNear(world, animal.x, animal.y, 3) === null;
+  const iced = world.water.frozen && !isRunningNear(world, animal.x, animal.y, 1);
   const ready = isShore(world, animal.x, animal.y) && !isIce(world, animal.x, animal.y);
   // Snow is close at hand, though it quenches thirst slowly.
   if (world.water.frozen && !ready && world.weather.snow >= WATER.snowDeep) {
@@ -138,10 +153,81 @@ function drink(ctx, animal) {
   return travel(world, animal, 'search_water', (x, y) => isShore(world, x, y) && !isIce(world, x, y));
 }
 
+const BESIDE = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const NUTS_WORTH = 0.2, WEED_WORTH = 0.3;
+
+// Squirrels eat what ripens on the trees beside them.
+function forageNuts(ctx, animal, species) {
+  const { world } = ctx;
+  const bearing = (x, y) => {
+    for (const [dx, dy] of BESIDE) {
+      const tree = cellAt(world, x + dx, y + dy)?.tree;
+      if (isShelter(tree) && !tree.dead && (tree.nuts ?? 1) >= NUTS_WORTH) return tree;
+    }
+    return null;
+  };
+  const tree = bearing(animal.x, animal.y);
+  if (tree) {
+    animal.state = 'eat';
+    animal.path = [];
+    const bite = Math.min(species.biteSize, tree.nuts ?? 1);
+    tree.nuts = (tree.nuts ?? 1) - bite;
+    animal.hunger = clamp(animal.hunger - bite * species.hungerPerNut);
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
+    return true;
+  }
+  return animal.hunger >= species.hungryAt && travel(world, animal, 'search_food', (x, y) => bearing(x, y) !== null, species.perception);
+}
+
+// Ducks eat waterweed, or graze on land when there is none to reach.
+function dabble(ctx, animal, species) {
+  const { world } = ctx;
+  const weedy = (cell) => isWet(world, cell) && !world.water.frozen && cell.algae >= WEED_WORTH;
+  const grassy = (cell) => cell.grass >= GRASS.edibleAt && !(cell.tree?.growth >= FOREST.blocks);
+  const here = cellAt(world, animal.x, animal.y);
+  if (here && (weedy(here) || (grassy(here) && animal.state === 'eat'))) {
+    animal.state = 'eat';
+    animal.path = [];
+    const food = weedy(here) ? 'algae' : 'grass';
+    const bite = Math.min(species.biteSize, here[food]);
+    here[food] -= bite;
+    animal.hunger = clamp(animal.hunger - bite * (food === 'algae' ? species.hungerPerWeed : species.hungerPerGrass));
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
+    return true;
+  }
+  if (animal.hunger < species.hungryAt) return false;
+  const goal = nearestCell(world, animal, weedy, species.perception) ?? nearestCell(world, animal, grassy, species.perception);
+  if (!goal) return false;
+  animal.path = [];
+  animal.state = goal.x === animal.x && goal.y === animal.y ? 'eat' : 'search_food';
+  fly(animal, goal, species.speed);
+  return true;
+}
+
+// Ducks spend their free time on the nearest water.
+function drift(world, animal, species, rng) {
+  animal.path = [];
+  animal.state = 'idle';
+  const afloat = isWet(world, cellAt(world, animal.x, animal.y));
+  if (!afloat || rng.next() < 0.25) {
+    const goal = afloat
+      ? { x: animal.x + rng.int(-2, 2), y: animal.y + rng.int(-2, 2) }
+      : nearestCell(world, animal, (cell) => isWet(world, cell) && cell.river === undefined);
+    if (goal && isWet(world, cellAt(world, goal.x, goal.y))) {
+      animal.state = afloat ? 'swim' : 'wander';
+      return fly(animal, goal, afloat ? 1 : species.speed);
+    }
+  }
+  animal.energy = clamp(animal.energy + 1);
+  return undefined;
+}
+
 function feed(ctx, animal, species) {
   if (species.diet.prey.length) {
     return animal.hunger >= species.hungryAt && hunt(ctx, animal);
   }
+  if (species.diet.nuts) return forageNuts(ctx, animal, species);
+  if (species.diet.weed) return dabble(ctx, animal, species);
   const { world } = ctx;
   const here = cellAt(world, animal.x, animal.y);
   const edible = (x, y) => cellAt(world, x, y).grass >= GRASS.edibleAt;
@@ -161,6 +247,7 @@ function feed(ctx, animal, species) {
 
 function wander(ctx, animal, species, nest) {
   const { world, rng } = ctx;
+  if (species.swims) return drift(world, animal, species, rng);
   if (animal.state === 'wander' && animal.path.length) {
     if (!species.flies) return walk(world, animal, species.speed);
     const [goal] = animal.path;
@@ -191,7 +278,7 @@ function wander(ctx, animal, species, nest) {
     animal.path = [target];
     return fly(animal, target, species.speed);
   }
-  if (animal.state === 'idle' && !species.flies && isWalkable(world, target.x, target.y)) {
+  if (animal.state === 'idle' && !species.flies && isWalkable(world, target.x, target.y, species.climbs)) {
     const path = findPath(world, animal, (x, y) => x === target.x && y === target.y, reach * 2);
     if (path?.length) {
       animal.state = 'wander';

@@ -49,6 +49,21 @@ function skeleton(low, high, height, branches) {
 // wood is the trunk. Each clump of leaves is a shape and the point it grows from.
 // perch is where a bird sits.
 const SHAPES = {
+  maple: {
+    bark: '#6d5240', perch: 1.9,
+    wood: skeleton(0.15, 0.08, 1.2, [[0.7, 0.8, 0.3, 0.8], [0.8, 0.75, 2.4, 0.75], [0.95, 0.75, 4.3, 0.5], [1.05, 0.7, 1.2, 0.2]]),
+    leaves: [ball(0.72, 0, 1.25, 0, 0.85), ball(0.5, -0.34, 1.5, 0.18, 0.9), ball(0.46, 0.3, 1.72, -0.1, 0.95)],
+  },
+  larch: {
+    bark: '#7b5a45', perch: 2.4,
+    wood: skeleton(0.12, 0.04, 2.4, [[0.6, 0.44, 0.4, 1.35], [0.95, 0.4, 2.6, 1.3], [1.3, 0.33, 4.6, 1.25], [1.6, 0.26, 1.4, 1.2], [1.9, 0.18, 3.4, 1.15]]),
+    leaves: [cone(0.46, 1.1, 1, 6), cone(0.36, 0.95, 1.62, 6), cone(0.22, 0.8, 2.2, 6)],
+  },
+  alder: {
+    bark: '#55493f', perch: 1.9,
+    wood: skeleton(0.1, 0.05, 1.65, [[0.7, 0.5, 0.2, 0.7], [0.95, 0.46, 2.3, 0.65], [1.2, 0.4, 4.2, 0.6], [1.4, 0.32, 1, 0.4]]),
+    leaves: [ball(0.46, 0, 1, 0, 1.05), ball(0.4, 0.06, 1.45, -0.05, 1.1), ball(0.26, -0.02, 1.9, 0.04, 1.2)],
+  },
   pine: {
     bark: '#6b4630', perch: 2.3,
     wood: skeleton(0.13, 0.05, 2.2, [[0.7, 0.42, 0, 1.2], [0.95, 0.4, 2.2, 1.2], [1.25, 0.34, 4.1, 1.15], [1.5, 0.28, 1.1, 1.1], [1.75, 0.22, 3.2, 1.05]]),
@@ -85,6 +100,9 @@ for (const shape of Object.values(SHAPES)) {
 
 // Leaf colours by season, one for each clump.
 const PALETTE = {
+  maple: { spring: ['#8dbb4e', '#9cc75b', '#a8d166'], summer: ['#5f9a45', '#6da74e', '#7ab257'], autumn: ['#c2402c', '#d6552f', '#e0713a'], winter: ['#8a6658', '#8a6658', '#8a6658'] },
+  larch: { spring: ['#8fc06a', '#9bcb75', '#a7d480'], summer: ['#6c9f5d', '#77aa66', '#82b46f'], autumn: ['#d9a233', '#e4b140', '#edc155'], winter: ['#a08a5a', '#a08a5a', '#a08a5a'] },
+  alder: { spring: ['#6fa552', '#7bb05c', '#87ba66'], summer: ['#4d8147', '#598c50', '#649659'], autumn: ['#8f9a4a', '#9ba553', '#a7af5c'], winter: ['#7d7358', '#7d7358', '#7d7358'] },
   oak: { spring: ['#7fb04a', '#90bf58', '#9ccb62'], summer: ['#6f9c3d', '#7fab47', '#8ab651'], autumn: ['#c9772f', '#d99236', '#e0a83f'], winter: ['#8a7658', '#978363', '#a08c6c'] },
   birch: { spring: ['#a3cc5c', '#b0d568', '#bddd78'], summer: ['#86b850', '#93c25a', '#a2cd66'], autumn: ['#e2b93b', '#ecc84c', '#f2d566'], winter: ['#b59b5a', '#b59b5a', '#b59b5a'] },
   willow: { spring: ['#9fbf6a', '#abc976', '#a5c470'], summer: ['#7fa35c', '#8bae66', '#85a861'], autumn: ['#c2b04a', '#cdbb56', '#c8b650'], winter: ['#9a8d58', '#9a8d58', '#9a8d58'] },
@@ -260,7 +278,7 @@ export function createTrees(world) {
     get full() { return full; },
     // A leafy tree picked at random, for leaves to fall from.
     leafyTree() {
-      const { trees } = Object.values(kinds)[Math.floor(Math.random() * 4)];
+      const { trees } = Object.values(kinds)[Math.floor(Math.random() * Object.keys(kinds).length)];
       const view = trees[Math.floor(Math.random() * trees.length)];
       if (!view || view.leaves < 0.05 || view.tree.growth < FOREST.young || view.tree.dead) return null;
       return { x: view.x, y: view.h, z: view.z, height: SHAPES[view.tree.kind].perch * HEIGHT * view.size, reach: 0.7 * view.size, kind: view.tree.kind, colour: coloursOf(world, view.tree.kind)[0] };
@@ -285,7 +303,7 @@ export function createFallingLeaves() {
   function update(world, trees, dt, wind) {
     // In autumn the rate follows how fast the trees are really shedding.
     const day = { day: world.clock.day, hour: world.clock.hour };
-    const shedding = ['oak', 'birch', 'willow'].some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
+    const shedding = Object.keys(TREES).filter((kind) => !TREES[kind].evergreen).some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
     const rate = shedding ? 0.35 + wind * 0.65 : TORN[world.weather.type] ?? 0;
     owed = Math.min(6, owed + dt * rate * LEAF_COUNT * 0.3);
     let count = 0;

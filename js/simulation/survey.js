@@ -146,7 +146,9 @@ export function surveyWorld(world, tracks) {
     for (const f of world.fish) if (f.alive) { const lake = lakeAt(world, f.x, f.y); if (lake) fish[lake.id] += 1; }
     return lakes.map((lake) => lakeConditions(world, lake, fish[lake.id]));
   });
-  const lakeHere = (i) => lakeState()[lakesOf(world).lakeOf[i]];
+  // Running water belongs to no lake. It is as warm as the lakes, clean and full of air.
+  const RIVER = { temperature: world.water.temperature, oxygen: 100, clean: 100 };
+  const lakeHere = (i) => lakeState()[lakesOf(world).lakeOf[i]] ?? RIVER;
 
   // The simulation has one air temperature. Places differ from it by their
   // height, shade, bare ground and distance to water.

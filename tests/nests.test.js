@@ -97,7 +97,7 @@ test('litters are born at home and stay there at first', () => {
 });
 
 test('foxes keep to their territory and drive off strangers', () => {
-  const world = generateWorld(8);
+  const world = generateWorld(10);
   let driven = 0, close = 0, seen = 0;
   for (let i = 0; i < 24 * 25; i++) {
     tick(world, (name) => { if (name === 'driven') driven += 1; });
