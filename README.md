@@ -6,7 +6,9 @@ A low-poly 3D ecosystem sandbox that runs in the browser.
 
 ## Play
 
-Requires Node.js 20 or later.
+**Play online:** https://usaditya98.github.io/micro-world/
+
+Every push to `main` updates that page. To run it on your own computer, you need Node.js 20 or later.
 
 ```
 npm start
