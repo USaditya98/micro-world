@@ -15,6 +15,12 @@ const COLORS = {
   bedrock: color('#4e3629'),
 };
 
+// Shared by every rebuild, so editing the land never recompiles a shader.
+const LAND = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+const WATER = new THREE.MeshStandardMaterial({
+  color: '#3f9fb0', transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.05,
+});
+
 // Height of the visible surface at any point, matching the triangles below.
 export function surfaceHeight(world, px, py) {
   const n = world.size;
@@ -48,8 +54,7 @@ export function createTerrain(world) {
       top.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
     }
   }
-  const land = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
-  const surface = meshFrom(top, new Array(top.length).fill(1), land);
+  const surface = meshFrom(top, new Array(top.length).fill(1), LAND);
   surface.receiveShadow = true;
   surface.castShadow = true;
   group.add(surface);
@@ -77,16 +82,13 @@ export function createTerrain(world) {
     edge(n, i + 1, n, i);
     edge(0, i, 0, i + 1);
   }
-  group.add(meshFrom(sides, sideColors, land));
+  group.add(meshFrom(sides, sideColors, LAND));
 
-  const waterMaterial = new THREE.MeshStandardMaterial({
-    color: '#3f9fb0', transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.05,
-  });
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(n, n).rotateX(-Math.PI / 2), waterMaterial);
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(n, n).rotateX(-Math.PI / 2), WATER);
   water.position.y = WATER_LEVEL;
   water.receiveShadow = true;
   group.add(water);
-  if (waterSides.length) group.add(meshFrom(waterSides, null, waterMaterial));
+  if (waterSides.length) group.add(meshFrom(waterSides, null, WATER));
 
   const attribute = surface.geometry.getAttribute('color');
   const c = new THREE.Color();
@@ -108,5 +110,5 @@ export function createTerrain(world) {
     attribute.needsUpdate = true;
   };
   update();
-  return { group, update };
+  return { group, update, surfaces: [surface, water] };
 }

@@ -4,6 +4,7 @@ import { tick } from './simulation/engine.js';
 import { countPopulation } from './simulation/organism.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
+import { createGodMode } from './ui/god-mode.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { generateWorld } from './world/generator.js';
 
@@ -12,6 +13,9 @@ const $ = (id) => document.getElementById(id);
 let world;
 let view;
 let updatePopulation;
+let godMode;
+let unsaved = false;
+let saveTimer = 0;
 let selectedId = null;
 let running = false;
 let following = false;
@@ -25,6 +29,8 @@ const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
 async function save() {
   const id = ++saveCount;
+  clearTimeout(saveTimer);
+  unsaved = false;
   lastSave = performance.now();
   $('save').textContent = 'Saving…';
   let message = 'Saved';
@@ -33,6 +39,7 @@ async function save() {
   } catch (error) {
     console.error('Save failed', error);
     message = 'Not saved';
+    unsaved = true;
   }
   if (id === saveCount) $('save').textContent = message;
 }
@@ -85,6 +92,7 @@ function showWorld(next) {
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
   selectedId = world.organisms.find((o) => o.alive)?.id ?? null;
   view.setWorld(world);
+  godMode.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
   setFollowing(false);
   view.resetView();
@@ -121,7 +129,8 @@ function frame(now) {
     }
     if (now - lastSave > AUTOSAVE_MS) save();
   }
-  view.draw(accumulator / STEP_MS, elapsedRunning, selectedId);
+  godMode.update(now);
+  view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on ? null : selectedId);
 }
 
 // A click selects the nearest animal; a drag only moves the camera.
@@ -129,7 +138,7 @@ function bindPicking(canvas) {
   let down = null;
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
-    if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
+    if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
     const id = view.pick(event.clientX, event.clientY);
     if (id) select(id);
   });
@@ -152,6 +161,28 @@ function bindControls() {
     if (!following) view.resetView();
   });
   bindPicking($('world'));
+  godMode = createGodMode({
+    panel: $('god-mode'),
+    canvas: $('world'),
+    view,
+    onEdited({ ground }) {
+      if (ground) view.groundEdited();
+      updatePanels();
+    },
+    // Several quick edits share one save.
+    onStroke() {
+      unsaved = true;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 600);
+    },
+    onToggle(on) {
+      $('edit').textContent = on ? 'Done editing' : 'Edit world';
+      $('edit').setAttribute('aria-pressed', String(on));
+      $('animal').hidden = on;
+      if (on && following) setFollowing(false);
+    },
+  });
+  $('edit').addEventListener('click', () => godMode.toggle());
   $('new').addEventListener('click', () => $('confirm').showModal());
   $('confirm').addEventListener('close', () => {
     if ($('confirm').returnValue !== 'create') return;
@@ -163,8 +194,8 @@ function bindControls() {
     event.preventDefault();
     togglePlay();
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden && running) save(); });
-  window.addEventListener('pagehide', () => { if (running) save(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && (running || unsaved)) save(); });
+  window.addEventListener('pagehide', () => { if (running || unsaved) save(); });
 }
 
 async function start() {

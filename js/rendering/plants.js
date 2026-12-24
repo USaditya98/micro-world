@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { surfaceHeight } from './terrain.js';
 
-const material = (color) => new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1 });
+// Shapes and materials are shared by every rebuild, so editing stays quick.
+const materials = new Map();
+const material = (color) => {
+  if (!materials.has(color)) materials.set(color, new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1 }));
+  return materials.get(color);
+};
 const hash = (n) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
 const TREES = {
@@ -35,6 +40,7 @@ function scatter(parts, items) {
     });
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.userData.cells = items.map((item) => item.cell);
     group.add(mesh);
   }
   return group;
@@ -44,7 +50,7 @@ export function createScenery(world) {
   const items = { pine: [], oak: [], rock: [] };
   world.cells.forEach((cell, i) => {
     const x = (i % world.size) + 0.5, y = Math.floor(i / world.size) + 0.5;
-    const place = { x: x - world.size / 2, z: y - world.size / 2, h: surfaceHeight(world, x, y) };
+    const place = { cell: { x: x - 0.5, y: y - 0.5 }, x: x - world.size / 2, z: y - world.size / 2, h: surfaceHeight(world, x, y) };
     if (cell.tree) items[cell.tree.kind].push({ ...place, scale: cell.tree.scale, turn: cell.tree.turn });
     if (cell.type === 'rock') items.rock.push({ ...place, scale: 0.7 + hash(i) * 0.7, turn: hash(i + 0.5) * 6.28 });
   });
@@ -55,7 +61,7 @@ export function createScenery(world) {
 
 const TUFTS_PER_CELL = 3;
 
-export function createGrass(world) {
+function createTuft() {
   const blades = [];
   for (const [x, z, height, lean] of [[0, 0, 0.34, 0.1], [0.07, 0.04, 0.26, -0.3], [-0.06, 0.05, 0.24, 0.35]]) {
     const blade = new THREE.ConeGeometry(0.035, height, 3).translate(0, height / 2, 0).rotateZ(lean).translate(x, 0, z).toNonIndexed();
@@ -64,7 +70,11 @@ export function createGrass(world) {
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(blades, 3));
   geometry.computeVertexNormals();
+  return geometry;
+}
+const TUFT = createTuft();
 
+export function createGrass(world) {
   const tufts = [];
   world.cells.forEach((cell, i) => {
     if (cell.grassMax === 0) return;
@@ -76,7 +86,7 @@ export function createGrass(world) {
     }
   });
 
-  const mesh = new THREE.InstancedMesh(geometry, material('#6fa544'), tufts.length);
+  const mesh = new THREE.InstancedMesh(TUFT, material('#6fa544'), tufts.length);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   const dummy = new THREE.Object3D();

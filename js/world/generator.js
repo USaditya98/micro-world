@@ -3,6 +3,7 @@ import { createRng } from '../core/rng.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { populate } from '../simulation/organism.js';
 import { mainland } from './grid.js';
+import { createTree, naturalGrass } from './ground.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -68,10 +69,9 @@ export function generateWorld(seed, name = 'My Forest') {
     if (cell.type !== 'soil') continue;
     const density = moistureToForest(cell.moisture);
     if (roll < density) {
-      cell.tree = { kind: cell.elevation > 1.5 || rng.next() < 0.3 ? 'pine' : 'oak', scale: 0.75 + rng.next() * 0.55, turn: rng.next() * Math.PI * 2 };
+      cell.tree = createTree(rng, cell.elevation > 1.5 || rng.next() < 0.3 ? 'pine' : 'oak');
     }
-    // Poor soil stays bare; grass is a plant on soil, not a terrain type.
-    cell.grassMax = cell.fertility > 0.5 ? clamp01(0.35 + cell.fertility * cell.moisture) : 0;
+    cell.grassMax = naturalGrass(cell);
     if (cell.tree) cell.grassMax *= 0.4;
     cell.grass = cell.grassMax * (0.45 + rng.next() * 0.55);
   }

@@ -1,0 +1,240 @@
+import { WATER_LEVEL } from '../config.js';
+import { createRng } from '../core/rng.js';
+import { SPECIES } from '../data/species.js';
+import { countPopulation, createAnimal } from '../simulation/organism.js';
+import { scarcerSex } from '../simulation/reproduction.js';
+import { cellAt, index, inside, isWalkable, terrainChanged } from './grid.js';
+import { createTree, naturalGrass, setGround } from './ground.js';
+
+const MAX_UNDO = 50;
+const MAX_HEIGHT = 4.5;
+const SCULPT_STEP = 0.16;
+
+const emptyChange = () => ({ cells: new Map(), heights: new Map(), added: new Set(), removed: [] });
+const isEmpty = (c) => !c.cells.size && !c.heights.size && !c.added.size && !c.removed.length;
+
+// Cells within a round brush. Radius 0 is a single cell.
+export function brushCells(world, x, y, radius) {
+  const cells = [];
+  for (let dy = -radius; dy <= radius; dy++) {
+    for (let dx = -radius; dx <= radius; dx++) {
+      if (Math.hypot(dx, dy) <= radius + 0.3 && inside(world, x + dx, y + dy)) cells.push({ x: x + dx, y: y + dy });
+    }
+  }
+  return cells;
+}
+
+// All God Mode edits go through here. Edits between begin and commit form one
+// undo step. A change stores what things were like before it, so undoing swaps
+// the stored state with the current one and yields the change that redoes it.
+export function createEditor(world) {
+  let undoStack = [];
+  let redoStack = [];
+  let change = null;
+
+  const touchCell = (i) => {
+    if (!change.cells.has(i)) change.cells.set(i, structuredClone(world.cells[i]));
+    return world.cells[i];
+  };
+
+  function removeAnimal(animal, into = change) {
+    world.organisms = world.organisms.filter((o) => o !== animal);
+    if (!into.added.delete(animal.id)) into.removed.push(animal);
+  }
+
+  // Moves animals off ground they can no longer stand on.
+  function settleAnimals(into) {
+    for (const animal of [...world.organisms]) {
+      if (isWalkable(world, animal.x, animal.y)) continue;
+      const place = nearestWalkable(world, animal);
+      if (place) Object.assign(animal, place, { path: [], trail: [{ ...place }] });
+      else removeAnimal(animal, into);
+    }
+  }
+
+  function groundEdited() {
+    terrainChanged(world);
+    settleAnimals(change);
+  }
+
+  function useRandom(action) {
+    const rng = createRng(world.rngState);
+    const result = action(rng);
+    world.rngState = rng.state;
+    return result;
+  }
+
+  function swap(stored) {
+    const inverse = emptyChange();
+    for (const [i, cell] of stored.cells) {
+      inverse.cells.set(i, world.cells[i]);
+      world.cells[i] = cell;
+    }
+    for (const [i, height] of stored.heights) {
+      inverse.heights.set(i, world.heights[i]);
+      world.heights[i] = height;
+    }
+    for (const animal of world.organisms.filter((o) => stored.added.has(o.id))) removeAnimal(animal, inverse);
+    for (const animal of stored.removed) {
+      world.organisms.push(animal);
+      inverse.added.add(animal.id);
+    }
+    terrainChanged(world);
+    settleAnimals(inverse);
+    return inverse;
+  }
+
+  return {
+    get canUndo() { return undoStack.length > 0; },
+    get canRedo() { return redoStack.length > 0; },
+
+    begin() { change = emptyChange(); },
+
+    // Returns whether anything was changed since begin.
+    commit() {
+      const done = change;
+      change = null;
+      if (!done || isEmpty(done)) return false;
+      undoStack = [...undoStack, done].slice(-MAX_UNDO);
+      redoStack = [];
+      return true;
+    },
+
+    undo() {
+      if (!undoStack.length) return false;
+      redoStack.push(swap(undoStack.pop()));
+      return true;
+    },
+
+    redo() {
+      if (!redoStack.length) return false;
+      undoStack.push(swap(redoStack.pop()));
+      return true;
+    },
+
+    // The operations below return null on success, or why nothing happened.
+    placeAnimal(speciesId, x, y) {
+      const species = SPECIES[speciesId];
+      if (!isWalkable(world, x, y)) return `A ${species.name.toLowerCase()} needs open land to stand on.`;
+      if (countPopulation(world)[speciesId] >= species.maxPopulation) {
+        return `This forest is full: ${species.maxPopulation} ${species.plural.toLowerCase()} is the most it can hold.`;
+      }
+      const animal = useRandom((rng) => createAnimal(world, rng, speciesId, { x, y }, {
+        sex: scarcerSex(world.organisms, speciesId, rng),
+        age: species.maturity,
+      }));
+      world.organisms.push(animal);
+      change.added.add(animal.id);
+      return null;
+    },
+
+    plantTree(kind, x, y) {
+      const cell = cellAt(world, x, y);
+      if (cell?.type !== 'soil') return 'Trees only grow on soil or grass.';
+      if (cell.tree) return 'There is already a tree here.';
+      touchCell(index(world, x, y)).tree = useRandom((rng) => createTree(rng, kind));
+      groundEdited();
+      return null;
+    },
+
+    paint(ground, cells) {
+      const land = cells.filter(({ x, y }) => cellAt(world, x, y).type !== 'water');
+      if (!land.length) return 'Raise the land above the water first.';
+      for (const { x, y } of land) {
+        const cell = touchCell(index(world, x, y));
+        setGround(cell, ground === 'grass' ? 'soil' : ground);
+        if (ground === 'grass') {
+          // Sown grass needs soil good enough to keep it growing.
+          cell.fertility = Math.max(cell.fertility, 0.65);
+          cell.moisture = Math.max(cell.moisture, 0.55);
+          cell.grassMax = Math.max(0.8, naturalGrass(cell));
+          cell.grass = cell.grassMax;
+        } else {
+          cell.grass = 0;
+          cell.grassMax = 0;
+        }
+      }
+      groundEdited();
+      return null;
+    },
+
+    // Raises (direction 1) or lowers (-1) the land. Water fills whatever ends up
+    // below the water level, and drains from whatever rises above it.
+    sculpt(x, y, radius, direction) {
+      const corners = world.size + 1;
+      const touched = new Set();
+      const cx = x + 0.5, cy = y + 0.5, reach = radius + 1;
+      for (let j = Math.max(0, y - radius); j <= Math.min(world.size, y + radius + 1); j++) {
+        for (let i = Math.max(0, x - radius); i <= Math.min(world.size, x + radius + 1); i++) {
+          const falloff = 1 - (Math.hypot(i - cx, j - cy) / (reach + 0.5)) ** 2;
+          if (falloff <= 0) continue;
+          const at = j * corners + i;
+          const before = world.heights[at];
+          const after = Math.min(MAX_HEIGHT, Math.max(0, before + direction * SCULPT_STEP * falloff));
+          if (after === before) continue;
+          if (!change.heights.has(at)) change.heights.set(at, before);
+          world.heights[at] = after;
+          for (const [ox, oy] of [[0, 0], [-1, 0], [0, -1], [-1, -1]]) {
+            if (inside(world, i + ox, j + oy)) touched.add(index(world, i + ox, j + oy));
+          }
+        }
+      }
+      if (!touched.size) return direction > 0 ? 'The land is as high as it can go.' : 'The land is as low as it can go.';
+      for (const i of touched) {
+        const cell = touchCell(i);
+        const at = Math.floor(i / world.size) * corners + (i % world.size);
+        const around = [at, at + 1, at + corners, at + corners + 1].map((k) => world.heights[k]);
+        cell.elevation = around.reduce((a, b) => a + b) / 4;
+        if (cell.elevation < WATER_LEVEL) {
+          if (cell.type !== 'water') setGround(cell, 'water');
+        } else if (cell.type === 'water') {
+          setGround(cell, Math.min(...around) < WATER_LEVEL ? 'sand' : 'soil');
+          if (cell.type === 'soil') cell.grassMax = naturalGrass(cell);
+        }
+      }
+      groundEdited();
+      return null;
+    },
+
+    removeAnimal(id) {
+      const animal = world.organisms.find((o) => o.id === id);
+      if (!animal) return 'That animal is already gone.';
+      removeAnimal(animal);
+      return null;
+    },
+
+    // Clears animals, trees and rocks. Grass and the ground itself stay.
+    clear(cells) {
+      let found = false;
+      for (const { x, y } of cells) {
+        for (const animal of world.organisms.filter((o) => o.x === x && o.y === y)) {
+          removeAnimal(animal);
+          found = true;
+        }
+        const { tree, type } = cellAt(world, x, y);
+        if (!tree && type !== 'rock') continue;
+        const cell = touchCell(index(world, x, y));
+        cell.tree = null;
+        if (type === 'rock') {
+          setGround(cell, 'soil');
+          cell.grassMax = naturalGrass(cell);
+        }
+        found = true;
+      }
+      if (!found) return 'There is nothing to remove here.';
+      groundEdited();
+      return null;
+    },
+  };
+}
+
+function nearestWalkable(world, { x, y }) {
+  let best = null, bestDistance = Infinity;
+  for (let j = 0; j < world.size; j++) {
+    for (let i = 0; i < world.size; i++) {
+      const d = Math.hypot(i - x, j - y);
+      if (d < bestDistance && isWalkable(world, i, j)) { best = { x: i, y: j }; bestDistance = d; }
+    }
+  }
+  return best;
+}

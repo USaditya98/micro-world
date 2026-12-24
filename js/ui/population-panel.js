@@ -90,9 +90,9 @@ export function createPopulationPanel(container, { onSelectSpecies }) {
   }
 
   return function update(world, counts) {
-    history = world.history;
-    // End the line at this moment rather than at the last sample.
-    if (history.at(-1)?.tick !== world.clock.tick) history = [...history, { tick: world.clock.tick, ...counts }];
+    // End the line at this moment, including edits made while paused.
+    const { tick } = world.clock;
+    history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     if (hovered !== null && hovered >= history.length) hovered = null;
     for (const { species, count, svg, line, top } of rows) {
       const values = history.map((p) => p[species.id]);

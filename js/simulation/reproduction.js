@@ -62,8 +62,7 @@ export function updatePregnancy(ctx, animal) {
   const count = Math.min(room, rng.int(...species.litter));
   // Litters alternate, starting with the scarcer sex, so that small populations
   // are less likely to end up all male or all female.
-  const { male, female } = countSexes(ctx.living, species.id);
-  const offset = male === female ? rng.int(0, 1) : Number(male < female);
+  const offset = scarcerSex(ctx.living, species.id, rng) === 'male' ? 1 : 0;
   for (let i = 0; i < count; i++) {
     const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female' });
     ctx.born.push(baby);
@@ -76,6 +75,12 @@ function countSexes(animals, speciesId) {
   const counts = { male: 0, female: 0 };
   for (const o of animals) if (o.alive && o.speciesId === speciesId) counts[o.sex] += 1;
   return counts;
+}
+
+export function scarcerSex(animals, speciesId, rng) {
+  const { male, female } = countSexes(animals, speciesId);
+  if (male === female) return rng.int(0, 1) ? 'male' : 'female';
+  return male < female ? 'male' : 'female';
 }
 
 // When every survivor is the same sex, a mate may wander in from the map's edge.

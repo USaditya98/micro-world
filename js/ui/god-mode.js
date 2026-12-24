@@ -1,0 +1,206 @@
+import { brushCells, createEditor } from '../world/editor.js';
+
+const GROUPS = [
+  ['Animals', [['rabbit', 'Rabbit'], ['fox', 'Fox']]],
+  ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine']]],
+  ['Ground', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]],
+  ['Shape land', [['raise', 'Raise'], ['lower', 'Lower']]],
+  ['Clear', [['remove', 'Remove']]],
+];
+const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
+const HINTS = {
+  rabbit: 'Click open land to add a rabbit.',
+  fox: 'Click open land to add a fox.',
+  grass: 'Drag to sow grass.',
+  oak: 'Drag across soil to plant oaks.',
+  pine: 'Drag across soil to plant pines.',
+  soil: 'Drag to lay bare soil.',
+  sand: 'Drag to lay sand.',
+  rock: 'Drag to lay rock. Animals walk around it.',
+  raise: 'Hold to raise the land.',
+  lower: 'Hold to lower the land. Low ground fills with water.',
+  remove: 'Click or drag over animals, trees and rocks.',
+};
+const ANIMALS = ['rabbit', 'fox'];
+const SINGLE_CELL = [...ANIMALS, 'oak', 'pine'];
+const SCULPT_EVERY_MS = 60;
+const REACH_ANIMAL_PX = 18;
+
+const button = (label, onClick) => {
+  const node = Object.assign(document.createElement('button'), { type: 'button', textContent: label });
+  node.addEventListener('click', onClick);
+  return node;
+};
+
+// The editing panel and mouse tools. onEdited runs whenever the world changes,
+// and onStroke once a whole edit is finished.
+export function createGodMode({ panel, canvas, view, onEdited, onStroke, onToggle }) {
+  let world = null, editor = null;
+  let on = false, tool = 'rabbit', radius = 1;
+  let pointer = null, painting = false, lastCell = null, lastSculpt = 0;
+
+  const hint = Object.assign(document.createElement('p'), { className: 'hint' });
+  hint.setAttribute('role', 'status');
+  const tools = new Map();
+  const sizes = [];
+  const title = Object.assign(document.createElement('h2'), { textContent: 'God Mode' });
+  panel.append(title, hint);
+
+  const row = (label, buttons) => {
+    const group = Object.assign(document.createElement('div'), { className: 'tools' });
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', label);
+    const name = Object.assign(document.createElement('span'), { textContent: label });
+    const holder = document.createElement('div');
+    holder.append(...buttons);
+    group.append(name, holder);
+    panel.append(group);
+  };
+  for (const [label, entries] of GROUPS) {
+    row(label, entries.map(([id, text]) => {
+      const node = button(text, () => choose(id));
+      tools.set(id, node);
+      return node;
+    }));
+  }
+  row('Brush', SIZES.map(([text, value]) => {
+    const node = button(text, () => { radius = value; refresh(); });
+    sizes.push([node, value]);
+    return node;
+  }));
+  const undoButton = button('Undo', () => step('undo'));
+  const redoButton = button('Redo', () => step('redo'));
+  undoButton.title = 'Ctrl+Z';
+  redoButton.title = 'Ctrl+Y';
+  row('History', [undoButton, redoButton]);
+  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Right-drag to rotate. Esc to finish.' }));
+
+  function choose(id) {
+    tool = id;
+    refresh();
+  }
+
+  function refresh(message) {
+    for (const [id, node] of tools) node.setAttribute('aria-pressed', String(id === tool));
+    for (const [node, value] of sizes) {
+      node.setAttribute('aria-pressed', String(value === radius && !SINGLE_CELL.includes(tool)));
+      node.disabled = SINGLE_CELL.includes(tool);
+    }
+    undoButton.disabled = !editor?.canUndo;
+    redoButton.disabled = !editor?.canRedo;
+    hint.textContent = message ?? HINTS[tool];
+    hint.classList.toggle('problem', Boolean(message));
+  }
+
+  function step(direction) {
+    if (painting || !editor[direction]()) return;
+    onEdited({ ground: true });
+    onStroke();
+    refresh();
+  }
+
+  const brushRadius = () => (SINGLE_CELL.includes(tool) ? 0 : radius);
+
+  function apply(cell) {
+    const cells = brushCells(world, cell.x, cell.y, brushRadius());
+    let problem = null;
+    let ground = true;
+    if (ANIMALS.includes(tool)) {
+      problem = editor.placeAnimal(tool, cell.x, cell.y);
+      ground = false;
+    } else if (tool === 'oak' || tool === 'pine') problem = editor.plantTree(tool, cell.x, cell.y);
+    else if (tool === 'raise') problem = editor.sculpt(cell.x, cell.y, radius, 1);
+    else if (tool === 'lower') problem = editor.sculpt(cell.x, cell.y, radius, -1);
+    else if (tool === 'remove') problem = editor.clear(cells);
+    else problem = editor.paint(tool, cells);
+    if (!problem) onEdited({ ground });
+    return problem;
+  }
+
+  function finish() {
+    if (!painting) return;
+    painting = false;
+    lastCell = null;
+    if (editor.commit()) {
+      onStroke();
+      refresh();
+    }
+  }
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (!on || event.button !== 0) return;
+    pointer = [event.clientX, event.clientY];
+    editor.begin();
+    painting = true;
+    // With the small brush, Remove takes exactly the animal under the pointer.
+    const animal = tool === 'remove' && radius === 0 ? view.pick(...pointer, REACH_ANIMAL_PX) : null;
+    if (animal) {
+      editor.removeAnimal(animal);
+      onEdited({ ground: false });
+      finish();
+      return;
+    }
+    const cell = view.pickCell(...pointer, tool === 'remove');
+    if (!cell) return finish();
+    const problem = apply(cell);
+    lastCell = cell;
+    lastSculpt = performance.now();
+    refresh(problem);
+    if (ANIMALS.includes(tool)) finish();
+    return undefined;
+  });
+  canvas.addEventListener('pointermove', (event) => { pointer = [event.clientX, event.clientY]; });
+  canvas.addEventListener('pointerleave', () => { if (!painting) pointer = null; });
+  window.addEventListener('pointerup', finish);
+  window.addEventListener('pointercancel', finish);
+  window.addEventListener('blur', finish);
+
+  // Called once per frame, so a fast mouse never triggers more work than is drawn.
+  function update(now) {
+    if (!on) return;
+    const cell = pointer && view.pickCell(...pointer, tool === 'remove');
+    if (painting && cell) {
+      const moved = !lastCell || cell.x !== lastCell.x || cell.y !== lastCell.y;
+      if (tool === 'raise' || tool === 'lower') {
+        if (now - lastSculpt >= SCULPT_EVERY_MS) {
+          apply(cell);
+          lastSculpt = now;
+        }
+      } else if (moved) apply(cell);
+      lastCell = cell;
+    }
+    view.showBrush(cell ? brushCells(world, cell.x, cell.y, brushRadius()) : []);
+  }
+
+  function toggle(next = !on) {
+    finish();
+    on = next;
+    panel.hidden = !on;
+    view.setEditing(on);
+    if (!on) view.showBrush([]);
+    refresh();
+    onToggle(on);
+  }
+
+  window.addEventListener('keydown', (event) => {
+    if (!on || document.querySelector('dialog[open]')) return;
+    if (event.key === 'Escape') return toggle(false);
+    if (!event.ctrlKey && !event.metaKey) return;
+    const key = event.key.toLowerCase();
+    if (key !== 'z' && key !== 'y') return;
+    event.preventDefault();
+    step(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+  });
+
+  return {
+    update,
+    toggle,
+    get on() { return on; },
+    setWorld(next) {
+      world = next;
+      editor = createEditor(world);
+      painting = false;
+      toggle(false);
+    },
+  };
+}

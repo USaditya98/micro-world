@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
+import { WATER_LEVEL } from '../config.js';
 import { createHerd } from './herd.js';
 import { createGrass, createScenery } from './plants.js';
 import { createTerrain } from './terrain.js';
@@ -44,30 +45,45 @@ export function createRenderer(canvas) {
   );
   scene.add(marker);
 
-  let world = null, terrain = null, grass = null, herd = null, content = null;
+  let world = null, terrain = null, grass = null, scenery = null, herd = null;
+  let groundChanged = false;
   let following = false;
   const shift = new THREE.Vector3();
   const projected = new THREE.Vector3();
 
-  function disposeContent() {
-    if (!content) return;
-    scene.remove(content);
-    content.traverse((o) => {
-      if (o.isInstancedMesh) o.dispose();
-      o.material?.dispose();
-      o.geometry?.dispose();
-    });
+  // Outlines the cells the current tool would affect.
+  const brush = new THREE.Mesh(
+    new THREE.BufferGeometry(),
+    new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  brush.frustumCulled = false;
+  scene.add(brush);
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+
+  function buildGround() {
+    if (terrain) {
+      scene.remove(terrain.group, grass.group, scenery);
+      // Land geometry belongs to one build; plant shapes and materials are shared.
+      terrain.group.traverse((o) => o.geometry?.dispose());
+      for (const mesh of [grass.group, ...scenery.children.flatMap((g) => g.children)]) mesh.dispose();
+    }
+    terrain = createTerrain(world);
+    grass = createGrass(world);
+    scenery = createScenery(world);
+    scene.add(terrain.group, grass.group, scenery);
+    groundChanged = false;
   }
 
   function setWorld(next) {
-    disposeContent();
     world = next;
-    terrain = createTerrain(world);
-    grass = createGrass(world);
+    buildGround();
+    if (herd) {
+      scene.remove(herd.group);
+      for (const mesh of herd.group.children) { mesh.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); }
+    }
     herd = createHerd();
-    content = new THREE.Group();
-    content.add(terrain.group, grass.group, createScenery(world), herd.group);
-    scene.add(content);
+    scene.add(herd.group);
     resetView();
   }
 
@@ -104,6 +120,7 @@ export function createRenderer(canvas) {
   }
 
   function draw(progress, time, selectedId) {
+    if (groundChanged) buildGround();
     herd.update(world, progress, time);
     const spot = herd.positionOf(selectedId);
     marker.visible = !!spot;
@@ -140,6 +157,43 @@ export function createRenderer(canvas) {
     return found;
   }
 
+  // Finds the map cell under a point on the canvas. With includeScenery, pointing
+  // at a tree or rock means the cell it stands on rather than the land behind it.
+  function pickCell(clientX, clientY, includeScenery = false) {
+    if (groundChanged) buildGround();
+    const box = canvas.getBoundingClientRect();
+    pointer.set((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2);
+    raycaster.setFromCamera(pointer, camera);
+    const targets = includeScenery ? [...terrain.surfaces, scenery] : terrain.surfaces;
+    const [hit] = raycaster.intersectObjects(targets, true);
+    if (!hit) return null;
+    const { cells } = hit.object.userData;
+    if (cells) return cells[hit.instanceId];
+    const limit = (v) => Math.min(world.size - 1, Math.max(0, Math.floor(v + world.size / 2)));
+    return { x: limit(hit.point.x), y: limit(hit.point.z) };
+  }
+
+  function showBrush(cells) {
+    brush.visible = cells.length > 0;
+    if (!cells.length) return;
+    const points = [];
+    const half = world.size / 2;
+    for (const { x, y } of cells) {
+      const p = (i, j) => [x + i - half, Math.max(WATER_LEVEL, world.heights[(y + j) * (world.size + 1) + x + i]) + 0.05, y + j - half];
+      points.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
+    }
+    brush.geometry.dispose();
+    brush.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  }
+
+  // While editing, the left button belongs to the tool and the right one rotates.
+  function setEditing(on) {
+    controls.mouseButtons = on
+      ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
+      : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    canvas.style.cursor = on ? 'crosshair' : '';
+  }
+
   function setFollowing(on) {
     following = on;
     if (!on) return;
@@ -155,6 +209,10 @@ export function createRenderer(canvas) {
     setFollowing,
     resetView,
     pick,
+    pickCell,
+    showBrush,
+    setEditing,
+    groundEdited: () => { groundChanged = true; },
     refreshPlants: () => { terrain.update(); grass.update(); },
   };
 }
