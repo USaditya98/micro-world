@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
+import { createHerd } from './herd.js';
 import { createGrass, createScenery } from './plants.js';
-import { createRabbit } from './rabbit.js';
 import { createTerrain } from './terrain.js';
 
 // Sky and light at key hours; values in between are blended.
@@ -37,9 +37,17 @@ export function createRenderer(canvas) {
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 130 });
   scene.add(ambient, sun, sun.target);
 
-  let world = null, terrain = null, grass = null, rabbit = null, content = null;
+  // Floats above the selected animal.
+  const marker = new THREE.Mesh(
+    new THREE.ConeGeometry(0.2, 0.4, 4).rotateX(Math.PI),
+    new THREE.MeshBasicMaterial({ color: '#ffd05c' }),
+  );
+  scene.add(marker);
+
+  let world = null, terrain = null, grass = null, herd = null, content = null;
   let following = false;
   const shift = new THREE.Vector3();
+  const projected = new THREE.Vector3();
 
   function disposeContent() {
     if (!content) return;
@@ -56,9 +64,9 @@ export function createRenderer(canvas) {
     world = next;
     terrain = createTerrain(world);
     grass = createGrass(world);
-    rabbit = createRabbit();
+    herd = createHerd();
     content = new THREE.Group();
-    content.add(terrain.group, grass.group, createScenery(world), rabbit.group);
+    content.add(terrain.group, grass.group, createScenery(world), herd.group);
     scene.add(content);
     resetView();
   }
@@ -95,9 +103,12 @@ export function createRenderer(canvas) {
     sun.position.set(Math.cos(angle) * 55, Math.sin(angle) * 55, 22);
   }
 
-  function draw(progress, time) {
-    const spot = rabbit.update(world, world.organisms[0], progress, time);
-    if (following) {
+  function draw(progress, time, selectedId) {
+    herd.update(world, progress, time);
+    const spot = herd.positionOf(selectedId);
+    marker.visible = !!spot;
+    if (spot) marker.position.set(spot.x, spot.y + 1.75, spot.z);
+    if (following && spot) {
       shift.copy(spot).sub(controls.target).multiplyScalar(0.1);
       controls.target.add(shift);
       camera.position.add(shift);
@@ -112,12 +123,28 @@ export function createRenderer(canvas) {
     renderer.render(scene, camera);
   }
 
+  // Finds the animal drawn closest to a point on the canvas, within reach.
+  function pick(clientX, clientY, reach = 32) {
+    const box = canvas.getBoundingClientRect();
+    let found = null;
+    for (const [id, { position }] of herd.entries()) {
+      projected.copy(position);
+      projected.y += 0.4;
+      projected.project(camera);
+      if (Math.abs(projected.z) > 1) continue;
+      const dx = box.left + (projected.x + 1) / 2 * box.width - clientX;
+      const dy = box.top + (1 - projected.y) / 2 * box.height - clientY;
+      const d = Math.hypot(dx, dy);
+      if (d < reach) { reach = d; found = id; }
+    }
+    return found;
+  }
+
   function setFollowing(on) {
-    if (!on) return resetView();
-    following = true;
+    following = on;
+    if (!on) return;
     const offset = camera.position.clone().sub(controls.target);
     if (offset.length() > 13) camera.position.copy(controls.target).add(offset.setLength(13));
-    return undefined;
   }
 
   new ResizeObserver(resize).observe(canvas);
@@ -126,6 +153,8 @@ export function createRenderer(canvas) {
     setWorld,
     draw,
     setFollowing,
+    resetView,
+    pick,
     refreshPlants: () => { terrain.update(); grass.update(); },
   };
 }

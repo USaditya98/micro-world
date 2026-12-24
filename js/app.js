@@ -1,21 +1,18 @@
 import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
+import { countPopulation } from './simulation/organism.js';
 import { loadWorld, saveWorld } from './storage/database.js';
+import { updateAnimalCard } from './ui/animal-card.js';
+import { createPopulationPanel } from './ui/population-panel.js';
 import { generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
-const STATES = {
-  idle: 'Looking around',
-  wander: 'Exploring',
-  search_food: 'Looking for grass',
-  eat: 'Eating grass',
-  rest: 'Resting',
-  dead: 'Starved',
-};
 
 let world;
 let view;
+let updatePopulation;
+let selectedId = null;
 let running = false;
 let following = false;
 let accumulator = 0;
@@ -62,17 +59,35 @@ function setSpeed(speed) {
 function setFollowing(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', String(on));
-  $('follow').textContent = on ? 'Show whole world' : 'Follow rabbit';
+  $('follow').textContent = on ? 'Show whole world' : 'Follow this animal';
   view.setFollowing(on);
+}
+
+const selected = () => world.organisms.find((o) => o.id === selectedId) ?? null;
+
+function select(id) {
+  selectedId = id;
+  if (!id && following) setFollowing(false);
+  updateAnimalCard(selected());
+}
+
+// Steps through the living members of a species, one per press.
+function selectNext(speciesId) {
+  const members = world.organisms.filter((o) => o.alive && o.speciesId === speciesId);
+  if (!members.length) return;
+  const at = members.findIndex((o) => o.id === selectedId);
+  select(members[(at + 1) % members.length].id);
 }
 
 function showWorld(next) {
   world = next;
   accumulator = 0;
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
+  selectedId = world.organisms.find((o) => o.alive)?.id ?? null;
   view.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
   setFollowing(false);
+  view.resetView();
   setRunning(false);
   updatePanels();
 }
@@ -81,14 +96,9 @@ function updatePanels() {
   const { day, hour } = world.clock;
   $('name').textContent = world.name;
   $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
-  const rabbit = world.organisms[0];
-  $('state').textContent = STATES[rabbit.state];
-  for (const key of ['health', 'energy', 'hunger']) {
-    const value = Math.round(rabbit[key]);
-    $(key).setAttribute('aria-valuenow', value);
-    $(key).firstElementChild.style.width = `${value}%`;
-    $(`${key}-value`).textContent = value;
-  }
+  if (selectedId && !selected()) select(null);
+  else updateAnimalCard(selected());
+  updatePopulation(world, countPopulation(world));
 }
 
 function frame(now) {
@@ -111,10 +121,22 @@ function frame(now) {
     }
     if (now - lastSave > AUTOSAVE_MS) save();
   }
-  view.draw(accumulator / STEP_MS, elapsedRunning);
+  view.draw(accumulator / STEP_MS, elapsedRunning, selectedId);
+}
+
+// A click selects the nearest animal; a drag only moves the camera.
+function bindPicking(canvas) {
+  let down = null;
+  canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 ? [event.clientX, event.clientY] : null; });
+  canvas.addEventListener('pointerup', (event) => {
+    if (!down || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
+    const id = view.pick(event.clientX, event.clientY);
+    if (id) select(id);
+  });
 }
 
 function bindControls() {
+  updatePopulation = createPopulationPanel($('population'), { onSelectSpecies: selectNext });
   for (const speed of SPEEDS) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -125,7 +147,11 @@ function bindControls() {
     $('speeds').append(button);
   }
   $('play').addEventListener('click', togglePlay);
-  $('follow').addEventListener('click', () => setFollowing(!following));
+  $('follow').addEventListener('click', () => {
+    setFollowing(!following);
+    if (!following) view.resetView();
+  });
+  bindPicking($('world'));
   $('new').addEventListener('click', () => $('confirm').showModal());
   $('confirm').addEventListener('close', () => {
     if ($('confirm').returnValue !== 'create') return;
@@ -133,7 +159,7 @@ function bindControls() {
     save();
   });
   window.addEventListener('keydown', (event) => {
-    if (event.code !== 'Space' || event.repeat || $('confirm').open || event.target.closest?.('button')) return;
+    if (event.code !== 'Space' || event.repeat || $('confirm').open || event.target.closest?.('button, summary')) return;
     event.preventDefault();
     togglePlay();
   });

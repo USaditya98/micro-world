@@ -2,7 +2,7 @@
 
 A low-poly 3D ecosystem sandbox that runs in the browser.
 
-**Status:** first playable slice. One forest, one rabbit and living grass.
+**Status:** living ecosystem. Rabbits graze, drink, breed and age while foxes hunt them.
 
 ## Play
 
@@ -15,6 +15,7 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom
+- **Click** an animal to see how it is doing, or click **Rabbits** or **Foxes** to step through them
 - **Space** plays and pauses
 - The world saves on pause, every 30 seconds while running, and when the page is hidden. It always reopens paused, and no time passes while it is closed.
 
@@ -31,12 +32,21 @@ npm test
 | `js/world` | Seeded world generation, grid, pathfinding, save validation |
 | `js/simulation` | One tick = one simulated hour. No graphics code. |
 | `js/data` | Species values for balancing |
+| `js/ui` | Population graphs and the animal card |
 | `js/rendering` | Three.js scene, built entirely from code-made models |
 | `js/storage` | IndexedDB saves, alternating between two slots |
 | `vendor/three` | Bundled Three.js, so the game works offline |
+
+## Balance
+
+The numbers live in `js/data/species.js`. Small changes can wipe out a species weeks later, so test over at least 150 simulated days and many seeds. `tests/survival.test.js` is a quick guard, not a full check.
+
+If every survivor of a species is the same sex, a mate may wander in from the edge of the map. A species that dies out completely stays gone.
+
+Saves are versioned. When the saved data changes shape, raise `SAVE_VERSION` and add a step to `js/world/migrate.js`.
 
 When you add a file the game loads, also add it to `FILES` in `service-worker.js`.
 
 ## Not built yet
 
-Thirst, ageing, reproduction, other species, weather, God Mode editing, and export/import of worlds.
+Other species, weather, seasons, decomposition, God Mode editing, and export/import of worlds.

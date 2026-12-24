@@ -1,0 +1,97 @@
+import { BODY, SPECIES } from '../data/species.js';
+import { distance, mainland } from '../world/grid.js';
+import { approach } from './movement.js';
+import { createAnimal, isAdult } from './organism.js';
+
+const ARRIVAL_HOUR = 6;
+const ARRIVAL_CHANCE = 0.15;
+
+function isCrowded(ctx, animal) {
+  const { crowdRadius, crowdLimit } = SPECIES[animal.speciesId];
+  let near = 0;
+  for (const other of ctx.living) {
+    if (other !== animal && other.alive && other.speciesId === animal.speciesId && distance(animal, other) <= crowdRadius) near += 1;
+  }
+  return near >= crowdLimit;
+}
+
+function hasEnoughPrey(ctx, species) {
+  if (!species.preyPerPredator) return true;
+  const prey = species.diet.prey.reduce((sum, id) => sum + ctx.population[id], 0);
+  return prey >= ctx.population[species.id] * species.preyPerPredator;
+}
+
+export function canBreed(ctx, animal) {
+  const species = SPECIES[animal.speciesId];
+  return animal.alive && isAdult(animal) && !animal.pregnant && animal.breedingRest === 0
+    && animal.health >= BODY.breedingHealth && animal.energy >= BODY.breedingEnergy
+    && animal.hunger < BODY.breedingHunger
+    && ctx.population[species.id] < species.maxPopulation
+    && hasEnoughPrey(ctx, species)
+    && !isCrowded(ctx, animal);
+}
+
+// Males look for females that are ready. Returns true when it used the turn.
+export function seekMate(ctx, animal) {
+  if (animal.sex !== 'male' || !canBreed(ctx, animal)) return false;
+  const species = SPECIES[animal.speciesId];
+  let mate = null;
+  for (const other of ctx.living) {
+    if (other.speciesId !== animal.speciesId || other.sex !== 'female' || !canBreed(ctx, other)) continue;
+    const d = distance(animal, other);
+    if (d <= species.mateRadius && (!mate || d < distance(animal, mate))) mate = other;
+  }
+  if (!mate) return false;
+  animal.state = 'seek_mate';
+  if (approach(ctx.world, animal, mate, species.speed, species.mateRadius * 2)) {
+    mate.pregnant = species.gestation;
+    animal.breedingRest = Math.round(species.breedingRest / 4);
+    return true;
+  }
+  return animal.trail.length > 1;
+}
+
+export function updatePregnancy(ctx, animal) {
+  if (!animal.pregnant) return;
+  animal.pregnant -= 1;
+  if (animal.pregnant > 0) return;
+  const { world, rng } = ctx;
+  const species = SPECIES[animal.speciesId];
+  animal.breedingRest = species.breedingRest;
+  const room = species.maxPopulation - ctx.population[species.id];
+  const count = Math.min(room, rng.int(...species.litter));
+  // Litters alternate, starting with the scarcer sex, so that small populations
+  // are less likely to end up all male or all female.
+  const { male, female } = countSexes(ctx.living, species.id);
+  const offset = male === female ? rng.int(0, 1) : Number(male < female);
+  for (let i = 0; i < count; i++) {
+    const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female' });
+    ctx.born.push(baby);
+    ctx.population[species.id] += 1;
+    ctx.record('birth', baby);
+  }
+}
+
+function countSexes(animals, speciesId) {
+  const counts = { male: 0, female: 0 };
+  for (const o of animals) if (o.alive && o.speciesId === speciesId) counts[o.sex] += 1;
+  return counts;
+}
+
+// When every survivor is the same sex, a mate may wander in from the map's edge.
+// A species that has died out completely stays gone.
+export function welcomeStrays(ctx) {
+  const { world, rng } = ctx;
+  if (world.clock.hour !== ARRIVAL_HOUR) return;
+  for (const species of Object.values(SPECIES)) {
+    const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
+    if (male + female === 0 || (male && female) || rng.next() >= ARRIVAL_CHANCE) continue;
+    const last = world.size - 1;
+    const edge = mainland(world).filter((p) => p.x === 0 || p.y === 0 || p.x === last || p.y === last);
+    if (!edge.length) continue;
+    const stray = createAnimal(world, rng, species.id, edge[rng.int(0, edge.length - 1)], { sex: male ? 'female' : 'male', age: species.maturity });
+    ctx.born.push(stray);
+    ctx.population[species.id] += 1;
+    ctx.record('arrival', stray);
+  }
+}

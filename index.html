@@ -24,15 +24,21 @@
     <span id="save" role="status"></span>
   </header>
 
-  <section class="panel" id="rabbit" aria-label="Rabbit">
-    <h2>Rabbit</h2>
+  <section class="panel" id="population" aria-label="Population"></section>
+
+  <section class="panel" id="animal" aria-label="Selected animal">
+    <h2 id="animal-name"></h2>
     <p id="state"></p>
-    <div class="stats">
-      <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
-      <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
-      <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
+    <div id="details">
+      <p id="about"></p>
+      <div class="stats">
+        <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
+        <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
+        <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
+        <span id="thirst-label">Thirst</span><div class="meter" id="thirst" role="meter" aria-labelledby="thirst-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="thirst-value" class="value"></span>
+      </div>
+      <button type="button" id="follow" aria-pressed="false">Follow this animal</button>
     </div>
-    <button type="button" id="follow" aria-pressed="false">Follow rabbit</button>
   </section>
 
   <nav class="panel" aria-label="Simulation controls">
@@ -44,7 +50,7 @@
   <dialog id="confirm" aria-labelledby="confirm-title">
     <form method="dialog">
       <h2 id="confirm-title">Create a new world?</h2>
-      <p>This replaces your current forest and rabbit. You can't undo it.</p>
+      <p>This replaces your current forest and its animals. You can't undo it.</p>
       <div class="actions">
         <button value="cancel">Keep this world</button>
         <button value="create" class="primary">Create new world</button>

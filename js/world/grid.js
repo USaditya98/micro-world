@@ -1,6 +1,7 @@
 export const index = (world, x, y) => y * world.size + x;
 export const inside = (world, x, y) => x >= 0 && y >= 0 && x < world.size && y < world.size;
 export const cellAt = (world, x, y) => (inside(world, x, y) ? world.cells[index(world, x, y)] : null);
+export const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
 export function isWalkable(world, x, y) {
   const cell = cellAt(world, x, y);
@@ -10,41 +11,85 @@ export function isWalkable(world, x, y) {
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
-export function walkableNeighbours(world, x, y) {
-  const out = [];
-  for (const [dx, dy] of ORTHOGONAL) {
-    if (isWalkable(world, x + dx, y + dy)) out.push({ x: x + dx, y: y + dy });
-  }
-  for (const [dx, dy] of DIAGONAL) {
+// Where animals can walk and drink, worked out once per world because terrain
+// is fixed. Anything that edits terrain must call terrainChanged afterwards.
+const navigation = new WeakMap();
+export const terrainChanged = (world) => navigation.delete(world.cells);
+
+function navigationFor(world) {
+  let nav = navigation.get(world.cells);
+  if (nav) return nav;
+  nav = world.cells.map((_, i) => {
+    const x = i % world.size, y = Math.floor(i / world.size);
+    const open = (dx, dy) => isWalkable(world, x + dx, y + dy);
     // No squeezing diagonally between two blocked cells.
-    if (isWalkable(world, x + dx, y + dy) && isWalkable(world, x + dx, y) && isWalkable(world, x, y + dy)) {
-      out.push({ x: x + dx, y: y + dy });
-    }
-  }
-  return out;
+    const steps = [
+      ...ORTHOGONAL.filter(([dx, dy]) => open(dx, dy)),
+      ...DIAGONAL.filter(([dx, dy]) => open(dx, dy) && open(dx, 0) && open(0, dy)),
+    ];
+    return {
+      x,
+      y,
+      next: steps.map(([dx, dy]) => index(world, x + dx, y + dy)),
+      // Water blocks walking, so animals drink from a land cell beside it.
+      shore: open(0, 0) && [...ORTHOGONAL, ...DIAGONAL].some(([dx, dy]) => cellAt(world, x + dx, y + dy)?.type === 'water'),
+    };
+  });
+  navigation.set(world.cells, nav);
+  return nav;
+}
+
+export const isShore = (world, x, y) => navigationFor(world)[index(world, x, y)].shore;
+
+export function walkableNeighbours(world, x, y) {
+  const nav = navigationFor(world);
+  return nav[index(world, x, y)].next.map((i) => ({ x: nav[i].x, y: nav[i].y }));
 }
 
 // Breadth-first search to the nearest cell accepted by isGoal. Returns the steps
 // to take (empty when already there), or null when nothing is reachable.
 export function findPath(world, start, isGoal, maxDistance = Infinity) {
-  const from = new Map([[index(world, start.x, start.y), null]]);
-  let frontier = [{ x: start.x, y: start.y }];
-  for (let distance = 0; frontier.length && distance <= maxDistance; distance++) {
-    const next = [];
-    for (const node of frontier) {
-      if (isGoal(node.x, node.y)) {
-        const path = [];
-        for (let at = node; from.get(index(world, at.x, at.y)); at = from.get(index(world, at.x, at.y))) path.push(at);
-        return path.reverse();
-      }
-      for (const n of walkableNeighbours(world, node.x, node.y)) {
-        const key = index(world, n.x, n.y);
-        if (from.has(key)) continue;
-        from.set(key, node);
-        next.push(n);
-      }
+  const nav = navigationFor(world);
+  const first = index(world, start.x, start.y);
+  const from = new Int32Array(nav.length).fill(-1);
+  const steps = new Int32Array(nav.length);
+  const queue = [first];
+  from[first] = first;
+  for (let i = 0; i < queue.length; i++) {
+    const here = queue[i];
+    if (isGoal(nav[here].x, nav[here].y)) {
+      const path = [];
+      for (let at = here; at !== first; at = from[at]) path.push({ x: nav[at].x, y: nav[at].y });
+      return path.reverse();
     }
-    frontier = next;
+    if (steps[here] >= maxDistance) continue;
+    for (const key of nav[here].next) {
+      if (from[key] !== -1) continue;
+      from[key] = here;
+      steps[key] = steps[here] + 1;
+      queue.push(key);
+    }
   }
   return null;
+}
+
+// The largest connected piece of land, where every animal can reach every other.
+export function mainland(world) {
+  const seen = new Set();
+  let largest = [];
+  for (let y = 0; y < world.size; y++) {
+    for (let x = 0; x < world.size; x++) {
+      if (seen.has(index(world, x, y)) || !isWalkable(world, x, y)) continue;
+      const region = [{ x, y }];
+      seen.add(index(world, x, y));
+      for (let i = 0; i < region.length; i++) {
+        for (const n of walkableNeighbours(world, region[i].x, region[i].y)) {
+          const key = index(world, n.x, n.y);
+          if (!seen.has(key)) { seen.add(key); region.push(n); }
+        }
+      }
+      if (region.length > largest.length) largest = region;
+    }
+  }
+  return largest;
 }

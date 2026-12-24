@@ -1,56 +1,72 @@
-import { GRASS, SPECIES } from '../data/species.js';
-import { cellAt, findPath, isWalkable } from '../world/grid.js';
+import { BODY, GRASS, SPECIES } from '../data/species.js';
+import { cellAt, findPath, isShore, isWalkable } from '../world/grid.js';
+import { flee, hunt, nearestThreat } from './hunting.js';
+import { travel, walk } from './movement.js';
+import { clamp } from './needs.js';
+import { seekMate } from './reproduction.js';
 
-const clamp = (v) => Math.min(100, Math.max(0, v));
-
-export function updateNeeds(animal) {
+// Priorities: escape, drink or feed (whichever is more urgent), breed, rest, wander.
+export function updateBehaviour(ctx, animal) {
+  const { world } = ctx;
   const species = SPECIES[animal.speciesId];
-  animal.age += 1;
-  animal.hunger = clamp(animal.hunger + species.hungerRate * (animal.state === 'rest' ? 0.5 : 1));
-  if (animal.hunger >= 100) animal.health = clamp(animal.health - species.starveDamage);
-  else if (animal.hunger < 70) animal.health = clamp(animal.health + species.healRate);
-  if (animal.health <= 0) {
-    animal.alive = false;
-    animal.state = 'dead';
-    animal.path = [];
-    animal.trail = [{ x: animal.x, y: animal.y }];
-  }
-}
 
-// Priorities: finish a meal, find food when hungry, rest when tired, else wander.
-export function updateBehaviour(world, animal, rng) {
-  // Cells crossed during this tick, which the renderer animates between.
-  animal.trail = [{ x: animal.x, y: animal.y }];
-  const species = SPECIES[animal.speciesId];
-  const here = cellAt(world, animal.x, animal.y);
-  const edible = (x, y) => cellAt(world, x, y).grass >= GRASS.edibleAt;
+  const threat = nearestThreat(ctx, animal);
+  if (threat) return flee(ctx, animal, threat);
 
-  if (animal.state === 'eat' && animal.hunger > species.fullAt && here.grass > GRASS.roots) {
-    return eat(animal, here, species);
-  }
+  const thirsty = animal.thirst >= species.thirstyAt || (animal.state === 'drink' && animal.thirst > 5);
+  const hungry = animal.hunger >= species.hungryAt || (animal.state === 'eat' && animal.hunger > species.fullAt);
+  const needs = [];
+  // The need already being served gets a head start, so an animal that is both
+  // hungry and thirsty finishes one trip instead of dithering between two.
+  const committed = (...states) => (states.includes(animal.state) ? 25 : 0);
+  if (thirsty) needs.push([animal.thirst + committed('search_water', 'drink'), drink]);
+  if (hungry) needs.push([animal.hunger + committed('search_food', 'eat', 'hunt'), feed]);
+  needs.sort((a, b) => b[0] - a[0]);
+  for (const [, act] of needs) if (act(ctx, animal, species)) return undefined;
 
-  if (animal.hunger >= species.hungryAt) {
-    if (edible(animal.x, animal.y)) return eat(animal, here, species);
-    const goal = animal.path.at(-1);
-    // Keep the current route unless its meal has gone.
-    if (animal.state !== 'search_food' || !goal || !edible(goal.x, goal.y)) {
-      animal.path = findPath(world, animal, edible, species.perception) ?? [];
-    }
-    if (animal.path.length) {
-      animal.state = 'search_food';
-      return walk(world, animal, species);
-    }
-  }
+  if (seekMate(ctx, animal)) return undefined;
 
-  const keepResting = animal.state === 'rest' && animal.energy < species.restedAt;
-  if (animal.energy <= species.tiredAt || keepResting) {
+  if (animal.energy <= species.tiredAt || (animal.state === 'rest' && animal.energy < species.restedAt)) {
     animal.state = 'rest';
     animal.path = [];
     animal.energy = clamp(animal.energy + species.energyRest);
     return undefined;
   }
+  return wander(world, animal, species, ctx.rng);
+}
 
-  if (animal.state === 'wander' && animal.path.length) return walk(world, animal, species);
+function drink(ctx, animal) {
+  const { world } = ctx;
+  if (isShore(world, animal.x, animal.y)) {
+    animal.state = 'drink';
+    animal.path = [];
+    animal.thirst = clamp(animal.thirst - BODY.drinkPerHour);
+    return true;
+  }
+  return travel(world, animal, 'search_water', (x, y) => isShore(world, x, y));
+}
+
+function feed(ctx, animal, species) {
+  if (species.diet.prey.length) {
+    return animal.hunger >= species.hungryAt && hunt(ctx, animal);
+  }
+  const { world } = ctx;
+  const here = cellAt(world, animal.x, animal.y);
+  const edible = (x, y) => cellAt(world, x, y).grass >= GRASS.edibleAt;
+  const finishing = animal.state === 'eat' && here.grass > GRASS.roots;
+  if (finishing || edible(animal.x, animal.y)) {
+    animal.state = 'eat';
+    animal.path = [];
+    const bite = Math.min(species.biteSize, here.grass);
+    here.grass -= bite;
+    animal.hunger = clamp(animal.hunger - bite * species.hungerPerGrass);
+    return true;
+  }
+  return animal.hunger >= species.hungryAt && travel(world, animal, 'search_food', edible, species.perception);
+}
+
+function wander(world, animal, species, rng) {
+  if (animal.state === 'wander' && animal.path.length) return walk(world, animal, species.speed);
 
   if (animal.state === 'idle' && animal.wait > 0) {
     animal.wait -= 1;
@@ -58,15 +74,15 @@ export function updateBehaviour(world, animal, rng) {
     return undefined;
   }
 
-  if (animal.state === 'idle') {
-    const target = { x: animal.x + rng.int(-4, 4), y: animal.y + rng.int(-4, 4) };
-    const path = isWalkable(world, target.x, target.y)
-      ? findPath(world, animal, (x, y) => x === target.x && y === target.y, 8)
-      : null;
+  // Predators range further, which is how they come across new prey.
+  const reach = species.diet.prey.length ? 9 : 4;
+  const target = { x: animal.x + rng.int(-reach, reach), y: animal.y + rng.int(-reach, reach) };
+  if (animal.state === 'idle' && isWalkable(world, target.x, target.y)) {
+    const path = findPath(world, animal, (x, y) => x === target.x && y === target.y, reach * 2);
     if (path?.length) {
       animal.state = 'wander';
       animal.path = path;
-      return walk(world, animal, species);
+      return walk(world, animal, species.speed);
     }
   }
 
@@ -74,27 +90,4 @@ export function updateBehaviour(world, animal, rng) {
   animal.path = [];
   animal.wait = rng.int(0, 2);
   return undefined;
-}
-
-function eat(animal, cell, species) {
-  animal.state = 'eat';
-  animal.path = [];
-  const bite = Math.min(species.biteSize, cell.grass);
-  cell.grass -= bite;
-  animal.hunger = clamp(animal.hunger - bite * species.hungerPerGrass);
-}
-
-function walk(world, animal, species) {
-  for (let i = 0; i < species.speed && animal.path.length; i++) {
-    const step = animal.path[0];
-    if (!isWalkable(world, step.x, step.y)) {
-      animal.path = [];
-      return;
-    }
-    animal.path.shift();
-    animal.x = step.x;
-    animal.y = step.y;
-    animal.trail.push({ x: step.x, y: step.y });
-    animal.energy = clamp(animal.energy - species.energyPerStep);
-  }
 }

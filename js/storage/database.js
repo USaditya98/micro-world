@@ -1,3 +1,4 @@
+import { migrate } from '../world/migrate.js';
 import { isValidWorld } from '../world/validate.js';
 
 const DB_NAME = 'micro-world';
@@ -18,6 +19,16 @@ function open() {
   return opening;
 }
 
+function openSave(record) {
+  try {
+    const world = migrate(record.world);
+    return isValidWorld(world) ? world : null;
+  } catch (error) {
+    console.error('Skipping an unreadable save', error);
+    return null;
+  }
+}
+
 // Returns the newest save that passes validation, or null when there is none.
 export async function loadWorld() {
   const db = await open();
@@ -27,9 +38,12 @@ export async function loadWorld() {
     request.onerror = () => reject(request.error);
   });
   revision = Math.max(0, ...records.map((r) => r.revision || 0));
-  return records
-    .sort((a, b) => b.revision - a.revision)
-    .find((r) => isValidWorld(r.world))?.world ?? null;
+  records.sort((a, b) => b.revision - a.revision);
+  for (const record of records) {
+    const world = openSave(record);
+    if (world) return world;
+  }
+  return null;
 }
 
 // Saves alternate between two slots, so a bad write never destroys the only copy.

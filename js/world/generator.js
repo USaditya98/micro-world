@@ -1,6 +1,8 @@
 import { SAVE_VERSION, WATER_LEVEL, WORLD_SIZE } from '../config.js';
 import { createRng } from '../core/rng.js';
-import { index, isWalkable, walkableNeighbours } from './grid.js';
+import { recordPopulation } from '../simulation/engine.js';
+import { populate } from '../simulation/organism.js';
+import { mainland } from './grid.js';
 
 const clamp01 = (v) => Math.min(1, Math.max(0, v));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -86,50 +88,14 @@ export function generateWorld(seed, name = 'My Forest') {
     cells,
     organisms: [],
     events: [],
+    history: [],
     nextId: 1,
   };
 
-  const home = chooseSpawn(world);
-  world.organisms.push({
-    id: `organism_${world.nextId++}`,
-    speciesId: 'rabbit',
-    x: home.x,
-    y: home.y,
-    age: 0,
-    health: 100,
-    energy: 90,
-    hunger: 30,
-    state: 'idle',
-    wait: 1,
-    path: [],
-    trail: [{ x: home.x, y: home.y }],
-    alive: true,
-  });
+  populate(world, rng, mainland(world));
+  recordPopulation(world);
   world.rngState = rng.state;
   return world;
 }
 
 const moistureToForest = (moisture) => 0.05 + moisture * 0.17;
-
-// The rabbit starts on the largest connected piece of land, near the middle.
-function chooseSpawn(world) {
-  const seen = new Set();
-  let largest = [];
-  for (let y = 0; y < world.size; y++) {
-    for (let x = 0; x < world.size; x++) {
-      if (seen.has(index(world, x, y)) || !isWalkable(world, x, y)) continue;
-      const region = [{ x, y }];
-      seen.add(index(world, x, y));
-      for (let i = 0; i < region.length; i++) {
-        for (const n of walkableNeighbours(world, region[i].x, region[i].y)) {
-          const key = index(world, n.x, n.y);
-          if (!seen.has(key)) { seen.add(key); region.push(n); }
-        }
-      }
-      if (region.length > largest.length) largest = region;
-    }
-  }
-  const mid = world.size / 2;
-  const distance = (p) => Math.hypot(p.x - mid, p.y - mid);
-  return largest.reduce((best, p) => (distance(p) < distance(best) ? p : best));
-}
