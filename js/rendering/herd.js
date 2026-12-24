@@ -1,5 +1,8 @@
 import * as THREE from 'three';
+import { WATER_LEVEL } from '../config.js';
 import { SPECIES } from '../data/species.js';
+import { isAdult } from '../simulation/organism.js';
+import { cellAt } from '../world/grid.js';
 import { MODELS } from './models.js';
 import { surfaceHeight } from './terrain.js';
 
@@ -8,6 +11,10 @@ const hash = (text) => {
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return (h >>> 0) / 4294967296;
 };
+
+const FLYING_HEIGHT = 2.6;
+// Where a bird sits on each kind of tree, before the tree's own scale.
+const PERCH = { pine: 2.3, oak: 1.85 };
 
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
@@ -56,7 +63,7 @@ export function createHerd() {
     if (!entry) {
       const h = hash(animal.id);
       // A small personal offset keeps animals sharing a cell apart.
-      entry = { heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3() };
+      entry = { heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3(), lift: null };
       seen.set(animal.id, entry);
     }
     entry.frame = frame;
@@ -78,18 +85,30 @@ export function createHerd() {
     const { model } = kind;
     const { root } = model;
     const grown = Math.min(1, animal.age / SPECIES[animal.speciesId].maturity);
-    const ground = surfaceHeight(world, x, y);
+    let ground = surfaceHeight(world, x, y);
+    let flying = false;
+    if (SPECIES[animal.speciesId].flies) {
+      const { tree, type } = cellAt(world, animal.x, animal.y);
+      flying = animal.alive && (moving || (type === 'water' && !tree));
+      const perch = tree && animal.alive && animal.state !== 'eat' ? PERCH[tree.kind] * tree.scale : 0;
+      const lift = flying ? FLYING_HEIGHT : perch;
+      // Birds climb and settle smoothly instead of jumping between heights.
+      entry.lift = entry.lift === null ? lift : entry.lift + (lift - entry.lift) * 0.08;
+      ground = Math.max(ground, WATER_LEVEL) + entry.lift;
+    }
     entry.position.set(x - world.size / 2, ground, y - world.size / 2);
+    entry.markerAt = model.markerAt;
     root.position.copy(entry.position);
     root.position.y += moving ? Math.sin(Math.PI * stride) * model.hop : 0;
     if (!animal.alive) root.position.y += 0.15;
     root.rotation.set(0, entry.heading, animal.alive ? 0 : Math.PI / 2);
     root.scale.setScalar(model.size * (0.45 + 0.55 * grown));
-    model.pose({ state: animal.state, moving, stride, time: time + entry.phase });
+    model.pose({ state: animal.state, moving, stride, flying, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
     root.updateMatrixWorld(true);
     for (const { node, mesh } of kind.parts) mesh.setMatrixAt(kind.count, node.matrixWorld);
     kind.count += 1;
   }
 
-  return { group, update, positionOf: (id) => seen.get(id)?.position ?? null, entries: () => seen.entries() };
+  return { group, update, positionOf: (id) => seen.get(id)?.position ?? null,
+    markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries() };
 }

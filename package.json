@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.js",
-    "test": "node --test tests/editor.test.js tests/simulation.test.js tests/survival.test.js tests/weather.test.js tests/world.test.js"
+    "test": "node --test tests/editor.test.js tests/simulation.test.js tests/species.test.js tests/survival.test.js tests/weather.test.js tests/world.test.js"
   },
   "devDependencies": {
     "three": "^0.188.0"

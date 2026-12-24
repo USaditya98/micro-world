@@ -37,9 +37,20 @@ export function travel(world, animal, state, isGoal, maxDistance) {
   return true;
 }
 
+// Flies in a straight line, over water and trees alike.
+export function fly(animal, target, speed) {
+  for (let i = pace(animal, speed); i > 0 && (animal.x !== target.x || animal.y !== target.y); i--) {
+    step(animal, { x: animal.x + Math.sign(target.x - animal.x), y: animal.y + Math.sign(target.y - animal.y) });
+  }
+}
+
 // Moves next to another animal. Its position changes, so the route is always new.
 export function approach(world, animal, target, speed, maxDistance) {
   if (distance(animal, target) <= 1) return true;
+  if (SPECIES[animal.speciesId].flies) {
+    fly(animal, target, speed);
+    return distance(animal, target) <= 1;
+  }
   animal.path = findPath(world, animal, (x, y) => distance({ x, y }, target) <= 1, maxDistance) ?? [];
   walk(world, animal, speed);
   return distance(animal, target) <= 1;

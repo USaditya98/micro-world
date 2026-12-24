@@ -2,8 +2,12 @@ import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { cellAt, distance } from '../world/grid.js';
 import { approach, runFrom } from './movement.js';
 import { clamp, die } from './needs.js';
+import { isAdult } from './organism.js';
 
-const hunts = (predator, animal) => SPECIES[predator.speciesId].diet.prey.includes(animal.speciesId);
+function hunts(predator, animal) {
+  const { prey, young = [] } = SPECIES[predator.speciesId].diet;
+  return prey.includes(animal.speciesId) || (young.includes(animal.speciesId) && !isAdult(animal));
+}
 
 export function nearestThreat(ctx, animal) {
   const { threatRadius } = SPECIES[animal.speciesId];
@@ -12,7 +16,7 @@ export function nearestThreat(ctx, animal) {
   for (const other of ctx.predators) {
     if (!other.alive || other.state === 'rest' || !hunts(other, animal)) continue;
     const d = distance(animal, other);
-    // A fox that is not hunting only matters up close, or prey could never
+    // A predator that is not hunting only matters up close, or prey could never
     // drink or graze with one in the area.
     const alarm = other.state === 'hunt' ? threatRadius : 1;
     if (d <= alarm && (!threat || d < distance(animal, threat))) threat = other;

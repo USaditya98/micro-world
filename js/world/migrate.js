@@ -14,7 +14,7 @@ const STEPS = {
     world.organisms = [];
     world.events = [];
     world.history = [];
-    populate(world, rng, mainland(world));
+    populate(world, rng, mainland(world), ['rabbit', 'fox']);
     if (old?.alive) {
       const { x, y, health, energy, hunger } = old;
       Object.assign(world.organisms[0], { x, y, health, energy, hunger, trail: [{ x, y }] });
@@ -27,6 +27,17 @@ const STEPS = {
   2: (world) => {
     world.weather = createWeather();
     world.version = 3;
+  },
+  // Version 3 had only rabbits and foxes. Deer and owls move in.
+  3: (world) => {
+    const rng = createRng(world.rngState);
+    populate(world, rng, mainland(world), ['deer', 'owl']);
+    for (const sample of world.history) {
+      sample.deer ??= 0;
+      sample.owl ??= 0;
+    }
+    world.rngState = rng.state;
+    world.version = 4;
   },
 };
 

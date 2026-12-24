@@ -13,6 +13,9 @@ export function isWalkable(world, x, y) {
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
+// Whether an animal may be here at all. Flyers can be anywhere on the map.
+export const canBeAt = (world, species, x, y) => (species.flies ? inside(world, x, y) : isWalkable(world, x, y));
+
 // Where animals can walk and drink and where soil stays damp, worked out once per world because terrain
 // is fixed. Anything that edits terrain must call terrainChanged afterwards.
 const navigation = new WeakMap();

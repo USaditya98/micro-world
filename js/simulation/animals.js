@@ -1,7 +1,7 @@
 import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { cellAt, findPath, isShore, isWalkable } from '../world/grid.js';
 import { flee, hunt, nearestThreat } from './hunting.js';
-import { travel, walk } from './movement.js';
+import { fly, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
 import { seekMate } from './reproduction.js';
 
@@ -19,10 +19,12 @@ export function updateBehaviour(ctx, animal) {
   const recovering = animal.state === 'rest' && animal.energy < species.tiredAt;
   if ((animal.energy <= 0 || recovering) && Math.max(animal.hunger, animal.thirst) < 95) return rest(animal, species);
 
-  const needs = [];
+  if (species.nocturnal && isDay(world.clock.hour) && animal.hunger < 85) return roost(world, animal, species);
+
   // The need already being served gets a head start, so an animal that is both
   // hungry and thirsty finishes one trip instead of dithering between two.
   const committed = (...states) => (states.includes(animal.state) ? 25 : 0);
+  const needs = [];
   if (thirsty) needs.push([animal.thirst + committed('search_water', 'drink'), drink]);
   if (hungry) needs.push([animal.hunger + committed('search_food', 'eat', 'hunt'), feed]);
   needs.sort((a, b) => b[0] - a[0]);
@@ -34,6 +36,29 @@ export function updateBehaviour(ctx, animal) {
     return rest(animal, species);
   }
   return wander(world, animal, species, ctx.rng);
+}
+
+const isDay = (hour) => hour >= 6 && hour < 19;
+
+// Heads for the nearest tree and sleeps there, or on the ground if none is left.
+function roost(world, animal, species) {
+  if (cellAt(world, animal.x, animal.y).tree) return rest(animal, species);
+  const perch = nearestCell(world, animal, (cell) => cell.tree)
+    ?? nearestCell(world, animal, (cell) => cell.type !== 'water');
+  if (!perch || (perch.x === animal.x && perch.y === animal.y)) return rest(animal, species);
+  animal.state = 'roost';
+  animal.path = [];
+  return fly(animal, perch, species.speed);
+}
+
+function nearestCell(world, from, suits) {
+  let best = null, bestDistance = Infinity;
+  world.cells.forEach((cell, i) => {
+    const x = i % world.size, y = Math.floor(i / world.size);
+    const d = Math.hypot(x - from.x, y - from.y);
+    if (d < bestDistance && suits(cell)) { best = { x, y }; bestDistance = d; }
+  });
+  return best;
 }
 
 function rest(animal, species) {
@@ -75,7 +100,13 @@ function feed(ctx, animal, species) {
 }
 
 function wander(world, animal, species, rng) {
-  if (animal.state === 'wander' && animal.path.length) return walk(world, animal, species.speed);
+  if (animal.state === 'wander' && animal.path.length) {
+    if (!species.flies) return walk(world, animal, species.speed);
+    const [goal] = animal.path;
+    fly(animal, goal, species.speed);
+    if (animal.x === goal.x && animal.y === goal.y) animal.path = [];
+    return undefined;
+  }
 
   if (animal.state === 'idle' && animal.wait > 0) {
     animal.wait -= 1;
@@ -86,7 +117,12 @@ function wander(world, animal, species, rng) {
   // Predators range further, which is how they come across new prey.
   const reach = species.diet.prey.length ? 9 : 4;
   const target = { x: animal.x + rng.int(-reach, reach), y: animal.y + rng.int(-reach, reach) };
-  if (animal.state === 'idle' && isWalkable(world, target.x, target.y)) {
+  if (animal.state === 'idle' && species.flies && cellAt(world, target.x, target.y)) {
+    animal.state = 'wander';
+    animal.path = [target];
+    return fly(animal, target, species.speed);
+  }
+  if (animal.state === 'idle' && !species.flies && isWalkable(world, target.x, target.y)) {
     const path = findPath(world, animal, (x, y) => x === target.x && y === target.y, reach * 2);
     if (path?.length) {
       animal.state = 'wander';

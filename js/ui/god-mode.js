@@ -1,17 +1,20 @@
 import { brushCells, createEditor } from '../world/editor.js';
+import { setIcon } from './icons.js';
 
 const GROUPS = [
-  ['Animals', [['rabbit', 'Rabbit'], ['fox', 'Fox']]],
+  ['Animals', [['rabbit', 'Rabbit'], ['deer', 'Deer'], ['fox', 'Fox'], ['owl', 'Owl']]],
   ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine']]],
   ['Ground', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]],
-  ['Shape and clear', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]],
+  ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
 // null hands the weather back to the seasons.
 const WEATHERS = [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Rain', 'rain'], ['Storm', 'storm'], ['Drought', 'drought']];
 const HINTS = {
   rabbit: 'Click open land to add a rabbit.',
+  deer: 'Click open land to add a deer.',
   fox: 'Click open land to add a fox.',
+  owl: 'Click anywhere to add an owl. Owls hunt at night.',
   grass: 'Drag to sow grass.',
   oak: 'Drag across soil to plant oaks.',
   pine: 'Drag across soil to plant pines.',
@@ -22,7 +25,7 @@ const HINTS = {
   lower: 'Hold to lower the land. Low ground fills with water.',
   remove: 'Click or drag over animals, trees and rocks.',
 };
-const ANIMALS = ['rabbit', 'fox'];
+const ANIMALS = ['rabbit', 'deer', 'fox', 'owl'];
 const SINGLE_CELL = [...ANIMALS, 'oak', 'pine'];
 const SCULPT_EVERY_MS = 60;
 const REACH_ANIMAL_PX = 18;
@@ -45,7 +48,15 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   const tools = new Map();
   const sizes = [];
   const title = Object.assign(document.createElement('h2'), { textContent: 'God Mode' });
-  panel.append(title, hint);
+  const undoButton = button('', () => step('undo'));
+  const redoButton = button('', () => step('redo'));
+  const closeButton = button('', () => toggle(false));
+  setIcon(undoButton, 'undo', 'Undo (Ctrl+Z)');
+  setIcon(redoButton, 'redo', 'Redo (Ctrl+Y)');
+  setIcon(closeButton, 'close', 'Finish editing (Esc)');
+  const heading = Object.assign(document.createElement('div'), { className: 'heading' });
+  heading.append(title, undoButton, redoButton, closeButton);
+  panel.append(heading, hint);
 
   const row = (label, buttons) => {
     const group = Object.assign(document.createElement('div'), { className: 'tools' });
@@ -79,12 +90,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   });
   row('Weather', weathers.map(([node]) => node));
   panel.lastElementChild.lastElementChild.className = 'grid';
-  const undoButton = button('Undo', () => step('undo'));
-  const redoButton = button('Redo', () => step('redo'));
-  undoButton.title = 'Ctrl+Z';
-  redoButton.title = 'Ctrl+Y';
-  row('History', [undoButton, redoButton]);
-  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Right-drag to rotate. Esc to finish.' }));
+  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Right-drag to rotate the view.' }));
 
   function choose(id) {
     tool = id;

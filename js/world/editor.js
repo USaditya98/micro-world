@@ -3,7 +3,7 @@ import { createRng } from '../core/rng.js';
 import { SPECIES } from '../data/species.js';
 import { countPopulation, createAnimal } from '../simulation/organism.js';
 import { scarcerSex } from '../simulation/reproduction.js';
-import { cellAt, index, inside, isWalkable, terrainChanged } from './grid.js';
+import { canBeAt, cellAt, index, inside, isWalkable, terrainChanged } from './grid.js';
 import { createTree, naturalGrass, setGround } from './ground.js';
 
 const MAX_UNDO = 50;
@@ -45,7 +45,7 @@ export function createEditor(world) {
   // Moves animals off ground they can no longer stand on.
   function settleAnimals(into) {
     for (const animal of [...world.organisms]) {
-      if (isWalkable(world, animal.x, animal.y)) continue;
+      if (canBeAt(world, SPECIES[animal.speciesId], animal.x, animal.y)) continue;
       const place = nearestWalkable(world, animal);
       if (place) Object.assign(animal, place, { path: [], trail: [{ ...place }] });
       else removeAnimal(animal, into);
@@ -115,7 +115,7 @@ export function createEditor(world) {
     // The operations below return null on success, or why nothing happened.
     placeAnimal(speciesId, x, y) {
       const species = SPECIES[speciesId];
-      if (!isWalkable(world, x, y)) return `A ${species.name.toLowerCase()} needs open land to stand on.`;
+      if (!canBeAt(world, species, x, y)) return `A ${species.name.toLowerCase()} needs open land to stand on.`;
       if (countPopulation(world)[speciesId] >= species.maxPopulation) {
         return `This forest is full: ${species.maxPopulation} ${species.plural.toLowerCase()} is the most it can hold.`;
       }

@@ -1,6 +1,6 @@
 // Network first, so updates always arrive; the cache takes over when offline.
 const PREFIX = 'micro-world-';
-const CACHE = `${PREFIX}v4`;
+const CACHE = `${PREFIX}v6`;
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'assets/icon-192.png', 'assets/icon-512.png',
@@ -11,7 +11,7 @@ const FILES = [
   'js/simulation/hunting.js', 'js/simulation/movement.js', 'js/simulation/needs.js',
   'js/simulation/organism.js', 'js/simulation/reproduction.js', 'js/simulation/weather.js',
   'js/storage/database.js',
-  'js/ui/animal-card.js', 'js/ui/god-mode.js', 'js/ui/population-panel.js',
+  'js/ui/animal-card.js', 'js/ui/god-mode.js', 'js/ui/icons.js', 'js/ui/population-panel.js',
   'js/world/editor.js', 'js/world/generator.js', 'js/world/grid.js', 'js/world/ground.js', 'js/world/migrate.js', 'js/world/validate.js',
 ];
 

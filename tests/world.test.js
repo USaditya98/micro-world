@@ -47,14 +47,33 @@ test('a version 1 save keeps its forest, clock and rabbit, and gains a populatio
   assert.deepEqual(world.clock, { tick: 60, day: 3, hour: 20 });
   assert.equal(world.organisms[0].health, 77);
   assert.equal(alive(world, 'rabbit').length, SPECIES.rabbit.startCount);
-  assert.equal(alive(world, 'fox').length, SPECIES.fox.startCount);
+  for (const id of ['fox', 'deer', 'owl']) assert.equal(alive(world, id).length, SPECIES[id].startCount);
   assert.ok(isValidWorld(run(world, 100)));
 });
 
 test('a version 2 save gains weather and keeps everything else', () => {
   const old = generateWorld(13);
+  old.organisms = old.organisms.filter((o) => ['rabbit', 'fox'].includes(o.speciesId));
   const expected = structuredClone(old);
   old.version = 2;
   delete old.weather;
-  assert.deepEqual(migrate(old), expected);
+  const world = migrate(old);
+  assert.deepEqual(world.weather, expected.weather);
+  assert.deepEqual(world.cells, expected.cells);
+  assert.deepEqual(world.organisms.slice(0, expected.organisms.length), expected.organisms);
+});
+
+test('a version 3 save gains deer and owls, and its graphs still have every number', () => {
+  const old = run(generateWorld(14), 60);
+  old.version = 3;
+  old.organisms = old.organisms.filter((o) => ['rabbit', 'fox'].includes(o.speciesId));
+  for (const sample of old.history) { delete sample.deer; delete sample.owl; }
+  const before = structuredClone(old);
+  const world = migrate(old);
+  assert.ok(isValidWorld(world));
+  for (const id of ['deer', 'owl']) assert.equal(alive(world, id).length, SPECIES[id].startCount);
+  for (const id of ['rabbit', 'fox']) assert.equal(alive(world, id).length, alive(before, id).length);
+  assert.ok(world.history.every((s) => Object.keys(SPECIES).every((id) => Number.isInteger(s[id]))));
+  assert.equal(new Set(world.organisms.map((o) => o.id)).size, world.organisms.length);
+  assert.ok(isValidWorld(run(world, 100)));
 });

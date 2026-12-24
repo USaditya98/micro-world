@@ -6,6 +6,7 @@ import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createGodMode } from './ui/god-mode.js';
+import { setIcon } from './ui/icons.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { generateWorld } from './world/generator.js';
 
@@ -42,14 +43,14 @@ async function save() {
     message = 'Not saved';
     unsaved = true;
   }
-  if (id === saveCount) $('save').textContent = message;
+  if (id !== saveCount) return;
+  $('save').textContent = message;
+  $('save').classList.toggle('problem', unsaved);
 }
 
 function setRunning(on) {
   running = on;
-  $('play').textContent = on ? 'Pause' : 'Play';
-  $('status').textContent = on ? 'Running' : 'Paused';
-  document.body.classList.toggle('running', on);
+  setIcon($('play'), on ? 'pause' : 'play', on ? 'Pause (Space)' : 'Play (Space)');
 }
 
 function togglePlay() {
@@ -67,7 +68,7 @@ function setSpeed(speed) {
 function setFollowing(on) {
   following = on;
   $('follow').setAttribute('aria-pressed', String(on));
-  $('follow').textContent = on ? 'Show whole world' : 'Follow this animal';
+  setIcon($('follow'), 'follow', on ? 'Stop following' : 'Follow this animal');
   view.setFollowing(on);
 }
 
@@ -76,7 +77,14 @@ const selected = () => world.organisms.find((o) => o.id === selectedId) ?? null;
 function select(id) {
   selectedId = id;
   if (!id && following) setFollowing(false);
-  updateAnimalCard(selected());
+  showCard();
+}
+
+// Hidden when nothing is selected, and while God Mode needs the space.
+function showCard() {
+  const animal = selected();
+  $('animal').hidden = !animal || godMode.on;
+  if (animal) updateAnimalCard(animal);
 }
 
 // Steps through the living members of a species, one per press.
@@ -91,7 +99,7 @@ function showWorld(next) {
   world = next;
   accumulator = 0;
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
-  selectedId = world.organisms.find((o) => o.alive)?.id ?? null;
+  selectedId = null;
   view.setWorld(world);
   godMode.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
@@ -108,7 +116,7 @@ function updatePanels() {
   const { weather } = world;
   $('weather').textContent = `${seasonOf(day).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
   if (selectedId && !selected()) select(null);
-  else updateAnimalCard(selected());
+  else showCard();
   updatePopulation(world, countPopulation(world));
 }
 
@@ -148,7 +156,9 @@ function bindPicking(canvas) {
 }
 
 function bindControls() {
-  updatePopulation = createPopulationPanel($('population'), { onSelectSpecies: selectNext });
+  updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
+  setIcon($('new'), 'plus', 'New world');
+  setIcon($('deselect'), 'close', 'Close');
   for (const speed of SPEEDS) {
     const button = document.createElement('button');
     button.type = 'button';
@@ -162,6 +172,10 @@ function bindControls() {
   $('follow').addEventListener('click', () => {
     setFollowing(!following);
     if (!following) view.resetView();
+  });
+  $('deselect').addEventListener('click', () => {
+    if (following) view.resetView();
+    select(null);
   });
   bindPicking($('world'));
   godMode = createGodMode({
@@ -183,10 +197,10 @@ function bindControls() {
       saveTimer = setTimeout(save, 600);
     },
     onToggle(on) {
-      $('edit').textContent = on ? 'Done editing' : 'Edit world';
+      setIcon($('edit'), 'edit', on ? 'Finish editing (Esc)' : 'Edit world');
       $('edit').setAttribute('aria-pressed', String(on));
-      $('animal').hidden = on;
       if (on && following) setFollowing(false);
+      showCard();
     },
   });
   $('edit').addEventListener('click', () => godMode.toggle());

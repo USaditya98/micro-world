@@ -176,7 +176,7 @@ export function createRenderer(canvas) {
     herd.update(world, progress, time);
     const spot = herd.positionOf(selectedId);
     marker.visible = !!spot;
-    if (spot) marker.position.set(spot.x, spot.y + 1.75, spot.z);
+    if (spot) marker.position.set(spot.x, spot.y + herd.markerHeight(selectedId), spot.z);
     if (following && spot) {
       shift.copy(spot).sub(controls.target).multiplyScalar(0.1);
       controls.target.add(shift);

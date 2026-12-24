@@ -13,7 +13,7 @@ export function createAnimal(world, rng, speciesId, place, { sex, age = 0 }) {
     health: 100,
     energy: 90,
     hunger: 20 + rng.int(0, 15),
-    thirst: 15 + rng.int(0, 15),
+    thirst: species.thirstRate ? 15 + rng.int(0, 15) : 0,
     state: 'idle',
     wait: rng.int(0, 2),
     path: [],
@@ -29,8 +29,8 @@ export function createAnimal(world, rng, speciesId, place, { sex, age = 0 }) {
 export const isAdult = (animal) => animal.age >= SPECIES[animal.speciesId].maturity;
 
 // Starting animals are young adults, evenly split by sex.
-export function populate(world, rng, places) {
-  for (const species of Object.values(SPECIES)) {
+export function populate(world, rng, places, speciesIds = Object.keys(SPECIES)) {
+  for (const species of speciesIds.map((id) => SPECIES[id])) {
     for (let i = 0; i < species.startCount; i++) {
       const place = places[rng.int(0, places.length - 1)];
       const age = species.maturity + rng.int(0, Math.floor(species.lifespan * 0.3));

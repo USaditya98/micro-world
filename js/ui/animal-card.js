@@ -10,15 +10,17 @@ const STATES = {
   eat: 'Eating',
   drink: 'Drinking',
   seek_mate: 'Looking for a mate',
-  flee: 'Running from a fox',
+  flee: 'Running from a predator',
   hunt: 'Hunting',
   rest: 'Resting',
+  roost: 'Flying to a tree to sleep',
 };
 const CAUSES = {
   hunger: 'Died of hunger',
   thirst: 'Died of thirst',
   age: 'Died of old age',
   fox: 'Caught by a fox',
+  owl: 'Caught by an owl',
 };
 
 const inDays = (hours) => {
@@ -27,13 +29,14 @@ const inDays = (hours) => {
 };
 
 export function updateAnimalCard(animal) {
-  $('details').hidden = !animal;
-  $('animal-name').textContent = animal ? SPECIES[animal.speciesId].name : 'No animal selected';
-  $('state').textContent = animal ? (animal.alive ? STATES[animal.state] : CAUSES[animal.cause]) : 'Click an animal to see how it is doing.';
-  if (!animal) return;
+  $('animal-name').textContent = SPECIES[animal.speciesId].name;
+  $('state').textContent = animal.alive ? STATES[animal.state] : CAUSES[animal.cause];
   const stage = isAdult(animal) ? '' : ', young';
   const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
   $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}`;
+  // Owls never need to drink.
+  const drinks = SPECIES[animal.speciesId].thirstRate > 0;
+  for (const node of [$('thirst-label'), $('thirst'), $('thirst-value')]) node.hidden = !drinks;
   for (const key of ['health', 'energy', 'hunger', 'thirst']) {
     const value = Math.round(animal[key]);
     $(key).setAttribute('aria-valuenow', value);

@@ -4,7 +4,7 @@ import { MAX_EVENTS, MAX_HISTORY } from '../js/config.js';
 import { SPECIES } from '../js/data/species.js';
 import { tick } from '../js/simulation/engine.js';
 import { generateWorld } from '../js/world/generator.js';
-import { distance, isShore, isWalkable } from '../js/world/grid.js';
+import { canBeAt, distance, isShore } from '../js/world/grid.js';
 import { alive, run, runUntil, worldWith } from './helpers.js';
 
 const deaths = (world, cause) => world.events.filter((e) => e.type === 'death' && e.cause === cause);
@@ -19,7 +19,7 @@ test('a reloaded save continues exactly like an uninterrupted world', () => {
   assert.deepEqual(run(saved, 400), run(generateWorld(7), 733));
 });
 
-test('animals stay on land, keep to their speed and respect every limit', () => {
+test('animals stay where they can be, keep to their speed and respect every limit', () => {
   const world = generateWorld(11);
   const seen = new Set();
   for (let i = 0; i < 1000; i++) {
@@ -28,13 +28,13 @@ test('animals stay on land, keep to their speed and respect every limit', () => 
     for (const o of world.organisms) {
       const { fleeSpeed = 0, huntSpeed = 0, speed } = SPECIES[o.speciesId];
       seen.add(o.state);
-      assert.ok(isWalkable(world, o.x, o.y));
+      assert.ok(canBeAt(world, SPECIES[o.speciesId], o.x, o.y));
       if (before.has(o.id)) assert.ok(distance(o, before.get(o.id)) <= Math.max(speed, fleeSpeed, huntSpeed));
       for (const key of ['health', 'energy', 'hunger', 'thirst']) assert.ok(o[key] >= 0 && o[key] <= 100);
     }
     for (const s of Object.values(SPECIES)) assert.ok(alive(world, s.id).length <= s.maxPopulation);
   }
-  for (const state of ['idle', 'wander', 'search_food', 'search_water', 'eat', 'drink', 'seek_mate', 'flee', 'hunt', 'rest', 'dead']) {
+  for (const state of ['idle', 'wander', 'search_food', 'search_water', 'eat', 'drink', 'seek_mate', 'flee', 'hunt', 'rest', 'roost', 'dead']) {
     assert.ok(seen.has(state), `never saw ${state}`);
   }
   assert.ok(world.events.length <= MAX_EVENTS && world.history.length <= MAX_HISTORY);
@@ -110,11 +110,18 @@ test('a hungry fox hunts, feeds and leaves one rabbit fewer', () => {
 });
 
 test('rabbits run from a hunting fox', () => {
-  const world = worldWith(8, { rabbit: 1, fox: 1 });
-  const [rabbit, fox] = world.organisms;
-  Object.assign(fox, { hunger: 70, state: 'hunt', x: rabbit.x, y: rabbit.y });
-  tick(world);
-  assert.equal(rabbit.state, 'flee');
+  let escaped = 0;
+  for (let seed = 1; seed <= 8; seed++) {
+    const world = worldWith(seed, { rabbit: 1, fox: 1 });
+    const [rabbit, fox] = world.organisms;
+    Object.assign(fox, { hunger: 70, state: 'hunt', x: rabbit.x, y: rabbit.y });
+    tick(world);
+    // Some are caught within the hour, however fast they run.
+    if (!rabbit.alive) continue;
+    assert.equal(rabbit.state, 'flee');
+    escaped += 1;
+  }
+  assert.ok(escaped >= 3);
 });
 
 test('a mate arrives for a single-sex species, but never for an extinct one', () => {

@@ -1,7 +1,7 @@
 import { SAVE_VERSION } from '../config.js';
 import { WEATHER } from '../data/climate.js';
 import { SPECIES } from '../data/species.js';
-import { isWalkable } from './grid.js';
+import { canBeAt } from './grid.js';
 
 const TYPES = new Set(['soil', 'sand', 'rock', 'water']);
 const finite = (...values) => values.every(Number.isFinite);
@@ -12,7 +12,7 @@ const isValidAnimal = (world, o) => Object.hasOwn(SPECIES, o.speciesId)
   && typeof o.alive === 'boolean'
   && Array.isArray(o.path) && o.trail.length > 0
   && finite(o.x, o.y, o.age, o.lifespan, o.health, o.energy, o.hunger, o.thirst, o.wait, o.pregnant, o.breedingRest, o.deadFor)
-  && isWalkable(world, o.x, o.y);
+  && canBeAt(world, SPECIES[o.speciesId], o.x, o.y);
 
 // A damaged save must be rejected, not half-loaded.
 export function isValidWorld(w) {

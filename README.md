@@ -2,7 +2,7 @@
 
 A low-poly 3D ecosystem sandbox that runs in the browser.
 
-**Status:** living ecosystem. Rabbits graze, drink, breed and age while foxes hunt them, through changing weather and seasons.
+**Status:** living ecosystem. Rabbits and deer graze, foxes hunt by day and night, and owls hunt after dark, through changing weather and seasons.
 
 ## Play
 
@@ -15,7 +15,7 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom
-- **Click** an animal to see how it is doing, or click **Rabbits** or **Foxes** to step through them
+- **Click** an animal to see how it is doing, or click a count in the top bar for its graph
 - **Edit world** opens God Mode: place animals and plants, paint the ground, raise or lower land, remove things, and hold the weather. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
 - **Space** plays and pauses
 - The world saves on pause, every 30 seconds while running, and when the page is hidden. It always reopens paused, and no time passes while it is closed.
@@ -52,4 +52,4 @@ When you add a file the game loads, also add it to `FILES` in `service-worker.js
 
 ## Not built yet
 
-Other species, decomposition, moving and cloning animals, editing an animal's stats, and export/import of worlds.
+Decomposition, moving and cloning animals, editing an animal's stats, and export/import of worlds.
