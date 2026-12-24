@@ -1,4 +1,5 @@
 import { AIR } from '../data/atmosphere.js';
+import { biomeOf } from '../data/biomes.js';
 import { daylight } from './grass.js';
 import { isSnowing, lightOf, seasonOf, windOf } from './weather.js';
 
@@ -7,7 +8,8 @@ const between = (v, from, to) => clamp((v - from) / (to - from));
 
 // The most water vapour that air can hold, which grows quickly with warmth.
 const holds = (temperature) => 6.11 * Math.exp((17.27 * temperature) / (temperature + 237.3));
-const usualVapour = ({ weather, clock }) => AIR.usual[seasonOf(clock.day).id] * holds(weather.temperature);
+const usualFor = (world) => clamp(AIR.usual[seasonOf(world.clock.day, world).id] + biomeOf(world).climate.humidity);
+const usualVapour = (world) => usualFor(world) * holds(world.weather.temperature);
 
 // How full of water the air is, from 0 to 1. Saves from before there was humidity
 // start with what is usual for the season.
@@ -30,9 +32,9 @@ export function updateAtmosphere(world) {
   const snowing = isSnowing(weather);
   let vapour = Math.min(weather.vapour ?? usualVapour(world), full);
 
-  const season = seasonOf(clock.day);
+  const season = seasonOf(clock.day, world);
   // Air that drifts in brings the moisture of its season, whatever the hour.
-  const usual = clamp(AIR.usual[season.id] + AIR.weather[weather.type]) * holds(season.temperature + (temperature - season.temperature) * 0.6);
+  const usual = clamp(usualFor(world) + AIR.weather[weather.type]) * holds(season.temperature + (temperature - season.temperature) * 0.6);
   vapour += (usual - vapour) * (AIR.mixing + AIR.blowing * wind);
   const damp = clamp(weather.water) * 0.5 + weather.wet * 0.5 + (1 - water.ice) * 0.2;
   vapour += Math.max(0, full - vapour) * (weather.rain * AIR.rain * (snowing ? 0.5 : 1) + damp * AIR.evaporation * (1 + sun * 2));

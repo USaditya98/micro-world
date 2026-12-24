@@ -1,3 +1,4 @@
+import { felt } from '../data/biomes.js';
 import { LIFE } from '../data/nests.js';
 import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { FOREST } from '../data/trees.js';
@@ -60,7 +61,7 @@ export function updateBehaviour(ctx, animal) {
     return sleepAtHome(ctx, animal, nest) ? undefined : rest(animal, species);
   }
   // Bad weather, bitter cold and great heat are waited out at home or by a tree.
-  const { temperature } = world.weather;
+  const temperature = felt(world);
   const hard = severe || exposure(world, animal) !== 0 || temperature > LIFE.shadeAbove || temperature < LIFE.cold[species.id];
   if (species.swims && (hard || isSleepTime(species.id, world.clock.hour))) {
     return isWet(world, cellAt(world, animal.x, animal.y)) ? sleep(animal, species) : drift(world, animal, species, ctx.rng);

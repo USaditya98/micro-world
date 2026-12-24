@@ -1,3 +1,5 @@
+import { addNatives, NATIVE_TREES } from './natives.js';
+
 // Balancing values for trees. Ages are in hours, and everything else that changes
 // is worked out once a day for each tree.
 const DAY = 24;
@@ -51,6 +53,8 @@ export const TREES = {
     seeds: 0.6, seedSeason: 'autumn', reach: 5, drift: 0.4, frailty: 0.9, leafFall: 0.0008,
   },
 };
+
+addNatives(TREES, NATIVE_TREES);
 
 export const FOREST = {
   // Growth at which a sapling counts as young, and a young tree as mature.

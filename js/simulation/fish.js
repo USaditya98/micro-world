@@ -1,3 +1,4 @@
+import { biomeOf, felt } from '../data/biomes.js';
 import { FISH, FISH_BODY } from '../data/fish.js';
 import { cellAt, distance, index, inside, lakesOf } from '../world/grid.js';
 import { lakeConditions } from './water.js';
@@ -43,7 +44,7 @@ export const roomFor = (lake, species) => (lake.cells.length < species.smallestL
 export function stockFish(world, rng, suits = () => true) {
   for (const lake of lakesOf(world).lakes) {
     const cells = lake.cells.filter((i) => suits(placeOf(world, i)));
-    for (const species of Object.values(FISH)) {
+    for (const species of biomeOf(world).fish.map((id) => FISH[id])) {
       if (lake.cells.length < species.smallestLake || !cells.length) continue;
       const count = Math.max(2, Math.round((cells.length / species.space) * 0.6));
       for (let n = 0; n < count; n++) {
@@ -101,20 +102,20 @@ export function updateFish(world, rng, report = () => {}) {
     fish.deadFor += 1;
     // What is left feeds decomposers, and through them the waterweed.
     const cell = cellAt(world, fish.x, fish.y);
-    if (cell && (fish.deadFor > FISH_BODY.floats || fish.cause === 'perch')) cell.litter += FISH[fish.speciesId].body;
+    if (cell && (fish.deadFor > FISH_BODY.floats || fish.cause in FISH)) cell.litter += FISH[fish.speciesId].body;
   }
-  world.fish = world.fish.filter((fish) => fish.alive || (fish.deadFor <= FISH_BODY.floats && fish.cause !== 'perch'));
+  world.fish = world.fish.filter((fish) => fish.alive || (fish.deadFor <= FISH_BODY.floats && !(fish.cause in FISH)));
 }
 
 function live({ world, water }, fish) {
   const species = FISH[fish.speciesId];
   fish.age += 1;
   if (fish.breedingRest > 0) fish.breedingRest -= 1;
-  fish.hunger = clamp(fish.hunger + species.hungerRate * (fish.state === 'rest' ? 0.5 : 1) * (water.temperature < FISH_BODY.sluggishBelow ? FISH_BODY.sluggishHunger : 1));
+  fish.hunger = clamp(fish.hunger + species.hungerRate * (fish.state === 'rest' ? 0.5 : 1) * (felt(world, water.temperature) < FISH_BODY.sluggishBelow ? FISH_BODY.sluggishHunger : 1));
   cellAt(world, fish.x, fish.y).litter += FISH_BODY.waste;
 
   const missing = Math.max(0, species.oxygen - water.oxygen);
-  const tooHot = water.temperature > species.warmest;
+  const tooHot = felt(world, water.temperature) > species.warmest;
   const harm = missing * FISH_BODY.gasping + (tooHot ? FISH_BODY.heatDamage : 0) + (fish.hunger >= 100 ? FISH_BODY.starveDamage : 0);
   fish.health = clamp(fish.health + (harm > 0 ? -harm : FISH_BODY.healRate));
   if (fish.health <= 0) die(fish, missing > 0 ? 'oxygen' : tooHot ? 'heat' : 'hunger');
@@ -237,8 +238,9 @@ function graze(group, fish, species) {
 
 function breed({ world, rng, lake, shoal, water }) {
   const [coldest, warmest] = FISH_BODY.breedingTemperature;
-  if (water.temperature < coldest || water.temperature > warmest) return;
-  for (const species of Object.values(FISH)) {
+  const temperature = felt(world, water.temperature);
+  if (temperature < coldest || temperature > warmest) return;
+  for (const species of biomeOf(world).fish.map((id) => FISH[id])) {
     const kin = shoal.filter((fish) => fish.alive && fish.speciesId === species.id);
     let room = roomFor(lake, species) - kin.length;
     if (water.oxygen < species.oxygen + 8) continue;

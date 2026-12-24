@@ -7,7 +7,7 @@ export const WATER_LEVEL = 0.6;
 // One tick is one simulated hour. All ages, rates and durations are in hours.
 export const STEP_MS = 1000;
 export const MAX_FRAME_MS = 250;
-export const SPEEDS = [1, 2, 5, 10];
+export const SPEEDS = [0.25, 0.5, 1, 2, 5, 10];
 
 export const AUTOSAVE_MS = 30_000;
 export const MAX_EVENTS = 100;

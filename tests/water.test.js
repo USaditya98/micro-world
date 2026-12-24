@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIES } from '../js/data/species.js';
@@ -23,7 +24,7 @@ const rngOf = () => ({ next: () => 0.5, int: (a, b) => Math.floor((a + b) / 2) }
 test('new worlds have a stream, and every kind of fish in water big enough for it', () => {
   for (const world of [generateWorld(3), generateWorld(40)]) {
     assert.ok(world.stream.length > 5);
-    for (const id of Object.keys(FISH)) assert.ok(swimming(world, id).length >= 2, id);
+    for (const id of HOME.fish) assert.ok(swimming(world, id).length >= 2, id);
     for (const f of world.fish) assert.ok(lakeAt(world, f.x, f.y).cells.length >= FISH[f.speciesId].smallestLake);
   }
 });

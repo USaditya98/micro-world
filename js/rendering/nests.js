@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { NESTS } from '../data/nests.js';
+import { nicheOf } from '../data/species.js';
 import { cellAt } from '../world/grid.js';
 import { ball, merge } from './models.js';
 import { surfaceHeight } from './terrain.js';
@@ -41,7 +42,7 @@ const MOST = 40;
 export function createNestView() {
   const group = new THREE.Group();
   const material = inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
-  const meshes = Object.fromEntries(Object.keys(NESTS).map((id) => {
+  const meshes = Object.fromEntries(Object.keys(SHAPES).map((id) => {
     const mesh = new THREE.InstancedMesh(SHAPES[id], material, MOST);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
@@ -55,7 +56,7 @@ export function createNestView() {
   function update(world) {
     for (const mesh of Object.values(meshes)) mesh.count = 0;
     for (const { speciesId, x, y, built } of world.nests) {
-      const mesh = meshes[speciesId];
+      const mesh = meshes[nicheOf(speciesId)];
       if (!built || mesh.count >= MOST) continue;
       const { tree } = cellAt(world, x, y) ?? {};
       const high = NESTS[speciesId].tree && tree ? perchOf(tree) - 0.12 : 0;

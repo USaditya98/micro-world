@@ -1,3 +1,4 @@
+import { felt } from '../data/biomes.js';
 import { CLIMATE } from '../data/climate.js';
 import { SOIL } from '../data/soil.js';
 import { BODY, SPECIES } from '../data/species.js';
@@ -20,7 +21,7 @@ export function die(ctx, animal, cause) {
 export function updateNeeds(ctx, animal) {
   const species = SPECIES[animal.speciesId];
   const effort = animal.state === 'rest' || animal.state === 'sleep' ? 0.5 : 1;
-  const heat = ctx.world.weather.temperature > CLIMATE.hotAbove ? CLIMATE.hotThirst : 1;
+  const heat = felt(ctx.world) > CLIMATE.hotAbove ? CLIMATE.hotThirst : 1;
   animal.age += 1;
   if (animal.breedingRest > 0) animal.breedingRest -= 1;
   const before = animal.hunger;

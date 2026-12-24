@@ -1,4 +1,5 @@
 import { SAVE_VERSION } from '../config.js';
+import { BIOMES } from '../data/biomes.js';
 import { WEATHER } from '../data/climate.js';
 import { BOARD, LEVELS, PIECE, START_PIECE } from '../data/levels.js';
 import { NESTS } from '../data/nests.js';
@@ -38,6 +39,7 @@ const isValidLevels = ({ size, levels }) => levels === null || (size === PIECE *
 export function isValidWorld(w) {
   try {
     return w.version === SAVE_VERSION
+      && (w.biome === undefined || Object.hasOwn(BIOMES, w.biome))
       && Number.isInteger(w.size) && w.size > 0
       && w.cells.length === w.size ** 2
       && w.heights.length === (w.size + 1) ** 2

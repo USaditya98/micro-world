@@ -1,4 +1,5 @@
 import { WATER_LEVEL } from '../config.js';
+import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { GRASS, SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
@@ -168,9 +169,9 @@ export function surveyWorld(world, tracks) {
   // Every kind of plant, animal, fish and fungus that lives close by.
   const kindsNearby = () => once('kinds', () => {
     const kinds = [
-      ...Object.keys(SPECIES).map((id) => spots(world.organisms.filter((o) => o.alive && o.speciesId === id))),
-      ...Object.keys(FISH).map((id) => spots(world.fish.filter((o) => o.alive && o.speciesId === id))),
-      ...Object.keys(TREES).map((kind) => cells.map((cell) => isAlive(cell.tree) && cell.tree.kind === kind)),
+      ...biomeOf(world).animals.map((id) => spots(world.organisms.filter((o) => o.alive && o.speciesId === id))),
+      ...biomeOf(world).fish.map((id) => spots(world.fish.filter((o) => o.alive && o.speciesId === id))),
+      ...biomeOf(world).trees.map((kind) => cells.map((cell) => isAlive(cell.tree) && cell.tree.kind === kind)),
       cells.map((cell) => cell.grass >= GRASS.edibleAt),
       cells.map((cell, i) => wet[i] && cell.algae >= 0.2),
       cells.map((cell) => cell.fungi > 0.3),
@@ -179,7 +180,7 @@ export function surveyWorld(world, tracks) {
     for (const kind of kinds) widen(size, kind, NEARBY).forEach((is, i) => { count[i] += is; });
     return count;
   });
-  const possibleKinds = Object.keys(SPECIES).filter((id) => isUnlocked(world, id)).length + Object.keys(FISH).length + Object.keys(TREES).length + 3;
+  const possibleKinds = biomeOf(world).animals.filter((id) => isUnlocked(world, id)).length + biomeOf(world).fish.length + biomeOf(world).trees.length + 3;
 
   // Scaled to the busiest spot, so that a few owls show as clearly as many rabbits.
   // The square root keeps one dense school of fish from hiding all the rest.
@@ -200,7 +201,7 @@ export function surveyWorld(world, tracks) {
     },
     // How well a young tree of the kind that suits the place best would do.
     growth: () => map((cell, i) => (cell.type !== 'soil' ? NaN
-      : Math.max(...Object.keys(TREES).map((kind) => conditionsFor(world, i % size, Math.floor(i / size), kind, cell.tree ? 1 : 0).score)))),
+      : Math.max(...biomeOf(world).trees.map((kind) => conditionsFor(world, i % size, Math.floor(i / size), kind, cell.tree ? 1 : 0).score)))),
     moisture: () => map((cell, i) => (wet[i] ? NaN : moistureAt(world, i % size, Math.floor(i / size)))),
     sunlight: () => map((_, i) => (wet[i] ? NaN : sunlightAt(world, i % size, Math.floor(i / size)))),
     water: () => {

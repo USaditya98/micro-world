@@ -1,3 +1,4 @@
+import { biomeOf, felt } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { SOIL } from '../data/soil.js';
 import { NESTS } from '../data/nests.js';
@@ -75,11 +76,12 @@ const WATER_CARD = {
   about({ oxygen, temperature, clean, lake }, world) {
     if (world.water.frozen && !lake.flows) return 'Frozen over. Animals can cross, and fish live on below.';
     if (oxygen < FISH.perch.oxygen) return 'Too little oxygen. Rain and wind stir more in.';
-    if (temperature > FISH.minnow.warmest) return 'Too warm for minnows and perch.';
+    const [small, grazer, hunter] = biomeOf(world).fish.map((id) => FISH[id].plural.toLowerCase());
+    if (felt(world, temperature) > FISH.minnow.warmest) return `Too warm for ${small} and ${hunter}.`;
     if (world.water.level < -0.08) return 'Low water. It rises again with rain.';
     if (clean < 60) return 'Murky with dead matter, which uses up oxygen.';
     if (lake.cells.length < FISH.minnow.smallestLake) return 'Too small for fish to settle in.';
-    return 'Weed feeds minnows and carp. Perch hunt the minnows.';
+    return `Weed feeds ${small} and ${grazer}. ${hunter[0].toUpperCase()}${hunter.slice(1)} hunt the ${small}.`;
   },
   note({ temperature, fish }) {
     const counts = Object.values(FISH)

@@ -90,7 +90,7 @@ export function createParticles({ detail }) {
     uniforms.light.value.copy(brightness);
     const half = world.size / 2, { weather } = world;
     if (dt > 0) {
-      const season = seasonOf(world.clock.day).id;
+      const season = seasonOf(world.clock.day, world).id;
       const near = camera.position.distanceTo(target);
       const flowering = pollen && (season === 'spring' || season === 'summer') && weather.rain < 0.05 && weather.wet < 0.4 && near < POLLEN_FROM;
       const wanted = flowering ? POLLEN * detail * (1 - night) * (1 - gloom * 0.7) : 0;

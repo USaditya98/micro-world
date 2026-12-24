@@ -1,5 +1,6 @@
 import { FISH } from '../data/fish.js';
 import { NESTS } from '../data/nests.js';
+import { withArticle } from '../data/natives.js';
 import { SPECIES } from '../data/species.js';
 import { isBuilt, nestOf } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
@@ -45,6 +46,8 @@ const CAUSES = {
   hot: 'Died of heat',
   stranded: 'Stranded when the water drew back',
 };
+for (const { id, name, diet } of Object.values(SPECIES)) if (diet.prey.length) CAUSES[id] ??= `Caught by ${withArticle(name)}`;
+for (const { id, name, prey } of Object.values(FISH)) if (prey) CAUSES[id] ??= `Eaten by ${withArticle(name)}`;
 
 const inDays = (hours) => {
   const days = Math.floor(hours / 24);

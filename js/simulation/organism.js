@@ -1,3 +1,4 @@
+import { biomeOf } from '../data/biomes.js';
 import { SPECIES } from '../data/species.js';
 import { cellAt, isShore } from '../world/grid.js';
 import { isSheltered } from './trees.js';
@@ -47,7 +48,7 @@ export function createAnimal(world, rng, speciesId, place, { sex, age = 0, mothe
 export const isAdult = (animal) => animal.age >= SPECIES[animal.speciesId].maturity;
 
 // Starting animals are young adults, evenly split by sex.
-export function populate(world, rng, places, speciesIds = Object.keys(SPECIES)) {
+export function populate(world, rng, places, speciesIds = biomeOf(world).animals) {
   for (const species of speciesIds.map((id) => SPECIES[id])) {
     const suited = placesFor(world, species, places);
     for (let i = 0; i < species.startCount; i++) {
@@ -62,7 +63,7 @@ export function populate(world, rng, places, speciesIds = Object.keys(SPECIES)) 
 export const census = (world) => ({ ...countPopulation(world), fish: world.fish?.filter((o) => o.alive).length ?? 0 });
 
 export function countPopulation(world) {
-  const counts = Object.fromEntries(Object.keys(SPECIES).map((id) => [id, 0]));
-  for (const animal of world.organisms) if (animal.alive) counts[animal.speciesId] += 1;
+  const counts = Object.fromEntries(biomeOf(world).animals.map((id) => [id, 0]));
+  for (const animal of world.organisms) if (animal.alive) counts[animal.speciesId] = (counts[animal.speciesId] ?? 0) + 1;
   return counts;
 }

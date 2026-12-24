@@ -1,3 +1,4 @@
+import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { LAYERS } from '../data/layers.js';
 import { SPECIES } from '../data/species.js';
@@ -7,7 +8,7 @@ import { setIcon } from './icons.js';
 import { wording } from './touch.js';
 
 const REFRESH_MS = 300;
-const FILTERS = [['all', 'All'], ...Object.values(SPECIES).map((s) => [s.id, s.plural]), ['fish', 'Fish']];
+const filtersFor = (world) => [['all', 'All'], ...biomeOf(world).animals.map((id) => [id, SPECIES[id].plural]), ['fish', 'Fish']];
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
@@ -120,7 +121,7 @@ export function createBlueprint({ panel, view, tracks, onToggle }) {
     painted = performance.now();
     for (const [node, item] of layerButtons) node.setAttribute('aria-pressed', String(item === layer));
     filterRow.hidden = layer.id !== 'animals';
-    const open = FILTERS.filter(([id]) => id === 'all' || id === 'fish' || isUnlocked(world, id));
+    const open = filtersFor(world).filter(([id]) => id === 'all' || id === 'fish' || isUnlocked(world, id));
     if (filter.options.length !== open.length) filter.replaceChildren(...open.map(([value, textContent]) => el('option', { value, textContent })));
     if (!open.some(([id]) => id === species)) species = 'all';
     filter.value = species;

@@ -17,31 +17,31 @@ export const fromSide = (side, size, x, y) => [x, size - x, y, size - y][side];
 
 // Lifts one side of the map into a range of ridges. Low ground keeps its height,
 // so lakes there end up in deep valleys.
-export function raiseMountains(heights, size, side, noise) {
+export function raiseMountains(heights, size, side, noise, land = LAND) {
   const corners = size + 1;
   for (let y = 0; y < corners; y++) {
     for (let x = 0; x < corners; x++) {
       const i = y * corners + x;
       const u = x / size, v = y / size;
       const wavy = fromSide(side, size, x, y) + (noise.broad(u, v) - 0.5) * 12;
-      const near = ease(LAND.reach, LAND.reach * 0.2, wavy);
+      const near = ease(land.reach, land.reach * 0.2, wavy);
       if (!near) continue;
       const open = ease(0.05, 1, heights[i] - WATER_LEVEL);
       const ridge = 1 - Math.abs(noise.ridge(u, v) * 2 - 1);
-      heights[i] += open * (near * LAND.foothills + near ** 1.6 * ridge ** 1.7 * LAND.peaks);
+      heights[i] += open * (near * land.foothills + near ** 1.6 * ridge ** 1.7 * land.peaks);
     }
   }
 }
 
 // The river's way down: the easiest route from a high spring to the nearest lake.
-function route(heights, size, side, noise) {
+function route(heights, size, side, noise, land) {
   const corners = size + 1;
   const at = (x, y) => heights[y * corners + x];
   let spring = null;
   for (let y = 4; y <= size - 4; y++) {
     for (let x = 4; x <= size - 4; x++) {
       const from = fromSide(side, size, x, y);
-      if (from < 3 || from > LAND.reach * 0.55) continue;
+      if (from < 3 || from > land.reach * 0.55) continue;
       // High, but near the middle of the range.
       const along = side < 2 ? y : x;
       const score = Math.min(at(x, y), 7) - Math.abs(along - size / 2) * 0.12;
@@ -60,7 +60,7 @@ function route(heights, size, side, noise) {
     done[i] = 1;
     const x = i % corners, y = Math.floor(i / corners);
     // It ends in a lake beyond the mountains.
-    if (heights[i] < WATER_LEVEL - 0.08 && fromSide(side, size, x, y) > LAND.reach && Math.hypot(x - spring.x, y - spring.y) > 14) {
+    if (heights[i] < WATER_LEVEL - 0.08 && fromSide(side, size, x, y) > land.reach && Math.hypot(x - spring.x, y - spring.y) > 14) {
       const path = [];
       for (let k = i; k !== -1; k = from[k]) path.push({ x: k % corners, y: Math.floor(k / corners) });
       return path.reverse();
@@ -72,7 +72,7 @@ function route(heights, size, side, noise) {
       const climb = Math.max(0, heights[n] - heights[i]);
       const step = Math.hypot(dx, dy) * (0.35 + noise.fine(nx / size, ny / size) * 2.2) + climb * 7 + Math.max(0, heights[n] - WATER_LEVEL) * 0.1
         // Rather past a mountain lake than through it.
-        + (heights[n] < WATER_LEVEL + 0.15 && fromSide(side, size, nx, ny) < LAND.reach ? 5 : 0);
+        + (heights[n] < WATER_LEVEL + 0.15 && fromSide(side, size, nx, ny) < land.reach ? 5 : 0);
       if (cost[i] + step >= cost[n]) continue;
       cost[n] = cost[i] + step;
       (buckets[Math.floor(cost[n] * 4)] ??= []).push(n);
@@ -84,9 +84,9 @@ function route(heights, size, side, noise) {
 
 // Cuts the river into the land and returns its course as points of
 // [x, y, height of the water, whether it can be waded], in the direction it runs.
-export function carveRiver(heights, size, side, noise) {
+export function carveRiver(heights, size, side, noise, land = LAND) {
   const { halfWidth, depth, fall, slope, bank, fordEvery, fordLength } = LAND.river;
-  const path = route(heights, size, side, noise);
+  const path = route(heights, size, side, noise, land);
   if (!path) return [];
   const corners = size + 1;
   // Rounds the corners of the route, then takes a point every half square.

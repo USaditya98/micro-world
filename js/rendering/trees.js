@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import { biomeOf } from '../data/biomes.js';
 import { SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
 import { leafage, stageOf } from '../simulation/trees.js';
 import { cellAt, isLand, isWet, streamNear } from '../world/grid.js';
+import { NATIVE_BARK, NATIVE_LEAVES } from './native-colours.js';
 import { surfaceHeight } from './terrain.js';
 import { treeShapes, VARIANTS } from './tree-shapes.js';
 import { waterUniforms } from './water-light.js';
@@ -32,8 +34,11 @@ export function fadeTrees(on) {
   }
 }
 
-const SHAPES = treeShapes(globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.5 : 1);
+// Shapes are made the first time a kind of tree is needed.
+const DETAIL = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.5 : 1;
+const SHAPES = new Proxy({}, { get: (made, kind) => (made[kind] ??= treeShapes(kind, DETAIL)) });
 const BARK = { maple: '#7d6350', larch: '#8a6650', alder: '#665a4e', pine: '#7b5340', oak: '#80644c', birch: '#ece8dd', willow: '#7c6c52' };
+Object.assign(BARK, NATIVE_BARK);
 const variantOf = (tree) => Math.floor(hash(tree.turn) * VARIANTS);
 
 // Leaf colours by season. Each tree has its own mix of the three.
@@ -49,6 +54,10 @@ const PALETTE = {
 PALETTE.pine.summer = PALETTE.pine.spring;
 PALETTE.pine.autumn = PALETTE.pine.spring;
 PALETTE.pine.winter = PALETTE.pine.spring;
+for (const [kind, looks] of Object.entries(NATIVE_LEAVES)) {
+  const [spring, summer = spring, autumn = summer, winter = autumn] = looks.map((list) => list.split(' ').map((hex) => `#${hex}`));
+  PALETTE[kind] = { spring, summer, autumn, winter };
+}
 for (const seasons of Object.values(PALETTE)) for (const id of Object.keys(seasons)) seasons[id] = seasons[id].map((hex) => new THREE.Color(hex));
 const TURN_DAYS = 6;
 const SNOW = new THREE.Color('#eef4f7');
@@ -82,7 +91,8 @@ export function createTrees(world) {
   const cells = [];
   world.cells.forEach((cell, i) => { if (cell.type === 'soil' && isLand(world, i)) cells.push(i); });
   const sorts = [];
-  for (const [kind, shapes] of Object.entries(SHAPES)) {
+  for (const kind of biomeOf(world).trees) {
+    const shapes = SHAPES[kind];
     shapes.forEach((shape, variant) => {
       const now = cells.filter((i) => { const { tree } = world.cells[i]; return tree?.kind === kind && variantOf(tree) === variant; }).length;
       const capacity = Math.min(cells.length, now + SPARE) || 1;
@@ -191,7 +201,7 @@ export function createTrees(world) {
     views = next;
 
     const snow = world.weather.snow;
-    const today = Object.fromEntries(Object.keys(SHAPES).map((kind) => [kind, coloursOf(world, kind)]));
+    const today = Object.fromEntries(biomeOf(world).trees.map((kind) => [kind, coloursOf(world, kind)]));
     for (const sort of sorts) {
       const colours = today[sort.kind];
       const bark = new THREE.Color(BARK[sort.kind]);
@@ -260,7 +270,8 @@ export function createTrees(world) {
         const view = sort.trees[Math.floor(Math.random() * sort.trees.length)];
         if (!view || view.tree.growth < 0.45 || view.goal.fallen) continue;
         const limb = sort.shape.branches[Math.floor(Math.random() * sort.shape.branches.length)];
-        if (limb.order > view.limbs * 0.95) continue;
+        // Palms have none.
+        if (!limb || limb.order > view.limbs * 0.95) continue;
         found = { tree: view.tree, limb };
         if (Math.hypot(view.x - near.x, view.z - near.z) < reach) break;
       }
@@ -351,7 +362,7 @@ export function createFallingLeaves() {
   function update(world, trees, dt, wind) {
     // In autumn the rate follows how fast the trees are really shedding.
     const day = { day: world.clock.day, hour: world.clock.hour };
-    const shedding = Object.keys(TREES).filter((kind) => !TREES[kind].evergreen).some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
+    const shedding = biomeOf(world).trees.filter((kind) => !TREES[kind].evergreen).some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
     const rate = shedding ? 0.35 + wind * 0.65 : TORN[world.weather.type] ?? 0;
     owed = Math.min(6, owed + dt * rate * LEAF_COUNT * 0.3);
     let count = 0;

@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LIFE, NESTS } from '../js/data/nests.js';
@@ -26,7 +27,7 @@ function atHome(world, speciesId) {
 
 test('rabbits dig burrows, foxes dens beside cover, and owls nest in trees, each apart from the next', () => {
   const world = generateWorld(8);
-  assert.ok(runUntil(world, 24 * 10, (w) => Object.keys(NESTS).every((id) => homes(w, id).length >= 1)));
+  assert.ok(runUntil(world, 24 * 10, (w) => Object.keys(NESTS).filter((id) => HOME.animals.includes(id)).every((id) => homes(w, id).length >= 1)));
   for (const nest of world.nests) {
     const cell = cellAt(world, nest.x, nest.y);
     if (NESTS[nest.speciesId].tree) assert.ok(cell.tree.growth > 0.3);

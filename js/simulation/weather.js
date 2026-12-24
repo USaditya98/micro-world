@@ -1,4 +1,5 @@
-import { CLIMATE, CLOUDS, SEASON_DAYS, SEASONS, WEATHER } from '../data/climate.js';
+import { biomeOf } from '../data/biomes.js';
+import { CLIMATE, CLOUDS, SEASON_DAYS, WEATHER } from '../data/climate.js';
 import { RAIN } from '../data/rain.js';
 
 export const createWeather = () => ({
@@ -19,7 +20,11 @@ export const createWeather = () => ({
   next: null,
 });
 
-export const seasonOf = (day) => SEASONS[Math.floor((day - 1) / SEASON_DAYS) % SEASONS.length];
+// world tells where it is, as each biome has seasons of its own.
+export function seasonOf(day, world) {
+  const { seasons } = biomeOf(world);
+  return seasons[Math.floor((day - 1) / SEASON_DAYS) % seasons.length];
+}
 
 const clamp = (v, max) => Math.min(max, Math.max(0, v));
 const isWet = (type) => type === 'rain' || type === 'storm';
@@ -105,7 +110,8 @@ function change(weather, { type, strength }, rng) {
 
 export function updateWeather(world, rng) {
   const { weather, clock } = world;
-  const season = seasonOf(clock.day);
+  const season = seasonOf(clock.day, world);
+  const { climate } = biomeOf(world);
   if (!weather.forced) {
     weather.hoursLeft -= 1;
     // A drought cannot outlast the summer that caused it.
@@ -124,7 +130,7 @@ export function updateWeather(world, rng) {
 
   const now = WEATHER[weather.type];
   const warmest = 15;
-  const daily = Math.cos(((clock.hour - warmest) / 12) * Math.PI) * CLIMATE.dailySwing * (1.15 - CLOUDS.blanket * weather.cloud);
+  const daily = Math.cos(((clock.hour - warmest) / 12) * Math.PI) * (climate.swing ?? CLIMATE.dailySwing) * (1.15 - CLOUDS.blanket * weather.cloud);
   const target = season.temperature + now.warmth + daily;
   weather.temperature += (target - weather.temperature) * 0.15;
 
@@ -138,7 +144,7 @@ export function updateWeather(world, rng) {
   // Snow stores its water and gives it back as it melts.
   const melt = weather.temperature > 1.5 ? Math.min(weather.snow, 0.004 * weather.temperature) : 0;
   weather.snow = clamp(weather.snow - melt + (freezing ? 0.05 : 0), 1);
-  const drying = clamp(weather.temperature / 15, 2);
+  const drying = clamp(weather.temperature / 15, 2) * climate.drying;
   // The drier the ground, the slower it loses what is left.
   const gained = isWet(weather.type) ? (freezing ? 0 : weather.rain * RAIN.soaking) : now.water * drying * weather.water;
   weather.water = clamp(weather.water + gained + melt * 0.3, CLIMATE.maxWater);

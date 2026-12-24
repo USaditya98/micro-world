@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isLand } from '../world/grid.js';
-import { LAND } from '../data/land.js';
+import { biomeOf } from '../data/biomes.js';
+import { landOf } from '../data/land.js';
 import { dryness, steepness, surfaceHeight } from './terrain.js';
 import { wetStone } from './wet.js';
 import { swayInWind } from './wind.js';
@@ -31,14 +32,17 @@ const GRASS_COLOR = '#6fa544';
 
 const SNOW = new THREE.Color('#eef4f7');
 const STRAW = new THREE.Color('#cdb364');
+const blade = new THREE.Color(), tip = new THREE.Color();
 // Recolours plants for drought and snow.
-export function tintPlants({ weather }) {
-  material(ROCK[0][1]).color.set(ROCK[0][1]).lerp(SNOW, weather.snow * 0.7);
-  material(GRASS_COLOR, GRASS_FLEX).color.set(GRASS_COLOR).lerp(STRAW, dryness(weather) * 0.8).lerp(SNOW, weather.snow * 0.6);
+export function tintPlants(world) {
+  const { weather } = world, { ground } = biomeOf(world).look;
+  material(ROCK[0][1]).color.set(ground.rock ?? ROCK[0][1]).lerp(SNOW, weather.snow * 0.7);
+  material(GRASS_COLOR, GRASS_FLEX).color.set(ground.grassHigh ? blade.set(ground.grassHigh).lerp(tip.set(ground.grassLow ?? GRASS_COLOR), 0.35) : GRASS_COLOR).lerp(STRAW, dryness(weather) * 0.8).lerp(SNOW, weather.snow * 0.6);
 }
 
 export function createRocks(world) {
   const rocks = [];
+  const LAND = landOf(world);
   world.cells.forEach((cell, i) => {
     if (cell.type !== 'rock' || !isLand(world, i)) return;
     // Cliffs are bare rock already.

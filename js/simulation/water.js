@@ -1,4 +1,5 @@
 import { WATER_LEVEL } from '../config.js';
+import { biomeOf, felt } from '../data/biomes.js';
 import { RAIN } from '../data/rain.js';
 import { WATER } from '../data/water.js';
 import { SPECIES } from '../data/species.js';
@@ -16,7 +17,7 @@ export function updateWater(world, report = () => {}) {
   const { water, weather } = world;
   const wet = isSnowing(weather) ? 0 : weather.rain * RAIN.filling;
   const gained = weather.type === 'drought' ? -WATER.drought : wet;
-  const drying = WATER.evaporation * clamp(weather.temperature / 15, 0, 2);
+  const drying = WATER.evaporation * clamp(weather.temperature / 15, 0, 2) * biomeOf(world).climate.drying;
   report('rain', wet);
   water.level = clamp(water.level + gained - drying - water.level * WATER.springs, WATER.lowest, WATER.highest);
   water.temperature += (Math.max(WATER.coldest, weather.temperature) - water.temperature) * WATER.warming;
@@ -44,7 +45,7 @@ export function updateWater(world, report = () => {}) {
 
 function growWaterweed(world) {
   const { cells, clock, weather, water } = world;
-  const energy = WATER.algaeGrowth * 3 * daylight(clock.hour) * lightOf(weather) * growingWarmth(water.temperature) * (1 - water.ice * WATER.dimmed);
+  const energy = WATER.algaeGrowth * 3 * daylight(clock.hour) * lightOf(weather) * growingWarmth(felt(world, water.temperature)) * (1 - water.ice * WATER.dimmed);
   if (!energy) return;
   for (const lake of lakesOf(world).lakes) {
     for (const i of lake.cells) {
@@ -67,6 +68,6 @@ export function lakeConditions(world, lake, fishCount) {
   const crowding = Math.max(0, fishCount / lake.cells.length - WATER.roomy);
   // Warm water holds less oxygen. Wind, rain and running water stir more in.
   const stirred = windOf(weather) * 10 * (1 - water.ice) + (lake.flows ? 10 : -water.ice * WATER.sealed);
-  const oxygen = 96 - Math.max(0, temperature - 12) * 1.5 - murk * 50 - crowding * 70 - shallow * 6 + stirred;
+  const oxygen = 96 - Math.max(0, felt(world, temperature) - 12) * 1.5 - murk * 50 - crowding * 70 - shallow * 6 + stirred;
   return { temperature, clean: Math.round((1 - murk) * 100), oxygen: clamp(oxygen, 0, 100) };
 }

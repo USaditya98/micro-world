@@ -1,11 +1,13 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
+import { biomeOf } from '../data/biomes.js';
 import { SPECIES } from '../data/species.js';
 import { bodyOf } from '../simulation/soil.js';
 import { isInside } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
 import { cellAt, isIce, isWet } from '../world/grid.js';
 import { MODELS } from './models.js';
+import { NATIVE_MODELS } from './native-models.js';
 import { FOREST } from '../data/trees.js';
 import { perchOf } from './trees.js';
 import { surfaceHeight } from './terrain.js';
@@ -28,11 +30,12 @@ const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
 // onRun is told where a running animal's feet come down.
-export function createHerd(tracks, { onRun }) {
+export function createHerd(world, tracks, { onRun }) {
   const group = new THREE.Group();
   const kinds = {};
-  for (const id of Object.keys(SPECIES)) {
-    const model = MODELS[id]();
+  // Only the animals of the place that is shown.
+  for (const id of biomeOf(world).animals) {
+    const model = (MODELS[id] ?? NATIVE_MODELS[id])();
     // Room for the living plus bodies that are still decomposing.
     const capacity = SPECIES[id].maxPopulation * 2;
     const parts = [];
@@ -60,6 +63,7 @@ export function createHerd(tracks, { onRun }) {
     for (const kind of Object.values(kinds)) kind.count = 0;
     for (const animal of world.organisms) {
       const kind = kinds[animal.speciesId];
+      if (!kind) continue;
       if (kind.count < kind.capacity) place(world, animal, kind, progress, time, dt);
     }
     for (const kind of Object.values(kinds)) {

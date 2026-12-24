@@ -1,3 +1,5 @@
+import { addNatives, inNiches, NATIVE_ANIMALS } from './natives.js';
+
 // Balancing values, not biology. Rates are per tick (one simulated hour), ages
 // and durations are in hours, and distances are in cells. body is the nutrients
 // that a grown animal returns to the soil.
@@ -333,6 +335,20 @@ export const SPECIES = {
     breedingRest: 20 * DAY,
   },
 };
+
+addNatives(SPECIES, NATIVE_ANIMALS);
+// Hunters take whatever fills the niches of their own prey.
+for (const group of Object.values(NATIVE_ANIMALS)) {
+  for (const [id, { like, prey }] of Object.entries(group)) {
+    const { diet } = SPECIES[like];
+    SPECIES[id].diet = { ...diet, prey: prey ?? inNiches(group, diet.prey), ...(diet.young && { young: inNiches(group, diet.young) }) };
+  }
+}
+
+// The species of the forest that this one lives like, or 'giant'.
+export const nicheOf = (id) => SPECIES[id].niche ?? id;
+// Names the colour that stands for it in counts and graphs.
+export const markOf = (id) => SPECIES[id]?.mark ?? SPECIES[id]?.niche ?? id;
 
 // Shared rules for every animal.
 export const BODY = {

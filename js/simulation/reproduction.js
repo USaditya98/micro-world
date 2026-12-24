@@ -1,3 +1,4 @@
+import { biomeOf, felt } from '../data/biomes.js';
 import { BODY, SPECIES } from '../data/species.js';
 import { cellAt, distance, inside, isIce, isWalkable, mainland } from '../world/grid.js';
 import { approach } from './movement.js';
@@ -53,7 +54,7 @@ export function canBreed(ctx, animal) {
   return animal.alive && isAdult(animal) && !animal.pregnant && animal.breedingRest === 0
     && animal.health >= BODY.breedingHealth && animal.energy >= BODY.breedingEnergy
     && animal.hunger < BODY.breedingHunger
-    && ctx.world.weather.temperature >= BODY.breedingWarmth
+    && felt(ctx.world) >= BODY.breedingWarmth
     && ctx.population[species.id] < species.maxPopulation
     && hasEnoughPrey(ctx, species)
     && hasPasture(ctx, animal, species)
@@ -119,7 +120,7 @@ export function scarcerSex(animals, speciesId, rng) {
 export function welcomeStrays(ctx) {
   const { world, rng } = ctx;
   if (world.clock.hour !== ARRIVAL_HOUR) return;
-  for (const species of Object.values(SPECIES)) {
+  for (const species of biomeOf(world).animals.map((id) => SPECIES[id])) {
     const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
     if (male + female === 0 || (male && female && male + female > FEW)) continue;
     if (rng.next() >= (male && female ? JOINING_CHANCE : ARRIVAL_CHANCE)) continue;

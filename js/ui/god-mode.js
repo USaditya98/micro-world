@@ -1,5 +1,7 @@
+import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
-import { SPECIES } from '../data/species.js';
+import { withArticle } from '../data/natives.js';
+import { markOf, nicheOf, SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor } from '../world/editor.js';
@@ -7,9 +9,10 @@ import { setIcon } from './icons.js';
 import { isTouch, wording } from './touch.js';
 
 // Each tab holds groups of tools. Brush sizes show with the tools that use one.
-const TABS = [
-  ['Animals', [['Land and air', [['rabbit', 'Rabbit'], ['deer', 'Deer'], ['fox', 'Fox'], ['owl', 'Owl'], ['squirrel', 'Squirrel'], ['duck', 'Duck'], ['goat', 'Goat'], ['wolf', 'Wolf']]], ['Water', [['minnow', 'Minnow'], ['carp', 'Carp'], ['perch', 'Perch']]]]],
-  ['Plants', [['Ground cover', [['grass', 'Grass']]], ['Trees', [['oak', 'Oak'], ['pine', 'Pine'], ['birch', 'Birch'], ['willow', 'Willow'], ['maple', 'Maple'], ['larch', 'Larch'], ['alder', 'Alder']]]]],
+const labelled = (ids, list) => ids.map((id) => [id, list[id].name]);
+const tabsFor = ({ animals, fish, trees }) => [
+  ['Animals', [['Land and air', labelled(animals, SPECIES)], ['Water', labelled(fish, FISH)]]],
+  ['Plants', [['Ground cover', [['grass', 'Grass']]], ['Trees', labelled(trees, TREES)]]],
   ['Land', [['Surface', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]], ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]]]],
   ['Weather', []],
 ];
@@ -43,6 +46,12 @@ const HINTS = {
   lower: 'Hold to lower the land. Low ground fills with water.',
   remove: 'Click or drag over animals, trees and rocks.',
 };
+// Natives of other places are added in the same ways as those they live like.
+const PLACES = { squirrel: 'open land near trees', owl: 'anywhere', duck: 'anywhere', goat: 'land or rock' };
+const hintFor = (id) => HINTS[id]
+  ?? (id in SPECIES ? `Click ${PLACES[nicheOf(id)] ?? 'open land'} to add ${withArticle(SPECIES[id].name)}.${SPECIES[id].diet.prey.length ? ` It hunts ${SPECIES[id].diet.prey.map((prey) => SPECIES[prey].plural.toLowerCase()).join(', ')}.` : ''}`
+    : id in FISH ? `Click water to add ${withArticle(FISH[id].name)}.${FISH[id].prey ? ` It hunts ${FISH[FISH[id].prey].plural.toLowerCase()}.` : ''}`
+      : `Drag across soil to plant ${TREES[id].plural}.${TREES[id].water >= 0.75 ? ' They need wet ground.' : TREES[id].water < 0.35 ? ' They stand dry ground.' : ''}`);
 const ANIMALS = Object.keys(SPECIES);
 const FISHES = Object.keys(FISH);
 const SINGLE_CELL = [...ANIMALS, ...FISHES, ...Object.keys(TREES)];
@@ -95,8 +104,18 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   bar.setAttribute('role', 'group');
   bar.setAttribute('aria-label', 'What to change');
   panel.append(bar);
-  // The tool last used in each tab, taken up again when the tab is opened.
-  const tabs = TABS.map(([label, groups]) => {
+  const pages = make('div');
+  panel.append(pages);
+  let tabs = [], open = null, place = null;
+  // The tools follow the place: each biome has its own animals, fish and trees.
+  function build(next) {
+    place = next;
+    tool = place.animals[0];
+    tools.clear();
+    bar.replaceChildren();
+    pages.replaceChildren();
+    // The tool last used in each tab, taken up again when the tab is opened.
+    tabs = tabsFor(place).map(([label, groups]) => {
     const ids = groups.flatMap(([, entries]) => entries.map(([id]) => id));
     const tab = { label, ids, last: ids[0], page: make('div', { className: 'page' }) };
     tab.button = button(label, () => { open = tab; if (tab.last) tool = tab.last; refresh(); });
@@ -106,17 +125,19 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
         const node = button('', () => choose(id));
         node.append(make('b', { textContent: text }));
         if (id in SPECIES) {
-          node.prepend(make('i', { className: `dot ${id}` }));
+          node.prepend(make('i', { className: `dot ${markOf(id)}` }));
           node.append(make('small', {}));
         }
         tools.set(id, node);
         return node;
       })));
     }
-    panel.append(tab.page);
+    pages.append(tab.page);
     return tab;
-  });
-  let open = tabs[0];
+    });
+    open = tabs[0];
+    tabs.at(-1).page.append(sky);
+  }
   const brush = row('Brush size', SIZES.map(([text, value]) => {
     const node = button(text, () => { radius = value; refresh(); });
     sizes.push([node, value]);
@@ -131,7 +152,8 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     });
     return [node, type, strength];
   });
-  tabs.at(-1).page.append(row('Sky', weathers.map(([node]) => node)));
+  const sky = row('Sky', weathers.map(([node]) => node));
+  build(biomeOf(null));
   panel.append(hint, Object.assign(document.createElement('p'), { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' }));
 
   function choose(id) {
@@ -140,11 +162,11 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   }
 
   function refresh(message) {
-    for (const id of world ? ANIMALS : []) {
+    for (const id of world ? place.animals : []) {
       const free = isUnlocked(world, id);
       tools.get(id).disabled = !free;
       tools.get(id).lastElementChild.textContent = free ? '' : `Level ${levelOf(id)}`;
-      if (!free && tool === id) tool = 'rabbit';
+      if (!free && tool === id) tool = place.animals[0];
     }
     for (const tab of tabs) {
       if (tab.ids.includes(tool)) tab.last = tool;
@@ -158,7 +180,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     for (const [node, type, strength] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null) && (strength === undefined || Math.abs(strength - weather.strength) < 0.05)));
     undoButton.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
-    hint.textContent = message ?? (open.ids.length ? wording(HINTS[tool]) : 'Choose the weather. Natural hands it back to the seasons.');
+    hint.textContent = message ?? (open.ids.length ? wording(hintFor(tool)) : 'Choose the weather. Natural hands it back to the seasons.');
     hint.classList.toggle('problem', Boolean(message));
   }
 
@@ -282,6 +304,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     get on() { return on; },
     setWorld(next) {
       world = next;
+      if (biomeOf(world) !== place) build(biomeOf(world));
       editor = createEditor(world);
       painting = false;
       toggle(false);

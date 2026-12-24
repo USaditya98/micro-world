@@ -26,7 +26,7 @@ export function updateLevels(world, born) {
     const counts = countPopulation(world);
     const kept = Object.entries(goal.keep).every(([id, least]) => counts[id] >= least);
     if (!kept) levels.progress = 0;
-    else if (!goal.season || seasonOf(world.clock.day).id === goal.season) levels.progress += 1;
+    else if (!goal.season || seasonOf(world.clock.day, world).id === goal.season) levels.progress += 1;
   }
   levels.progress = Math.min(levels.progress, goalTarget(goal));
   levels.ready = levels.progress === goalTarget(goal);

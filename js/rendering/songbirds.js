@@ -61,7 +61,7 @@ export function createSongbirds({ detail }) {
   function update(world, trees, dt, time, { wind, night, near }) {
     const { weather, clock } = world;
     const wild = wind > TOO_WINDY || weather.rain > TOO_WET;
-    const share = wild ? 0 : seasonOf(clock.day).id === 'winter' ? 0.45 : 1;
+    const share = wild ? 0 : seasonOf(clock.day, world).id === 'winter' ? 0.45 : 1;
     const counts = flocks.map(() => 0);
     for (const bird of birds) {
       const wanted = bird.needs < share;

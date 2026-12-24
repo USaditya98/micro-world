@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LAND } from '../js/data/land.js';
@@ -41,7 +42,7 @@ test('every kind of tree grows somewhere, each where it belongs', () => {
     }
   }
   const mean = (list) => list.reduce((a, b) => a + b) / list.length;
-  for (const kind of Object.keys(TREES)) assert.ok(height[kind]?.length > 5, kind);
+  for (const kind of HOME.trees) assert.ok(height[kind]?.length > 5, kind);
   assert.ok(mean(height.larch) > mean(height.maple) + 1);
   assert.ok(mean(moisture.alder) > mean(moisture.pine));
 });
@@ -116,5 +117,5 @@ test('a version 11 save keeps its land and animals, and does not list newcomers'
 
 test('nine levels unlock every animal once', () => {
   assert.equal(LEVELS.length, 9);
-  assert.deepEqual(LEVELS.map((l) => l.unlocks).filter(Boolean).sort(), Object.keys(SPECIES).sort());
+  assert.deepEqual(LEVELS.map((l) => l.unlocks).filter(Boolean).sort(), [...HOME.animals].sort());
 });

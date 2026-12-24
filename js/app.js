@@ -1,5 +1,5 @@
 import { createSound } from './audio/sound.js';
-import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS } from './config.js';
+import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS, WORLD_SIZE } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
@@ -11,6 +11,7 @@ import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
+import { createHints } from './ui/hints.js';
 import { createGodMode } from './ui/god-mode.js';
 import { setIcon } from './ui/icons.js';
 import { createLevelPanel } from './ui/level-panel.js';
@@ -18,7 +19,8 @@ import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { createPopulationPanel } from './ui/population-panel.js';
-import { advanceBackdrop, createBackdrop } from './world/backdrop.js';
+import { BIOMES } from './data/biomes.js';
+import { advanceBackdrop, createBackdrop, createMiniature } from './world/backdrop.js';
 import { generateLevels, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -37,6 +39,7 @@ let edgesShown = '';
 let godMode;
 let blueprint;
 let dashboard;
+let hints;
 // What the analysis panels remember about the world while it runs.
 const log = createLog();
 const tracks = createTracks();
@@ -56,6 +59,8 @@ let saveCount = 0;
 
 // How long one hour takes on the start screen, where animals move calmly.
 const BACKDROP_STEP_MS = 1500;
+
+const narrow = window.matchMedia('(max-width: 700px)');
 
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -158,7 +163,8 @@ function updatePanels() {
   $('name').textContent = world.name;
   $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
   const { weather } = world;
-  $('weather').textContent = `${seasonOf(day).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
+  $('weather').textContent = `${seasonOf(day, world).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
+  $('weather').title = $('weather').textContent;
   if (selectedId && !selected()) select(null);
   else showCard();
   updatePopulation(world, census(world));
@@ -217,6 +223,14 @@ function showBackdrop() {
   view.setMenu(true);
 }
 
+// Shows a biome behind the menu, or the forest again.
+function previewBiome(id) {
+  accumulator = 0;
+  backdrop = id ? createMiniature(id) : createBackdrop();
+  view.setWorld(backdrop);
+  view.setMenu(true, id && BIOMES[id]);
+}
+
 function enterWorld(next) {
   view.setMenu(false);
   const known = next === world;
@@ -233,10 +247,14 @@ function frame(now) {
   // Clamping means time spent in a hidden tab is never simulated.
   const elapsed = Math.min(now - lastFrame, MAX_FRAME_MS);
   lastFrame = now;
-  if (startMenu.isOpen) return drawStart(elapsed);
+  if (startMenu.isOpen) {
+    $('hint').hidden = true;
+    return drawStart(elapsed);
+  }
   if (running) {
     accumulator += elapsed * world.speed;
-    elapsedRunning += elapsed / 1000;
+    // Slow motion slows everything that moves. Faster speeds only make the hours shorter.
+    elapsedRunning += (elapsed / 1000) * Math.min(1, world.speed);
     let ticked = false;
     while (accumulator >= STEP_MS) {
       tick(world, log.report);
@@ -257,6 +275,7 @@ function frame(now) {
   godMode.update(now);
   blueprint.update(now);
   dashboard.update(now);
+  hints.update(now, { running, busy: godMode.on || blueprint.on || dashboard.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
   view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
   return undefined;
 }
@@ -282,7 +301,6 @@ function bindPicking(canvas) {
 
 // On upright phones, cards open over the bottom of the map.
 function watchCards() {
-  const narrow = window.matchMedia('(max-width: 700px)');
   const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode'].map($);
   const measure = () => view.setCovered(narrow.matches ? Math.max(...cards.map((card) => card.offsetHeight)) : 0);
   const observer = new ResizeObserver(measure);
@@ -328,16 +346,23 @@ function bindControls() {
     setIcon($('sound'), sound.isMuted('weather') ? 'muted' : 'sound', sound.isMuted('weather') ? 'Turn nature sounds on' : 'Mute nature sounds');
     setIcon($('music'), sound.isMuted('music') ? 'musicOff' : 'music', sound.isMuted('music') ? 'Turn music on' : 'Mute music');
   };
+  hints = createHints({
+    root: $('hint'),
+    state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
+  });
   startMenu = createStartMenu({
+    hints,
     root: $('start'),
     veil: $('veil'),
     sound,
     summary: () => (world ? describeWorld(world) : null),
     onShow: showBackdrop,
     onContinue() { showSound(); enterWorld(world); },
-    onCreate(mode) {
+    onPreview: previewBiome,
+    onCreate(mode, biome) {
       showSound();
-      enterWorld((mode === 'levels' ? generateLevels : generateWorld)(newSeed()));
+      if (mode === 'biomes') enterWorld(generateWorld(newSeed(), BIOMES[biome].name, WORLD_SIZE, biome));
+      else enterWorld((mode === 'levels' ? generateLevels : generateWorld)(newSeed()));
     },
     onKeepCopy: () => keepCopy(world, nameFor(world)),
   });

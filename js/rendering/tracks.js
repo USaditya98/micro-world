@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { nicheOf, SPECIES } from '../data/species.js';
 import { cellAt, index, isDamp } from '../world/grid.js';
 import { surfaceHeight } from './terrain.js';
 
@@ -16,6 +17,10 @@ export const PRINTS = {
   goat: { size: 0.15, shape: 1, step: 0.32 },
   wolf: { size: 0.19, shape: 2, step: 0.36 },
 };
+PRINTS.giant = { size: 0.26, shape: 1, step: 0.5 };
+// Relatives leave the same prints, larger or smaller.
+for (const id of Object.keys(SPECIES)) if (!PRINTS[id] && PRINTS[nicheOf(id)]) PRINTS[id] = PRINTS[nicheOf(id)];
+PRINTS.emu = { size: 0.2, shape: 1, step: 0.44 };
 
 // Footprints in snow, mud and wet sand, left where animals really walked. The oldest are used again.
 export function createTracks() {

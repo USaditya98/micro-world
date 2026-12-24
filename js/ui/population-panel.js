@@ -1,4 +1,5 @@
-import { SPECIES } from '../data/species.js';
+import { biomeOf } from '../data/biomes.js';
+import { markOf, SPECIES } from '../data/species.js';
 import { isUnlocked } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
@@ -16,10 +17,10 @@ const shape = (tag, attributes) => {
   for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v);
   return node;
 };
-const when = (tick) => {
+const when = (tick, world) => {
   const hours = tick + 8; // Worlds begin on day 1 at 08:00.
   const day = Math.floor(hours / 24) + 1;
-  return `Day ${day}, ${seasonOf(day).name.toLowerCase()}`;
+  return `Day ${day}, ${seasonOf(day, world).name.toLowerCase()}`;
 };
 
 // All fish share one count, which is known from the start.
@@ -33,15 +34,21 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   let counts = {};
   let openId = null;
   let hovered = null;
+  let shown = null;
+  let chips = [];
 
-  const chips = Object.values(SHOWN).map((species) => {
+  // One for each animal of the place that this world is set in.
+  const build = (world) => {
+    bar.replaceChildren();
+    chips = [...biomeOf(world).animals, 'fish'].map((id) => SHOWN[id]).map((species) => {
     const count = el('strong');
-    const button = el('button', { type: 'button', className: 'chip' }, el('i', { className: `dot ${species.id}` }), el('span', { textContent: species.plural }), count);
+    const button = el('button', { type: 'button', className: 'chip' }, el('i', { className: `dot ${markOf(species.id)}` }), el('span', { textContent: species.short ?? species.plural }), count);
     button.setAttribute('aria-controls', panel.id);
     button.addEventListener('click', () => open(openId === species.id ? null : species.id));
     bar.append(button);
     return { species, count, button };
-  });
+    });
+  };
 
   const title = el('h2');
   const next = el('button', { type: 'button', className: 'small' });
@@ -122,7 +129,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
       cursor.setAttribute('x1', xAt(hovered));
       cursor.setAttribute('x2', xAt(hovered));
       const point = history[hovered];
-      readout.textContent = `${when(point.tick)}: ${point[openId]}`;
+      readout.textContent = `${when(point.tick, shown)}: ${point[openId]}`;
       return;
     }
     const days = Math.round((history.at(-1).tick - history[0].tick) / 24);
@@ -150,7 +157,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     peakLabel.textContent = `Peak ${Math.max(...values)}`;
     next.textContent = `Select next ${species.name.toLowerCase()}`;
     next.disabled = !now;
-    line.setAttribute('class', `line ${openId}`);
+    line.setAttribute('class', `line ${markOf(openId)}`);
     line.setAttribute('points', values.map((v, i) => `${xAt(i).toFixed(1)},${(HEIGHT - PAD - (v / peak) * (HEIGHT - PAD * 2)).toFixed(1)}`).join(' '));
     svg.setAttribute('aria-label', `${species.plural} over time: now ${now}, peak ${peak}. Use the left and right arrow keys to read values.`);
     drawReadout();
@@ -158,6 +165,11 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   }
 
   return function update(world, population) {
+    if (!shown || biomeOf(shown) !== biomeOf(world)) {
+      if (openId) open(null);
+      build(world);
+    }
+    shown = world;
     counts = population;
     // End the line at this moment, including edits made while paused.
     const { tick } = world.clock;

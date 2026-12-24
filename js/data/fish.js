@@ -1,3 +1,5 @@
+import { addNatives, inNiches, NATIVE_FISH } from './natives.js';
+
 // Fish are kept apart from land animals. Ages and durations are in hours.
 // Waterweed feeds minnows and carp, and perch hunt minnows.
 const DAY = 24;
@@ -37,6 +39,9 @@ export const FISH = {
     brood: [2, 4], breedingRest: 12 * DAY,
   },
 };
+
+addNatives(FISH, NATIVE_FISH);
+for (const group of Object.values(NATIVE_FISH)) for (const id of Object.keys(group)) if (FISH[id].prey) [FISH[id].prey] = inNiches(group, [FISH[id].prey]);
 
 export const FISH_BODY = {
   hungryAt: 40,

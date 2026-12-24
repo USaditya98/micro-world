@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIES } from '../js/data/species.js';
@@ -18,7 +19,7 @@ test('300 seeds all generate valid, varied, playable worlds', () => {
     const land = mainland(world);
     assert.ok(land.length > 700, `seed ${seed} mainland is ${land.length} cells`);
     assert.ok(land.some((p) => isShore(world, p.x, p.y)), `seed ${seed} has no reachable water`);
-    for (const s of Object.values(SPECIES)) assert.equal(alive(world, s.id).length, s.startCount);
+    for (const s of HOME.animals.map((id) => SPECIES[id])) assert.equal(alive(world, s.id).length, s.startCount);
   }
 });
 
@@ -74,7 +75,7 @@ test('a version 3 save gains deer and owls, and its graphs still have every numb
   assert.ok(isValidWorld(world));
   for (const id of ['deer', 'owl']) assert.equal(alive(world, id).length, SPECIES[id].startCount);
   for (const id of ['rabbit', 'fox']) assert.equal(alive(world, id).length, alive(before, id).length);
-  assert.ok(world.history.every((s) => Object.keys(SPECIES).every((id) => Number.isInteger(s[id]))));
+  assert.ok(world.history.every((s) => HOME.animals.every((id) => Number.isInteger(s[id]))));
   assert.equal(new Set(world.organisms.map((o) => o.id)).size, world.organisms.length);
   assert.ok(isValidWorld(run(world, 100)));
 });

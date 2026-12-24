@@ -4,6 +4,10 @@ A low-poly 3D ecosystem sandbox that runs in the browser.
 
 **Status:** living ecosystem. A river falls from snowy mountains through a valley to the lakes and open grassland. Rabbits, deer and mountain goats graze, squirrels gather nuts and ducks live on the water. Foxes, owls and wolves hunt them, through changing weather and seasons. Minnows, carp and perch live in the lakes and streams. Trees sprout, grow, age and die. Animals dig burrows and dens, nest in trees and raise their young. It works on computers, tablets and phones.
 
+## Real World Biomes
+
+A way to play next to Levels and Free Play. Pick one of eight real places and its own ecosystem loads into the same simulation: Western Ghats, African Savanna, Amazon Rainforest, Himalayan Forest, Temperate Forest, Australian Woodland, Arctic Tundra and Desert. `js/data/biomes.js` describes the land, soil, climate and seasons of each, and `js/data/natives.js` its animals, fish and trees. Every native names the forest species that it lives like, and lists only what is different. Food chains follow from that. Plants and animals feel the temperature compared with what they are used to, so a hot day in the desert is an ordinary one for a camel.
+
 ## Play
 
 **Play online:** https://usaditya98.github.io/micro-world/

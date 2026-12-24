@@ -1,3 +1,7 @@
+import { BIOMES } from '../data/biomes.js';
+import { FISH } from '../data/fish.js';
+import { nicheOf, SPECIES } from '../data/species.js';
+import { TREES } from '../data/trees.js';
 import { wording } from './touch.js';
 import { setIcon } from './icons.js';
 
@@ -16,12 +20,32 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const MODES = {
   levels: ['Levels', 'Start small with rabbits. Reach goals to add land and animals.'],
   free: ['Free Play', 'The whole forest and every animal, with no goals.'],
+  biomes: ['Real World Biomes', 'Eight real places, each with its own land, wildlife, plants and weather.'],
 };
 const SOUNDS = [['music', 'Music'], ['weather', 'Nature sounds']];
 
+// What makes a biome different, for its card.
+function describeBiome({ name, place, about, weather, seasons, animals, fish, trees }) {
+  const named = (ids, list) => ids.map((id) => list[id].name).join(', ');
+  const grazer = animals.find((id) => nicheOf(id) === 'deer'), hunter = animals.find((id) => nicheOf(id) === 'wolf');
+  const small = animals.find((id) => nicheOf(id) === 'rabbit'), fox = animals.find((id) => nicheOf(id) === 'fox');
+  const seasonal = el('ul', { className: 'biome-seasons' }, ...seasons.map((season) => el('li', {}, el('span', { textContent: season.name }), el('strong', { textContent: `${season.temperature} °C` }))));
+  const facts = [
+    ['Climate', weather],
+    ['Wildlife', named(animals, SPECIES)],
+    ['Fish', named(fish, FISH)],
+    ['Trees', named(trees, TREES)],
+    ['Food chain', `Grass → ${SPECIES[small].name} → ${SPECIES[fox].name}. Grass → ${SPECIES[grazer].name} → ${SPECIES[hunter].name}.`],
+  ];
+  return [
+    el('h3', { textContent: name }), el('p', { className: 'biome-place', textContent: place }), el('p', { textContent: about }), seasonal,
+    el('dl', {}, ...facts.flatMap(([label, value]) => [el('dt', { textContent: label }), el('dd', { textContent: value })])),
+  ];
+}
+
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow }) {
+export function createStartMenu({ root, hints, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
@@ -43,11 +67,16 @@ export function createStartMenu({ root, veil, sound, summary, onContinue, onCrea
   let busy = false;
   let back = null;
   let problem = '';
+  // The biome in the preview, and the last one picked.
+  let previewed = null;
+  let picked = 'ghats';
 
   function show(name, content, goBack = null) {
     back = goBack;
     view.replaceChildren(...content);
     view.dataset.view = name;
+    root.dataset.view = name;
+    if (name !== 'biomes' && name !== 'confirm') preview(null);
     // Restarts the entrance animation for each view.
     view.style.animation = 'none';
     void view.offsetWidth;
@@ -62,7 +91,7 @@ export function createStartMenu({ root, veil, sound, summary, onContinue, onCrea
     const proceed = button('Continue Game', () => leave(onContinue), { hint: current ?? 'No saved world yet', primary: Boolean(current) });
     proceed.disabled = !current;
     const content = [
-      button('Start Game', () => chooseMode(home, (mode) => (summary() ? confirmReplace(() => chooseModeAgain(), () => create(mode)) : create(mode))), { primary: !current }),
+      button('Start Game', () => chooseMode(home, (mode, biome) => (summary() ? confirmReplace(() => pickAgain(mode), () => create(mode, biome)) : create(mode, biome))), { primary: !current }),
       proceed,
       button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create))),
       button('Settings', settings),
@@ -70,14 +99,64 @@ export function createStartMenu({ root, veil, sound, summary, onContinue, onCrea
     if (problem) content.push(text(problem, 'menu-problem'));
     show('home', content);
   }
-  const chooseModeAgain = () => chooseMode(home, (mode) => confirmReplace(chooseModeAgain, () => create(mode)));
+  // Back from the question whether to replace the world, to where it was asked.
+  const askThenCreate = (mode, biome) => confirmReplace(() => pickAgain(mode), () => create(mode, biome));
+  const chooseModeAgain = () => chooseMode(home, askThenCreate);
+  const pickAgain = (mode) => (mode === 'biomes' ? chooseBiome(chooseModeAgain, askThenCreate) : chooseModeAgain());
 
   function chooseMode(goBack, onPick) {
     show('modes', [
       heading('How do you want to play?'),
-      ...Object.entries(MODES).map(([mode, [name, hint]]) => button(name, () => onPick(mode), { hint, primary: mode === 'levels' })),
+      ...Object.entries(MODES).map(([mode, [name, hint]]) => {
+        if (mode !== 'biomes') return button(name, () => onPick(mode), { hint, primary: mode === 'levels' });
+        const node = button(name, () => chooseBiome(() => chooseMode(goBack, onPick), onPick), { hint });
+        node.classList.add('worlds');
+        const colours = el('span', { className: 'swatches' }, ...Object.values(BIOMES).map(({ look }) => { const dot = el('i'); dot.style.background = look.accent; return dot; }));
+        colours.setAttribute('aria-hidden', 'true');
+        node.append(colours);
+        return node;
+      }),
       button('Back', goBack),
     ], goBack);
+  }
+
+  // Swaps the land behind the menu while it is faded out. Only the last of several quick
+  // choices is built.
+  let previewTimer = 0;
+  function preview(id) {
+    if (previewed === id) return;
+    previewed = id;
+    clearTimeout(previewTimer);
+    document.body.classList.add('swapping');
+    previewTimer = setTimeout(() => {
+      if (isOpen) onPreview(id);
+      requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('swapping')));
+    }, calm.matches ? 0 : 260);
+  }
+
+  function chooseBiome(goBack, onPick) {
+    const details = el('section', { className: 'biome-card' });
+    details.setAttribute('aria-live', 'polite');
+    const cards = Object.values(BIOMES).map((biome) => {
+      const node = el('button', { type: 'button', className: 'biome' }, el('strong', { textContent: biome.name }), el('small', { textContent: biome.place }));
+      node.style.setProperty('--accent-biome', biome.look.accent);
+      node.addEventListener('click', () => choose(biome.id));
+      return [biome.id, node];
+    });
+    const go = button('Start Playing', () => onPick('biomes', picked), { primary: true });
+    const list = el('div', { className: 'biomes' }, ...cards.map(([, node]) => node));
+    list.setAttribute('role', 'group');
+    list.setAttribute('aria-label', 'Biome');
+    function choose(id) {
+      picked = id;
+      for (const [other, node] of cards) node.setAttribute('aria-pressed', String(other === id));
+      details.replaceChildren(...describeBiome(BIOMES[id]));
+      details.style.setProperty('--accent-biome', BIOMES[id].look.accent);
+      details.scrollTop = 0;
+      preview(id);
+    }
+    choose(picked);
+    show('biomes', [heading('Real World Biomes'), list, details, el('div', { className: 'biome-actions' }, button('Back', goBack), go)], goBack);
   }
 
   function confirmReplace(goBack, onYes) {
@@ -124,10 +203,16 @@ export function createStartMenu({ root, veil, sound, summary, onContinue, onCrea
       refresh();
       return el('div', { className: 'volume' }, mute, el('span', { textContent: label }), range, amount);
     });
-    show('settings', [heading('Settings'), ...rows, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true })], home);
+    const tips = button('', () => { hints.toggle(); name(); });
+    const name = () => {
+      tips.setAttribute('aria-pressed', String(hints.isOn));
+      tips.replaceChildren(el('span', { textContent: `Helpful tips: ${hints.isOn ? 'on' : 'off'}` }), el('small', { textContent: hints.isOn ? 'Short tips while you play, each shown once' : 'Turn on to see all the tips again' }));
+    };
+    name();
+    show('settings', [heading('Settings'), ...rows, tips, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true })], home);
   }
 
-  const create = (mode) => leave(() => onCreate(mode));
+  const create = (mode, biome) => leave(() => onCreate(mode, biome));
 
   // Fades out, swaps the world while nothing can be seen, and fades back in.
   async function change(action) {
@@ -148,6 +233,10 @@ export function createStartMenu({ root, veil, sound, summary, onContinue, onCrea
 
   function setOpen(on) {
     isOpen = on;
+    // Whatever was shown behind the menu is replaced now.
+    clearTimeout(previewTimer);
+    previewed = null;
+    document.body.classList.remove('swapping');
     root.hidden = !on;
     document.body.classList.toggle('menu', on);
   }

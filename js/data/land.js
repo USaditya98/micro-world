@@ -1,3 +1,5 @@
+import { biomeOf } from './biomes.js';
+
 // The shape of large worlds. Heights are in the same units as the water level,
 // and distances in squares.
 export const LAND = {
@@ -27,4 +29,16 @@ export const LAND = {
   },
   // Share of trees that grow on the open grassland.
   grasslandTrees: 0.14,
+
+  // What biomes change. See biomes.js.
+  relief: 1,
+  lakes: 0.125,
+  moisture: 0,
+  fertility: 0,
+  trees: 1,
+  grassland: 1,
+  dunes: 0,
+  woods: null,
 };
+
+export const landOf = (world) => ({ ...LAND, ...biomeOf(world).land });

@@ -1,3 +1,4 @@
+import { felt } from '../data/biomes.js';
 import { createRng } from '../core/rng.js';
 import { CLIMATE, SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { RAIN } from '../data/rain.js';
@@ -204,7 +205,7 @@ function grow(world, x, y, tree, rng, report, occupied) {
 // Dead trees stand bare, then fall, and rot into the soil.
 function rot(world, cell, tree) {
   tree.dead += 24;
-  const warmth = clamp(world.weather.temperature / 18, 0.25, 1.2);
+  const warmth = clamp(felt(world) / 18, 0.25, 1.2);
   const lost = tree.wood * FOREST.decay * warmth * (0.7 + cell.fungi) * (tree.growth < FOREST.young ? 4 : 1);
   tree.wood -= lost;
   cell.litter += lost * tree.growth * FOREST.wood;
@@ -230,7 +231,7 @@ function scatterSeed(world, x, y, tree, rng, cover) {
 // Leaves fall in autumn. Pines shed a few needles all year round.
 function shed(world, cell, tree) {
   const { leafFall, evergreen } = TREES[tree.kind];
-  if (evergreen || seasonOf(world.clock.day).id === 'autumn') cell.litter += leafFall * 24 * tree.growth * (tree.health / 100);
+  if (evergreen || seasonOf(world.clock.day, world).id === 'autumn') cell.litter += leafFall * 24 * tree.growth * (tree.health / 100);
 }
 
 // Lightning strikes one of the tallest trees now and then. The choice comes from the hour
@@ -255,13 +256,13 @@ function strike(world, report) {
 // so a large forest costs little in any single hour.
 export function updateTrees(world, rng, report = () => {}) {
   const { forest, weather, clock, cells, size } = world;
-  forest.warmth += (growingWarmth(weather.temperature) - forest.warmth) / 24;
+  forest.warmth += (growingWarmth(felt(world)) - forest.warmth) / 24;
   // Compared with a whole day of clear sky.
   forest.light += (daylight(clock.hour) * lightOf(weather) * Math.PI - forest.light) / 24;
   forest.storm = clamp(forest.storm * (23 / 24) + (weather.type === 'storm' ? 1 : 0), 0, 24);
 
   if (weather.type === 'storm' && weather.rain > 0.5) strike(world, report);
-  const season = seasonOf(clock.day).id;
+  const season = seasonOf(clock.day, world).id;
   let cover = null;
   let standing = null;
   const occupied = (x, y) => {

@@ -1,3 +1,4 @@
+import { BIOMES, biomeOf } from '../data/biomes.js';
 import { countPopulation } from '../simulation/organism.js';
 import { deleteCopy, listCopies, loadCopy, saveCopy } from '../storage/database.js';
 import { setIcon } from './icons.js';
@@ -13,18 +14,18 @@ const button = (text, onClick, className = '') => {
   return node;
 };
 
-function describe({ savedAt, day, level, animals }) {
+function describe({ savedAt, day, level, animals, biome }) {
   const when = new Date(savedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  return `${level ? `Level ${level}` : 'Free play'}, day ${day}, ${animals} ${animals === 1 ? 'animal' : 'animals'}. Saved ${when}`;
+  return `${level ? `Level ${level}` : BIOMES[biome]?.name ?? 'Free play'}, day ${day}, ${animals} ${animals === 1 ? 'animal' : 'animals'}. Saved ${when}`;
 }
 
-export const describeWorld = ({ levels, clock }) => `${levels ? `Level ${levels.number}` : 'Free play'}, day ${clock.day}`;
+export const describeWorld = (world) => `${world.levels ? `Level ${world.levels.number}` : world.biome ? biomeOf(world).name : 'Free play'}, day ${world.clock.day}`;
 export const nameFor = (world) => `${world.name}, day ${world.clock.day}`;
 
 export function keepCopy(world, name) {
   const { levels, clock } = world;
   const animals = Object.values(countPopulation(world)).reduce((a, b) => a + b);
-  return saveCopy({ name, day: clock.day, level: levels?.number ?? null, animals }, world);
+  return saveCopy({ name, day: clock.day, level: levels?.number ?? null, animals, ...(world.biome && { biome: world.biome }) }, world);
 }
 
 // Named copies of worlds, separate from the automatic save. isKept tells whether

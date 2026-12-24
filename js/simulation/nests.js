@@ -1,3 +1,4 @@
+import { felt } from '../data/biomes.js';
 import { LIFE, NESTS } from '../data/nests.js';
 import { SPECIES } from '../data/species.js';
 import { cellAt, distance, findPath, isLand, isWalkable } from '../world/grid.js';
@@ -46,10 +47,10 @@ function suits(world, speciesId, x, y) {
   return cell.type === 'soil' && isWalkable(world, x, y);
 }
 
-// Foxes and wolves dig beside a tree or rock. Rabbits only need open soil.
+// Hunters dig beside a tree or rock. Rabbits only need open soil.
 function isGoodSite(world, speciesId, x, y) {
   if (!suits(world, speciesId, x, y)) return false;
-  if (speciesId === 'fox' || speciesId === 'wolf') {
+  if (NESTS[speciesId].backed) {
     const backed = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => {
       const cell = cellAt(world, x + dx, y + dy);
       return cell?.type === 'rock' || isShelter(cell?.tree);
@@ -232,7 +233,7 @@ export const isDefended = (world, animal, x, y) => {
 
 // How many degrees too cold or too hot an animal is, below or above 0.
 export function exposure(world, animal) {
-  const { temperature } = world.weather;
+  const temperature = felt(world);
   const cold = LIFE.cold[animal.speciesId];
   if (temperature >= cold && temperature <= LIFE.hot) return 0;
   if (isInside(world, animal)) return 0;

@@ -1,3 +1,4 @@
+import { felt } from '../data/biomes.js';
 import { CLIMATE } from '../data/climate.js';
 import { SOIL } from '../data/soil.js';
 import { SPECIES } from '../data/species.js';
@@ -23,8 +24,8 @@ export function dropWaste(world, animal, hungerUsed) {
 
 // How fast things rot: slow when cold or dry, never quite stopping.
 function rotting(world, damp) {
-  const { temperature, water } = world.weather;
-  const warmth = clamp(temperature / 18, 0.25, 1.2);
+  const { water } = world.weather;
+  const warmth = clamp(felt(world) / 18, 0.25, 1.2);
   return warmth * clamp(0.25 + 0.75 * (damp ? Math.max(water, CLIMATE.dampWater) : water), 0.25, 1);
 }
 

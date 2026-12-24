@@ -9,6 +9,16 @@ import { cellAt, terrainChanged } from './grid.js';
 const SEED = 393;
 const MORNING = 8;
 
+// Seeds whose land shows each biome well as a miniature.
+const SEEDS = { ghats: 2, savanna: 1, amazon: 4, himalaya: 1, temperate: 2, australia: 3, tundra: 2, desert: 3 };
+
+// A small piece of a biome, for choosing one.
+export function createMiniature(biome) {
+  const world = generateWorld(SEEDS[biome], 'Preview', SMALL_WORLD, biome);
+  forceWeather(world, 'sunny');
+  return world;
+}
+
 export function createBackdrop() {
   const world = generateWorld(SEED, 'Start screen', SMALL_WORLD);
   forceWeather(world, 'sunny');

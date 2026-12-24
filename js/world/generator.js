@@ -1,7 +1,9 @@
 import { SAVE_VERSION, SMALL_WORLD, WATER_LEVEL, WORLD_SIZE } from '../config.js';
 import { createRng } from '../core/rng.js';
-import { LAND } from '../data/land.js';
+import { biomeOf } from '../data/biomes.js';
+import { landOf } from '../data/land.js';
 import { BOARD, PIECE, START_PIECE } from '../data/levels.js';
+import { WATER } from '../data/water.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { createLevels, settle } from '../simulation/levels.js';
 import { stockFish } from '../simulation/fish.js';
@@ -36,7 +38,7 @@ const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.floor(q *
 
 // Builds the ground. shape may adjust the raw heights before water is filled in.
 // Large worlds also get mountains, a river and open grassland.
-function createLand(rng, size, shape, large = false) {
+function createLand(rng, size, shape, large = false, LAND = landOf()) {
   // Hills keep the same width however large the map is.
   const detail = (perWorld) => Math.round((perWorld * size) / SMALL_WORLD);
   const broad = createNoise(rng, detail(4));
@@ -54,25 +56,25 @@ function createLand(rng, size, shape, large = false) {
       raw.push(broad(u, v) * 0.68 + medium(u, v) * 0.25 + fine(u, v) * 0.07);
     }
   }
-  const shore = quantile(raw, 0.125);
+  const shore = quantile(raw, LAND.lakes);
   shape?.(raw, shore);
   const stream = carveStream(raw, shore, size);
   const top = Math.max(...raw);
   const heights = raw.map((h) => {
     const t = (h - shore) / (top - shore);
-    return t < 0 ? Math.max(0, WATER_LEVEL + t * 2.6) : WATER_LEVEL + t ** 1.25 * 2.9;
+    return t < 0 ? Math.max(0, WATER_LEVEL + t * 2.6) : WATER_LEVEL + t ** 1.25 * 2.9 * LAND.relief;
   });
 
   let river = [], side = 0;
   if (large) {
     side = mountainSide(stream, size);
     const noise = { broad: createNoise(rng, 5), ridge: createNoise(rng, 6), fine: createNoise(rng, 14) };
-    raiseMountains(heights, size, side, noise);
-    river = carveRiver(heights, size, side, noise);
+    raiseMountains(heights, size, side, noise, LAND);
+    river = carveRiver(heights, size, side, noise, LAND);
   }
   // How open the ground is: the grassland lies across from the mountains.
   const plain = large ? createNoise(rng, 5) : null;
-  const openness = (x, y) => (plain ? clamp01((fromSide(side, size, x, y) / size - 0.42) * 3.2 + (plain(x / size, y / size) - 0.5) * 2.6) : 0);
+  const openness = (x, y) => (plain ? clamp01((fromSide(side, size, x, y) / size - 0.42) * 3.2 + (plain(x / size, y / size) - 0.5) * 2.6 + (LAND.grassland - 1)) : 0);
 
   const beside = riverCells(river, size);
   const cells = [], open_ = [];
@@ -81,14 +83,16 @@ function createLand(rng, size, shape, large = false) {
       const c = [0, 1, size + 1, size + 2].map((o) => heights[y * (size + 1) + x + o]);
       const elevation = (c[0] + c[1] + c[2] + c[3]) / 4;
       const u = (x + 0.5) / size, v = (y + 0.5) / size;
-      const moisture = clamp01(damp(u, v) * 0.8 + 0.45 - (Math.min(elevation, 2.6) - WATER_LEVEL) * 0.16);
+      const moisture = clamp01(damp(u, v) * 0.8 + 0.45 + LAND.moisture - (Math.min(elevation, 2.6) - WATER_LEVEL) * 0.16);
       const open = openness(x, y);
-      const fertility = clamp01(0.3 + rich(u, v) * 0.8 + open * 0.15 - Math.max(0, elevation - LAND.treesThin) * 0.07);
+      const fertility = clamp01(0.3 + LAND.fertility + rich(u, v) * 0.8 + open * 0.15 - Math.max(0, elevation - LAND.treesThin) * 0.07);
       const running = beside.get(y * size + x) ?? null;
       let type = 'soil';
       if (elevation < WATER_LEVEL || (running !== null && elevation < running)) type = 'water';
       else if (Math.min(...c) < WATER_LEVEL + 0.08) type = 'sand';
       else if (large && Math.max(...c) - Math.min(...c) > LAND.cliff) type = 'rock';
+      // Dunes: bare sand wherever the soil is poorest and water is far.
+      else if (LAND.dunes && fertility < LAND.dunes + 0.2 && elevation > WATER_LEVEL + 0.22 && !beside.has(y * size + x)) type = 'sand';
       else if (elevation > 2.3 && rng.next() < (large ? 0.08 : 0.22)) type = 'rock';
       cells.push({ type, elevation, moisture, fertility, nutrients: fertility, litter: 0, fungi: 0, algae: 0, puddle: 0, soak: 0, grass: 0, grassMax: 0, tree: null });
       const cell = cells.at(-1);
@@ -102,9 +106,9 @@ function createLand(rng, size, shape, large = false) {
     if (cell.type === 'water') cell.algae = 0.35 + roll * 0.5;
     if (cell.type !== 'soil') return;
     const high = clamp01((LAND.treeLine - cell.elevation) / (LAND.treeLine - LAND.treesThin));
-    const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees));
+    const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees)) * LAND.trees;
     if (roll < density) {
-      cell.tree = grownTree(rng, kindFor(cell, rng.next(), large));
+      cell.tree = grownTree(rng, LAND.woods ? nativeFor(LAND.woods, cell, rng.next()) : kindFor(cell, rng.next(), large));
     }
     cell.grassMax = naturalGrass(cell);
     cell.grass = grassRoom(cell) * (0.45 + rng.next() * 0.55);
@@ -112,7 +116,7 @@ function createLand(rng, size, shape, large = false) {
   return { heights, cells, stream, river, side };
 }
 
-function createWorld(seed, name, size, rng, { heights, cells, stream, river }, levels) {
+function createWorld(seed, name, size, rng, { heights, cells, stream, river }, levels, biome = null) {
   const world = {
     version: SAVE_VERSION,
     name,
@@ -137,15 +141,25 @@ function createWorld(seed, name, size, rng, { heights, cells, stream, river }, l
     history: [],
     nextId: 1,
   };
+  if (biome) {
+    world.biome = biome;
+    const { temperature } = biomeOf(world).seasons[0];
+    world.weather.temperature = temperature;
+    world.water.temperature = Math.max(WATER.coldest, temperature - 2);
+  }
 
   return world;
 }
 
-export function generateWorld(seed, name = 'My Forest', size = WORLD_SIZE) {
+// biome is one of biomes.js, or null for the forest.
+export function generateWorld(seed, name = 'My Forest', size = WORLD_SIZE, biome = null) {
   const rng = createRng(seed);
+  const land = landOf({ biome });
+  // Small worlds are only for show, and need less room for their mountains.
+  if (biome && size <= SMALL_WORLD) land.reach = Math.min(land.reach, 13);
   let world;
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
-    world = createWorld(seed, name, size, rng, createLand(rng, size, null, size > SMALL_WORLD), null);
+    world = createWorld(seed, name, size, rng, createLand(rng, size, null, size > SMALL_WORLD || Boolean(biome), land), null, biome);
     if (size <= SMALL_WORLD || isRoomy(world)) break;
   }
   populate(world, rng, mainland(world));
@@ -253,6 +267,14 @@ function kindFor({ elevation, moisture, fertility }, roll, large) {
   if (elevation > 1.5) return roll < 0.72 ? 'pine' : 'birch';
   if (fertility > 0.6) return roll < 0.6 ? 'oak' : roll < 0.8 ? 'birch' : 'pine';
   return roll < 0.45 ? 'birch' : roll < 0.75 ? 'pine' : 'oak';
+}
+
+// Which native grows at a place: on the heights, beside water, on the best soil, or
+// anywhere else.
+function nativeFor(woods, { elevation, moisture, fertility }, roll) {
+  const shares = Object.entries(elevation > 2.6 ? woods.high : elevation < WATER_LEVEL + 0.5 && moisture > 0.55 ? woods.wet : fertility > 0.6 ? woods.rich : woods.other);
+  for (const [kind, share] of shares) if ((roll -= share) < 0) return kind;
+  return shares[0][0];
 }
 
 const moistureToForest = (moisture) => 0.05 + moisture * 0.17;

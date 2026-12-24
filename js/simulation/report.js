@@ -2,7 +2,9 @@ import { WATER_LEVEL } from '../config.js';
 import { CLIMATE } from '../data/climate.js';
 import { FEW_HUNTERS, HUNGRY_FROM, SHORT_OF_PREY, THIRSTY_FROM, WEAK_BELOW } from '../data/dashboard.js';
 import { FISH } from '../data/fish.js';
-import { GRASS, SPECIES } from '../data/species.js';
+import { biomeOf, felt } from '../data/biomes.js';
+import { withArticle } from '../data/natives.js';
+import { GRASS, nicheOf, SPECIES } from '../data/species.js';
 import { FOREST, TREES } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { isDamp, isLand, isWet, lakesOf } from '../world/grid.js';
@@ -29,6 +31,8 @@ const CAUSES = {
   hunger: 'Hunger', thirst: 'Thirst', age: 'Old age', fox: 'Caught by a fox', owl: 'Caught by an owl', wolf: 'Caught by a wolf', perch: 'Eaten by a perch',
   oxygen: 'Too little oxygen', heat: 'Water too warm', stranded: 'Stranded by low water', light: 'Too much shade', water: 'Too little water', soil: 'Poor soil', disease: 'Disease', trampled: 'Trampled on a path', storm: 'Blown over by a storm', lightning: 'Struck by lightning',
 };
+for (const { id, name, diet } of Object.values(SPECIES)) if (diet.prey.length) CAUSES[id] ??= `Caught by ${withArticle(name)}`;
+for (const { id, name, prey } of Object.values(FISH)) if (prey) CAUSES[id] ??= `Eaten by ${withArticle(name)}`;
 const percent = (v) => `${Math.round(v * 100)}%`;
 const count = (n) => Math.round(n).toLocaleString('en');
 const sum = (list) => Object.values(list).reduce((a, b) => a + b, 0);
@@ -37,8 +41,10 @@ const named = (list) => Object.entries(list).sort((a, b) => b[1] - a[1]).map(([i
 
 export function buildReport(world, survey, log) {
   const { cells, weather, water, clock, history } = world;
+  const place = biomeOf(world), fishes = place.fish.map((id) => FISH[id]), treeKinds = place.trees.map((id) => TREES[id]);
+  const chill = felt(world), inNiche = (niche) => place.animals.filter((id) => nicheOf(id) === niche);
   const land = cells.filter((_, i) => isLand(world, i));
-  const known = Object.keys(SPECIES).filter((id) => isUnlocked(world, id));
+  const known = place.animals.filter((id) => isUnlocked(world, id));
   const alive = world.organisms.filter((o) => o.alive);
   const fish = world.fish.filter((o) => o.alive);
   const span = log.covered >= 24 ? 'last 24 hours' : log.covered ? `last ${log.covered} ${log.covered === 1 ? 'hour' : 'hours'}` : 'since opening';
@@ -48,7 +54,7 @@ export function buildReport(world, survey, log) {
 
   function grassState() {
     const state = { healthy: 0, growing: 0, dying: 0, bare: 0, total: 0, most: 0 };
-    const frost = weather.temperature < 0, parched = weather.water < CLIMATE.witherBelow, storm = weather.type === 'storm';
+    const frost = chill < 0, parched = weather.water < CLIMATE.witherBelow, storm = weather.type === 'storm';
     cells.forEach((cell, i) => {
       if (!isLand(world, i) || cell.grassMax === 0) return;
       state.total += cell.grass;
@@ -68,10 +74,10 @@ export function buildReport(world, survey, log) {
     const trees = land.filter((c) => isAlive(c.tree) && c.tree.growth > 0);
     const lakeCells = land.filter((c) => c.type === 'water');
     const weed = lakeCells.length ? lakeCells.reduce((a, c) => a + c.algae, 0) / lakeCells.length : 0;
-    const why = weather.temperature < 0 ? 'Frost is killing grass.' : weather.type === 'storm' ? 'The storm is beating grass down.'
+    const why = chill < 0 ? 'Frost is killing grass.' : weather.type === 'storm' ? 'The storm is beating grass down.'
       : weather.water < CLIMATE.witherBelow ? 'Dry ground is withering grass away from water.' : 'Nothing is killing grass right now.';
     return [
-      { id: 'trees', label: 'Trees', value: count(trees.length), layer: 'trees', details: Object.values(TREES).map((t) => [t.plural, count(trees.filter((c) => c.tree.kind === t.id).length)]), note: 'See Forest for more.' },
+      { id: 'trees', label: 'Trees', value: count(trees.length), layer: 'trees', details: treeKinds.map((t) => [t.plural, count(trees.filter((c) => c.tree.kind === t.id).length)]), note: 'See Forest for more.' },
       { id: 'grass', label: 'Grass', value: `${count(grass.cells)} squares`, share: grass.cells / land.length, layer: 'grass', details: [['Share of the land', percent(grass.cells / land.length)], ['Tall enough to graze', count(land.filter((c) => c.grassMax > 0 && c.grass >= GRASS.edibleAt).length)]] },
       { id: 'biomass', label: 'Grass biomass', value: percent(grass.most ? grass.total / grass.most : 0), share: grass.most ? grass.total / grass.most : 0, layer: 'grass',
         details: [['Grown', percent(grass.most ? log.total('grown') / grass.most : 0)], ['Eaten', percent(grass.most ? log.total('grazed') / grass.most : 0)], ['Withered', percent(grass.most ? log.total('withered') / grass.most : 0)]], note: `Of the most the land can carry, ${span}.` },
@@ -91,7 +97,7 @@ export function buildReport(world, survey, log) {
     const dead = all.filter((t) => t.dead);
     const of = (n) => (living.length ? n / living.length : 0);
     const mean = (read) => of(living.reduce((a, t) => a + read(t), 0));
-    const kinds = (list) => Object.values(TREES).map((t) => [t.plural, list.filter((o) => o.kind === t.id)]).filter(([, l]) => l.length);
+    const kinds = (list) => treeKinds.map((t) => [t.plural, list.filter((o) => o.kind === t.id)]).filter(([, l]) => l.length);
     const tallied = (list) => kinds(list).map(([name, l]) => [name, count(l.length)]);
     const age = (hours) => (hours >= 60 * 24 ? `${(hours / 1440).toFixed(1)} years` : `${Math.round(hours / 24)} days`);
     const healthy = living.filter((t) => t.health >= 60), young = living.filter((t) => ['sapling', 'young'].includes(stageOf(t))), mature = living.filter((t) => ['mature', 'old'].includes(stageOf(t)));
@@ -142,7 +148,7 @@ export function buildReport(world, survey, log) {
     const row = (id, label, test, note, tone) => { const { n, share, details } = state(test); return { id, label, value: count(n), share, tone: n ? tone : '', details, note }; };
     const weak = (o) => o.health < WEAK_BELOW, hungry = (o) => o.hunger >= HUNGRY_FROM, thirsty = (o) => (o.thirst ?? 0) >= THIRSTY_FROM;
     const room = Math.max(0, ...lakesOf(world).lakes.map((l) => l.cells.length));
-    const gone = [...known.filter((id) => !here[id]), ...Object.keys(FISH).filter((id) => !swimming[id] && room >= FISH[id].smallestLake)];
+    const gone = [...known.filter((id) => !here[id]), ...place.fish.filter((id) => !swimming[id] && room >= FISH[id].smallestLake)];
     return [
       ...known.map((id) => {
         const mine = alive.filter((o) => o.speciesId === id);
@@ -150,11 +156,11 @@ export function buildReport(world, survey, log) {
         return { id, label: SPECIES[id].plural, value: count(mine.length), chart: past(id), layer: 'animals', species: id, tone: mine.length ? '' : 'bad',
           details: [['Grown', count(grown)], ['Young', count(mine.length - grown)], ['Female', count(mine.filter((o) => o.sex === 'female').length)], ['Expecting', count(mine.filter((o) => o.pregnant).length)], ['Born', count(births[id] ?? 0)], ['Died', count(deaths[id] ?? 0)]], note: `Births and deaths: ${span}.` };
       }),
-      { id: 'fish', label: 'Fish', value: count(fish.length), chart: past('fish'), layer: 'animals', species: 'fish', details: Object.keys(FISH).map((id) => [FISH[id].plural, count(swimming[id] ?? 0)]) },
+      { id: 'fish', label: 'Fish', value: count(fish.length), chart: past('fish'), layer: 'animals', species: 'fish', details: place.fish.map((id) => [FISH[id].plural, count(swimming[id] ?? 0)]) },
       { id: 'total', label: 'All animals', value: count(both.length), chart: history.map((s) => [...known, 'fish'].reduce((a, id) => a + (s[id] ?? 0), 0)), layer: 'animals', species: 'all', details: [['On land and in the air', count(alive.length)], ['In the water', count(fish.length)]] },
       { id: 'born', label: 'Births', value: count(sum(births)), details: named(births), note: `In the ${span}.`.replace('the since', 'time since') },
       { id: 'died', label: 'Deaths', value: count(sum(deaths)), details: Object.entries(causes).sort((a, b) => b[1] - a[1]).map(([id, n]) => [CAUSES[id] ?? id, count(n)]), note: `In the ${span}.`.replace('the since', 'time since') },
-      { id: 'homes', label: 'Homes', value: count(world.nests.filter((n) => n.built >= 1).length), details: [...Object.entries(NESTS).map(([id, kind]) => [`${SPECIES[id].name} ${kind.plural.toLowerCase()}`, count(world.nests.filter((n) => n.speciesId === id && n.built >= 1).length)]), ['Being built', count(world.nests.filter((n) => n.built < 1).length)], ['At home now', count(alive.filter((o) => isInside(world, o)).length)]], note: 'Deer build no homes. They keep together as a herd.' },
+      { id: 'homes', label: 'Homes', value: count(world.nests.filter((n) => n.built >= 1).length), details: [...Object.entries(NESTS).filter(([id]) => place.animals.includes(id)).map(([id, kind]) => [`${SPECIES[id].name} ${kind.plural.toLowerCase()}`, count(world.nests.filter((n) => n.speciesId === id && n.built >= 1).length)]), ['Being built', count(world.nests.filter((n) => n.built < 1).length)], ['At home now', count(alive.filter((o) => isInside(world, o)).length)]], note: `${SPECIES[inNiche('deer')[0]].plural} build no homes. They keep together as a herd.` },
       row('care', 'Raised by their mother', (o) => o.mother && isDependent(o), 'Young that are still fed and led by their mother.'),
       row('well', 'Healthy', (o) => !weak(o) && !hungry(o) && !thirsty(o), 'Strong, fed and watered.'),
       row('hungry', 'Hungry', hungry, `Hunger of ${HUNGRY_FROM} or more.`, 'warn'),
@@ -167,15 +173,17 @@ export function buildReport(world, survey, log) {
   function balance() {
     const here = tally(alive);
     const hunters = known.filter((id) => SPECIES[id].diet.prey.length).reduce((a, id) => a + (here[id] ?? 0), 0);
-    const prey = here.rabbit ?? 0;
+    const small = inNiche('rabbit'), [fox] = inNiche('fox'), [owl] = inNiche('owl');
+    const prey = small.reduce((a, id) => a + (here[id] ?? 0), 0);
+    const names = small.map((id) => SPECIES[id].plural).join(' and '), lower = names.toLowerCase();
     const ratio = hunters ? prey / hunters : Infinity;
     const value = !hunters ? 'No predators' : ratio < SHORT_OF_PREY ? 'Too few prey' : ratio > FEW_HUNTERS ? 'Few predators' : 'Balanced';
     return { id: 'balance', label: 'Predators and prey', value, tone: value === 'Too few prey' ? 'warn' : '', layer: 'predators',
-      details: [['Rabbits', count(prey)], ['Foxes and owls', count(hunters)], ['Rabbits for each', hunters ? ratio.toFixed(1) : '–']], note: `Foxes only breed with ${SPECIES.fox.preyPerPredator} rabbits for each fox, and owls with ${SPECIES.owl.preyPerPredator} for each owl.` };
+      details: [[names, count(prey)], ['Predators', count(hunters)], [`${names} for each`, hunters ? ratio.toFixed(1) : '–']], note: `${SPECIES[fox].plural} only breed with ${SPECIES[fox].preyPerPredator} ${lower} for each of them, and ${SPECIES[owl].plural.toLowerCase()} with ${SPECIES[owl].preyPerPredator}.` };
   }
 
   function health() {
-    const kinds = known.filter((id) => alive.some((o) => o.speciesId === id)).length + Object.keys(FISH).filter((id) => fish.some((o) => o.speciesId === id)).length;
+    const kinds = known.filter((id) => alive.some((o) => o.speciesId === id)).length + place.fish.filter((id) => fish.some((o) => o.speciesId === id)).length;
     const row = (id, label, layer, details = [], note) => {
       const v = average(layer);
       return { id, label, value: percent(v), share: v, tone: v < 0.38 ? 'bad' : v < 0.5 ? 'warn' : '', layer, details, note };
@@ -200,7 +208,7 @@ export function buildReport(world, survey, log) {
 
   function environment() {
     const air = airOf(world);
-    const season = seasonOf(clock.day);
+    const season = seasonOf(clock.day, world);
     const falling = weather.type === 'rain' || weather.type === 'storm';
     return [
       { id: 'season', label: 'Season', value: season.name, details: [['Usual temperature', `${season.temperature} °C`]] },
@@ -216,7 +224,8 @@ export function buildReport(world, survey, log) {
     const doing = (...states) => [...alive, ...fish].filter((o) => states.includes(o.state));
     const row = (id, label, list, note) => ({ id, label, value: count(list.length), details: named(tally(list)), note });
     const causes = log.each('cause');
-    const caught = (causes.fox ?? 0) + (causes.owl ?? 0) + (causes.perch ?? 0);
+    const killers = [...place.animals.filter((id) => SPECIES[id].diet.prey.length), ...place.fish.filter((id) => FISH[id].prey)];
+    const caught = killers.reduce((a, id) => a + (causes[id] ?? 0), 0);
     const most = grassState().most || 1;
     return [
       row('eating', 'Eating now', doing('eat')),
@@ -225,8 +234,8 @@ export function buildReport(world, survey, log) {
       row('sleeping', 'Asleep or resting', doing('sleep', 'rest')),
       row('sheltering', 'Hiding or sheltering', doing('hide', 'shelter', 'go_home', 'roost')),
       row('parenting', 'Raising young', doing('nurse', 'feed_young', 'follow')),
-      { id: 'driven', label: 'Rivals chased off', value: count(log.total('driven')), details: named(tally(doing('guard'))), note: `Total, ${span}. Foxes and owls defend the land around their homes.` },
-      { id: 'caught', label: 'Prey caught', value: count(caught), details: [['By foxes', count(causes.fox ?? 0)], ['By owls', count(causes.owl ?? 0)], ['By perch', count(causes.perch ?? 0)]], note: `Total, ${span}.` },
+      { id: 'driven', label: 'Rivals chased off', value: count(log.total('driven')), details: named(tally(doing('guard'))), note: `Total, ${span}. ${SPECIES[inNiche('fox')[0]].plural} and ${SPECIES[inNiche('owl')[0]].plural.toLowerCase()} defend the land around their homes.` },
+      { id: 'caught', label: 'Prey caught', value: count(caught), details: killers.map((id) => [`By ${NAMES[id].plural.toLowerCase()}`, count(causes[id] ?? 0)]), note: `Total, ${span}.` },
       { id: 'change', label: 'Births and deaths', value: `+${count(sum(log.each('birth')))} / −${count(sum(log.each('death')))}`, details: [], note: `Total, ${span}.` },
       { id: 'growth', label: 'Grass grown', value: percent(log.total('grown') / most), details: [], chart: log.hourly('grown'), note: `Of the most the land can carry, ${span}.` },
       { id: 'eaten', label: 'Grass eaten', value: percent(log.total('grazed') / most), details: [], chart: log.hourly('grazed'), note: `Of the most the land can carry, ${span}.` },
@@ -241,7 +250,7 @@ export function buildReport(world, survey, log) {
     { id: 'forest', name: 'Forest', headline: () => `${count(land.filter((c) => isAlive(c.tree) && c.tree.growth > 0).length)} trees`, rows: forest },
     { id: 'vegetation', name: 'Vegetation', headline: () => { const g = grassState(); return `${percent(g.most ? g.total / g.most : 0)} grass`; }, rows: vegetation },
     { id: 'water', name: 'Water', headline: () => (weather.type === 'drought' ? 'Drought' : percent((water.level - WATER.lowest) / (WATER.highest - WATER.lowest))), rows: waterRows },
-    { id: 'environment', name: 'Environment', headline: () => `${seasonOf(clock.day).name}, ${weatherName(weather).toLowerCase()}`, rows: environment },
+    { id: 'environment', name: 'Environment', headline: () => `${seasonOf(clock.day, world).name}, ${weatherName(weather).toLowerCase()}`, rows: environment },
     { id: 'activity', name: 'Activity', headline: () => `${count(alive.filter((o) => o.state === 'eat').length)} eating`, rows: activity },
   ];
 }

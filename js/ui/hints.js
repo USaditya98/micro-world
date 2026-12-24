@@ -1,0 +1,100 @@
+import { isSnowing } from '../simulation/weather.js';
+import { setIcon } from './icons.js';
+import { isTouch, wording } from './touch.js';
+
+// Short tips that come up one at a time, when they are of use. Each is shown once, and
+// closing it, or doing what it says, puts it away for good.
+const KEY = 'micro-world-hints';
+// Seconds before the first tip, between tips, and that each one stays.
+const FIRST = 6, PAUSE = 35, STAYS = 16;
+
+// when: the moment for it. done: the player has found out already.
+const HINTS = [
+  { id: 'look', text: isTouch ? 'Drag to look around, and pinch to zoom in.' : 'Drag to look around, and scroll to zoom in.', when: () => true },
+  { id: 'select', text: 'Click an animal to see how it is doing.', when: () => true, done: (s) => s.selected },
+  { id: 'follow', text: 'Use the target button on the card to follow this animal with the camera.', when: (s) => s.selected && !s.following, done: (s) => s.following },
+  { id: 'fog', text: 'Fog gathers on clear, still nights and lifts as the morning warms.', when: ({ world }) => world.weather.fog > 0.4 && world.clock.hour >= 5 && world.clock.hour <= 9 },
+  { id: 'slow', text: 'Pick 0.25× or 0.5× to watch a hunt or a storm in slow motion.', when: ({ world }) => world.speed >= 1 && world.organisms.some((o) => o.alive && o.state === 'hunt'), done: ({ world }) => world.speed < 1 },
+  { id: 'ground', text: 'Click the ground, a tree or a lake to see its soil, health or water.', when: ({ world }) => world.clock.tick > 30, done: (s) => s.ground },
+  { id: 'dashboard', text: isTouch ? 'The chart button shows how the whole ecosystem is doing.' : 'Press D to see how the whole ecosystem is doing.', when: ({ world }) => world.clock.tick > 40, done: (s) => s.dashboard },
+  { id: 'hungry', text: 'Many animals are hungry. Blueprint Mode shows where the grass is.', when: ({ world }) => { const alive = world.organisms.filter((o) => o.alive); return alive.length > 10 && alive.filter((o) => o.hunger > 75).length > alive.length * 0.25; } },
+  { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
+  { id: 'snow', text: 'In the snow, animals leave tracks and drink where the ice is open.', when: ({ world }) => isSnowing(world.weather) && world.weather.snow > 0.2 },
+  { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.weather.type === 'drought' },
+  { id: 'counts', text: 'Click a species in the top bar for its graph over time.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },
+  { id: 'blueprint', text: isTouch ? 'The layers button colours the map by grass, water, food and more.' : 'Press B to colour the map by grass, water, food and more.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.blueprint },
+  { id: 'god', text: 'The pencil button lets you add animals, plant trees and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },
+  { id: 'save', text: 'The disk button keeps a copy of your world that you can come back to.', when: ({ world }) => world.clock.day >= 5 },
+  { id: 'soil', text: 'Droppings, leaves and bodies feed the soil, and mushrooms work fastest where it is warm and damp.', when: ({ world }) => world.clock.day >= 7 },
+];
+
+export function createHints({ root, state }) {
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* Shown again, at worst. */ }
+  const seen = new Set(Array.isArray(saved.seen) ? saved.seen : []);
+  let off = saved.off === true;
+  let current = null, left = 0, wait = FIRST, last = 0;
+  const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ seen: [...seen], off })); } catch { /* Not essential. */ } };
+
+  const text = document.createElement('p');
+  text.setAttribute('role', 'status');
+  const close = document.createElement('button');
+  close.type = 'button';
+  setIcon(close, 'close', 'Close this tip');
+  root.append(text, close);
+  root.hidden = true;
+
+  function putAway() {
+    if (!current) return;
+    seen.add(current.id);
+    keep();
+    current = null;
+    root.hidden = true;
+    wait = PAUSE;
+  }
+  close.addEventListener('click', putAway);
+
+  // now is in milliseconds. busy: something else needs the space.
+  function update(now, { running, busy }) {
+    const passed = Math.min(0.5, (now - last) / 1000);
+    last = now;
+    if (off) return;
+    if (current) {
+      root.hidden = busy;
+      if (busy) return;
+      left -= passed;
+      if (left <= 0 || current.done?.(state())) putAway();
+      return;
+    }
+    if (!running || busy) return;
+    wait -= passed;
+    if (wait > 0) return;
+    // Looks again in a moment when nothing fits.
+    wait = 1;
+    const about = state();
+    for (const hint of HINTS) {
+      if (seen.has(hint.id)) continue;
+      if (hint.done?.(about)) { seen.add(hint.id); continue; }
+      if (!hint.when(about)) continue;
+      current = hint;
+      left = STAYS;
+      text.textContent = wording(hint.text);
+      root.hidden = false;
+      return;
+    }
+  }
+
+  return {
+    update,
+    get isOn() { return !off; },
+    // Turning tips on again starts them from the beginning.
+    toggle() {
+      off = !off;
+      if (!off) seen.clear();
+      current = null;
+      root.hidden = true;
+      wait = FIRST;
+      keep();
+    },
+  };
+}

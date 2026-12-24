@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRng } from '../js/core/rng.js';
@@ -140,7 +141,7 @@ test('a forest renews itself for four years without walling animals in', () => {
   }
   assert.ok(fewest > 0.06 && most < 0.3, `cover ${fewest} to ${most}`);
   assert.ok(living(world).filter((t) => !first.has(t)).length > 40, 'new trees');
-  for (const kind of Object.keys(TREES)) assert.ok(living(world).some((t) => t.kind === kind), kind);
+  for (const kind of HOME.trees) assert.ok(living(world).some((t) => t.kind === kind), kind);
   assert.ok(mean(living(world), (t) => t.health) > 50);
   // Compared with what is dry now, since the shore moves with the water.
   const open = world.cells.filter((_, i) => isWalkable(world, i % world.size, Math.floor(i / world.size))).length;

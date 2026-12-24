@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { LAND } from '../data/land.js';
+import { biomeOf } from '../data/biomes.js';
+import { landOf } from '../data/land.js';
 import { seasonOf } from '../simulation/weather.js';
 import { cellAt, index, inside, isDamp } from '../world/grid.js';
 import { contactUniforms } from './contact.js';
@@ -8,7 +9,7 @@ import { lightUnderwater } from './water-light.js';
 // The underside of the land.
 export const BASE = -1.6;
 const color = (hex) => new THREE.Color(hex);
-const COLORS = {
+const FOREST_COLORS = {
   soil: color('#8d6847'),
   richSoil: color('#6a4730'),
   poorSoil: color('#b3946a'),
@@ -27,6 +28,8 @@ const COLORS = {
   topsoil: color('#70492f'),
   bedrock: color('#4e3629'),
 };
+// Each biome has ground of its own colours, and the rest as in the forest.
+const coloursFor = (world) => ({ ...FOREST_COLORS, ...Object.fromEntries(Object.entries(biomeOf(world).look.ground).map(([part, hex]) => [part, color(hex)])) });
 
 // Shared by every rebuild, so editing the land never recompiles a shader.
 const SIDES = lightUnderwater(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
@@ -113,6 +116,7 @@ function meshFrom(positions, colors, material) {
 }
 
 export function createTerrain(world) {
+  const LAND = landOf(world), COLORS = coloursFor(world);
   const n = world.size;
   const half = n / 2;
   const h = (x, y) => world.heights[y * (n + 1) + x];
@@ -185,7 +189,7 @@ export function createTerrain(world) {
   const update = () => {
     const dry = dryness(world.weather);
     const snow = world.weather.snow * 0.85;
-    const line = LAND.snowLine - SNOW_DROPS[seasonOf(world.clock.day).id];
+    const line = LAND.snowLine - SNOW_DROPS[seasonOf(world.clock.day, world).id];
     land.forEach(({ x, y }, k) => {
       const i = index(world, x, y);
       const cell = world.cells[i];

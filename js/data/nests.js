@@ -1,12 +1,15 @@
+import { NATIVE_ANIMALS } from './natives.js';
+
 // Homes that animals build, and how they live around them. Distances are in
 // squares and times in hours. Deer and goats build nothing: they keep to a herd.
 export const NESTS = {
   // inside: animals at home are out of sight and out of reach.
   rabbit: { name: 'Burrow', plural: 'Burrows', inside: true, members: 8, hours: 8, range: 9, apart: 4 },
+  // backed: only beside a tree or rock.
   // apart also keeps rival families at a distance, so it sets the territory.
-  fox: { name: 'Den', plural: 'Dens', inside: true, members: 6, hours: 14, range: 14, apart: 10, territory: 7 },
+  fox: { name: 'Den', plural: 'Dens', inside: true, backed: true, members: 6, hours: 14, range: 14, apart: 10, territory: 7 },
   owl: { name: 'Nest', plural: 'Nests', inside: false, tree: true, members: 4, hours: 12, range: 16, apart: 6, territory: 8 },
-  wolf: { name: 'Wolf den', plural: 'Wolf dens', inside: true, members: 6, hours: 18, range: 20, apart: 16, territory: 9 },
+  wolf: { name: 'Wolf den', plural: 'Wolf dens', inside: true, backed: true, members: 6, hours: 18, range: 20, apart: 16, territory: 9 },
 };
 
 export const LIFE = {
@@ -44,3 +47,12 @@ export const LIFE = {
   // Above this, animals look for shade.
   shadeAbove: 29,
 };
+
+// Natives of other biomes live as the species they are like. Birds of the day sleep at night.
+for (const group of Object.values(NATIVE_ANIMALS)) {
+  for (const [id, { like, niche, name, nocturnal }] of Object.entries(group)) {
+    if (NESTS[like] && !niche) NESTS[id] = { ...NESTS[like], ...(like === 'wolf' && { name: 'Den', plural: `${name} dens` }) };
+    LIFE.sleeps[id] = nocturnal === false ? [20, 5] : LIFE.sleeps[like];
+    LIFE.cold[id] = LIFE.cold[like];
+  }
+}

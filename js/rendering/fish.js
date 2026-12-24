@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { ball, merge } from './models.js';
+import { NATIVE_FISH_LOOKS } from './native-colours.js';
 import { surfaceHeight } from './terrain.js';
 import { cellAt, isWet } from '../world/grid.js';
 import { waterUniforms } from './water-light.js';
@@ -14,6 +16,7 @@ const tail = (size) => new THREE.ConeGeometry(0.5, 1, 4).rotateY(Math.PI / 4).ro
 const eyes = (x, y, z) => [-1, 1].map((s) => [new THREE.IcosahedronGeometry(0.035, 0), '#1b1a1c', s * x, y, z]);
 
 // Each fish is one unit long and faces +Z.
+// Relatives of these that live elsewhere are in native-colours.js.
 const MODELS = {
   minnow: {
     size: 0.33,
@@ -54,6 +57,19 @@ const MODELS = {
   },
 };
 
+const lookOf = (id) => {
+  const look = NATIVE_FISH_LOOKS[id];
+  if (!look) return { ...MODELS[id], parts: MODELS[id].parts() };
+  const { like, colours, body = [1, 1, 1], whiskers } = look;
+  const model = MODELS[like], used = [];
+  const parts = model.parts().map(([geometry, hex, x, y, z]) => {
+    if (hex !== '#1b1a1c' && !used.includes(hex)) used.push(hex);
+    return [geometry.scale(...body), hex === '#1b1a1c' ? hex : colours[used.indexOf(hex)], x * body[0], y * body[1], z * body[2]];
+  });
+  if (whiskers) for (const s of [-1, 1]) for (const turn of [0.5, 1]) parts.push([new THREE.CylinderGeometry(0.008, 0.012, 0.24, 3).rotateZ(-s * turn).rotateX(0.5), colours[0], s * 0.13, -0.08 * body[1], 0.4 * body[2]]);
+  return { size: look.size ?? model.size, tints: ['#ffffff', '#f2f2ea', '#e6ecec'], parts };
+};
+
 // Bends the body from side to side, more towards the tail, on the graphics card.
 function swimming() {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 0.55 });
@@ -77,10 +93,10 @@ const hash = (text, salt) => {
 
 export function createFishView({ onSplash }) {
   const group = new THREE.Group();
-  const kinds = {};
-  for (const id of Object.keys(FISH)) {
-    const { size, tints, parts } = MODELS[id];
-    const geometry = merge(parts());
+  let kinds = {};
+  const add = (id) => {
+    const { size, tints, parts } = lookOf(id);
+    const geometry = merge(parts);
     const swim = new THREE.InstancedBufferAttribute(new Float32Array(CAPACITY * 3), 3).setUsage(THREE.DynamicDrawUsage);
     geometry.setAttribute('swim', swim);
     const mesh = new THREE.InstancedMesh(geometry, swimming(), CAPACITY);
@@ -88,7 +104,7 @@ export function createFishView({ onSplash }) {
     mesh.frustumCulled = false;
     group.add(mesh);
     kinds[id] = { mesh, swim, size, tints: tints.map((hex) => new THREE.Color(hex)), count: 0 };
-  }
+  };
   const seen = new Map();
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
@@ -124,7 +140,7 @@ export function createFishView({ onSplash }) {
     for (const kind of Object.values(kinds)) kind.count = 0;
     for (const fish of world.fish) {
       const kind = kinds[fish.speciesId];
-      if (kind.count < CAPACITY) place(world, fish, kind, progress, time, dt);
+      if (kind?.count < CAPACITY) place(world, fish, kind, progress, time, dt);
     }
     for (const { mesh, swim, count } of Object.values(kinds)) {
       mesh.count = count;
@@ -215,5 +231,14 @@ export function createFishView({ onSplash }) {
   }
 
   return { group, update, positionOf: (id) => seen.get(id)?.position ?? null,
-    markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries(), clear: () => seen.clear() };
+    markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries(),
+    // Swaps in the fish that live where this world is.
+    setWorld(world) {
+      seen.clear();
+      const wanted = biomeOf(world).fish;
+      if (wanted.every((id) => kinds[id])) return;
+      for (const { mesh } of Object.values(kinds)) { group.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }
+      kinds = {};
+      wanted.forEach(add);
+    } };
 }

@@ -1,3 +1,4 @@
+import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { MAX_EVENTS, MAX_HISTORY } from '../js/config.js';
@@ -35,7 +36,7 @@ test('animals stay where they can be, keep to their speed and respect every limi
       if (before.has(o.id) && !pushed) assert.ok(distance(o, before.get(o.id)) <= Math.max(speed, fleeSpeed, huntSpeed));
       for (const key of ['health', 'energy', 'hunger', 'thirst']) assert.ok(o[key] >= 0 && o[key] <= 100);
     }
-    for (const s of Object.values(SPECIES)) assert.ok(alive(world, s.id).length <= s.maxPopulation);
+    for (const s of HOME.animals.map((id) => SPECIES[id])) assert.ok(alive(world, s.id).length <= s.maxPopulation);
   }
   for (const state of ['idle', 'wander', 'search_food', 'search_water', 'eat', 'drink', 'seek_mate', 'flee', 'hunt', 'rest', 'roost', 'dead']) {
     assert.ok(seen.has(state), `never saw ${state}`);
