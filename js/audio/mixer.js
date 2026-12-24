@@ -1,13 +1,38 @@
-import { WEATHER } from '../data/climate.js';
-import { isSnowing } from '../simulation/weather.js';
+import { isSnowing, windOf } from '../simulation/weather.js';
 
 const FADE = 0.7;
 
-// How loud each sound should be, from 0 to 1. Snow falls silently.
+// How loud each sound should be, from 0 to 1. Light rain is a soft patter, hard
+// rain a deep roar, and a storm rumbles underneath. Snow falls silently.
 export function levelsFor(weather, running) {
-  if (!running) return { wind: 0, rain: 0 };
-  const falling = { rain: 0.5, storm: 1 }[weather.type] ?? 0;
-  return { wind: WEATHER[weather.type].wind, rain: isSnowing(weather) ? 0 : falling };
+  if (!running) return { wind: 0, rain: 0, patter: 0, roar: 0, rumble: 0 };
+  const rain = isSnowing(weather) ? 0 : weather.rain;
+  return {
+    wind: windOf(weather),
+    rain,
+    patter: rain && Math.min(1, 0.35 + rain) * (1 - Math.max(0, rain - 0.6)),
+    roar: Math.max(0, (rain - 0.35) / 0.65) ** 1.3,
+    rumble: weather.type === 'storm' && rain ? rain : 0,
+  };
+}
+
+// A few seconds of single drops, each a very short tick, played round and round.
+function dropsOn(context) {
+  const rate = context.sampleRate;
+  const buffer = context.createBuffer(1, rate * 7, rate);
+  const samples = buffer.getChannelData(0);
+  for (let k = 0; k < 420; k++) {
+    const from = Math.floor(Math.random() * (samples.length - rate * 0.02));
+    const loud = 0.15 + Math.random() ** 3 * 0.85;
+    const fade = rate * (0.0015 + Math.random() * 0.004);
+    const pitch = (1500 + Math.random() * 2600) * 2 * Math.PI / rate;
+    for (let i = 0; i < fade * 5; i++) samples[from + i] += Math.sin(i * pitch) * Math.exp(-i / fade) * loud;
+  }
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.start();
+  return source;
 }
 
 // Wind, rain and thunder are all shaped from the same few seconds of noise, so
@@ -60,46 +85,82 @@ export function createMixer(context) {
     return band;
   });
 
-  const rain = gain(0);
-  rain.connect(weather);
-  play(1, 0.9).connect(filter('highpass', 1100)).connect(filter('lowpass', 6500)).connect(gain(0.5)).connect(rain);
-  play(0.6, 2.3).connect(filter('bandpass', 500, 0.5)).connect(gain(0.35)).connect(rain);
+  const layer = (...chain) => {
+    const volume = gain(0);
+    chain.reduce((from, to) => from.connect(to)).connect(volume);
+    volume.connect(weather);
+    return volume;
+  };
+  // Light rain: a thin hiss under single drops on leaves.
+  const hiss = layer(play(1, 0.9), filter('highpass', 2400), filter('lowpass', 7500));
+  const drops = layer(dropsOn(context), filter('bandpass', 2600, 0.6));
+  // Hard rain: a broad, deep roar that swells and falls.
+  const roar = layer(play(0.8, 2.3), filter('lowpass', 2600), filter('highpass', 180));
+  const swell = gain(1);
+  roar.disconnect();
+  roar.connect(swell).connect(weather);
+  drift(swell.gain, 0.11, 0.18);
+  // Storms: a low rumble that is felt more than heard.
+  const rumble = layer(play(0.35, 3.1), filter('lowpass', 95));
 
   function set(levels) {
     const now = context.currentTime;
     // Loudness rises faster than strength, so a breeze stays in the background.
     wind.gain.setTargetAtTime(levels.wind ** 1.5 * 0.95, now, FADE);
-    rain.gain.setTargetAtTime(levels.rain * 0.2, now, FADE);
+    hiss.gain.setTargetAtTime(levels.patter * 0.05, now, FADE);
+    drops.gain.setTargetAtTime(levels.patter * 0.5, now, FADE);
+    roar.gain.setTargetAtTime(levels.roar * 0.2, now, FADE);
+    rumble.gain.setTargetAtTime(levels.rumble * 0.5, now, FADE);
     // Stronger wind also whistles higher.
     windTones.forEach((band, i) => band.frequency.setTargetAtTime([260, 480][i] * (1 + levels.wind * 0.7), now, FADE));
   }
 
-  function thunder(delay) {
+  // distance runs from 0 (close) to 1 (far). Close thunder cracks and is loud. Far
+  // thunder comes later, lower and softer, and rolls on for longer.
+  function thunder(delay, distance) {
     const start = context.currentTime + delay;
+    const near = 1 - distance;
+    const loud = 0.35 + near * 0.75;
+    if (near > 0.55) crack(start, (near - 0.55) * 2);
     const source = context.createBufferSource();
     source.buffer = noise;
     source.playbackRate.value = 0.5 + Math.random() * 0.25;
     const tone = filter('lowpass', 420);
-    tone.frequency.setValueAtTime(420, start);
+    tone.frequency.setValueAtTime(180 + near * 320, start);
     tone.frequency.exponentialRampToValueAtTime(70, start + 2.5);
     const volume = gain(0);
     volume.gain.setValueAtTime(0, start);
-    volume.gain.linearRampToValueAtTime(4, start + 0.06);
+    volume.gain.linearRampToValueAtTime(4 * loud, start + 0.06 + distance * 0.5);
     // Loud, because the filter leaves only the deep part of the noise.
     // A few uneven rolls while it dies away.
-    let at = start + 0.06;
-    for (const level of [1.6, 2.8, 1.1, 1.8]) {
-      at += 0.2 + Math.random() * 0.35;
-      volume.gain.linearRampToValueAtTime(level, at);
+    let at = start + 0.06 + distance * 0.5;
+    for (const level of [1.6, 2.8, 1.1, 1.8, 0.9]) {
+      at += (0.2 + Math.random() * 0.35) * (1 + distance);
+      volume.gain.linearRampToValueAtTime(level * loud, at);
     }
     volume.gain.exponentialRampToValueAtTime(0.001, at + 2.2);
+    source.loop = true;
     source.connect(tone).connect(volume).connect(weather);
     source.start(start, Math.random() * 0.5);
     source.stop(at + 2.3);
   }
 
+  // The sharp edge of a strike close by.
+  function crack(start, level) {
+    const source = context.createBufferSource();
+    source.buffer = noise;
+    const volume = gain(0);
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(0.5 * level, start + 0.008);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+    source.connect(filter('bandpass', 1500, 0.4)).connect(volume).connect(weather);
+    source.start(start, Math.random() * 3);
+    source.stop(start + 0.4);
+  }
+
   return {
     output: master,
+    nature: weather,
     set,
     thunder,
     setVolume: (value) => weather.gain.setTargetAtTime(value, context.currentTime, 0.05),

@@ -1,5 +1,6 @@
 // Balancing values, not biology. Rates are per tick (one simulated hour), ages
-// and durations are in hours, and distances are in cells.
+// and durations are in hours, and distances are in cells. body is the nutrients
+// that a grown animal returns to the soil.
 const DAY = 24;
 
 export const SPECIES = {
@@ -10,6 +11,7 @@ export const SPECIES = {
     diet: { grass: true, prey: [] },
     startCount: 30,
     maxPopulation: 140,
+    body: 0.25,
 
     lifespan: 40 * DAY,
     maturity: 5 * DAY,
@@ -35,10 +37,10 @@ export const SPECIES = {
     mateRadius: 12,
     // No breeding with this many of the same species within the radius.
     crowdRadius: 5,
-    crowdLimit: 5,
+    crowdLimit: 10,
     // Average grass needed on the land around a pair before they breed.
     pastureRadius: 3,
-    pasture: 0.3,
+    pasture: 0.36,
     gestation: 3 * DAY,
     litter: [2, 5],
     breedingRest: 4 * DAY,
@@ -50,6 +52,7 @@ export const SPECIES = {
     diet: { grass: true, prey: [] },
     startCount: 6,
     maxPopulation: 26,
+    body: 1.2,
 
     lifespan: 90 * DAY,
     maturity: 12 * DAY,
@@ -89,6 +92,7 @@ export const SPECIES = {
     diet: { grass: false, prey: ['rabbit'], young: ['deer'] },
     startCount: 6,
     maxPopulation: 10,
+    body: 0.6,
 
     lifespan: 60 * DAY,
     maturity: 10 * DAY,
@@ -113,9 +117,9 @@ export const SPECIES = {
 
     mateRadius: 40,
     crowdRadius: 8,
-    crowdLimit: 3,
+    crowdLimit: 4,
     // Breeds only while there is at least this much prey for each predator.
-    preyPerPredator: 16,
+    preyPerPredator: 13,
     gestation: 6 * DAY,
     litter: [1, 3],
     breedingRest: 15 * DAY,
@@ -127,6 +131,7 @@ export const SPECIES = {
     diet: { grass: false, prey: ['rabbit'] },
     startCount: 3,
     maxPopulation: 5,
+    body: 0.25,
     // Crosses water and trees, sleeps in a tree by day and hunts by night.
     flies: true,
     nocturnal: true,
@@ -181,10 +186,10 @@ export const BODY = {
 
 export const GRASS = {
   id: 'grass',
-  growth: 0.06,
+  growth: 0.066,
   // A grazed cell keeps its roots, so it can always recover.
   roots: 0.04,
   edibleAt: 0.3,
   // Rabbits in grass this tall are only noticed from half as far away.
-  coverAt: 0.45,
+  coverAt: 0.4,
 };

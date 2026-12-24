@@ -1,3 +1,4 @@
+import { wording } from './touch.js';
 import { LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { goalOf, goalTarget, isLastLevel } from '../simulation/levels.js';
@@ -83,7 +84,7 @@ export function createLevelPanel({ button, panel }) {
     button.classList.toggle('done', levels.ready);
     let text = advice(world, goal);
     if (levels.ready) {
-      text = next ? `Click a glowing square to add land there. ${SPECIES[next.unlocks].plural} will move in.` : 'Your forest is whole. Keep it going for as long as you like.';
+      text = next ? wording(`Click a glowing square to add land there. ${SPECIES[next.unlocks].plural} will move in.`) : 'Your forest is whole. Keep it going for as long as you like.';
     } else if (!text && next) text = `Next: more land and ${plural(next.unlocks)}.`;
     if (tip.textContent !== text) tip.textContent = text;
     return undefined;

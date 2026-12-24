@@ -30,17 +30,22 @@
         <span id="clock"></span>
         <span id="weather"></span>
       </div>
-      <div class="cluster">
+      <div class="cluster" id="menu-bar" role="group" aria-label="Menu">
         <span id="save" role="status"></span>
+        <button type="button" id="saves-button"></button>
         <button type="button" id="music"></button>
         <button type="button" id="sound"></button>
+        <button type="button" id="dashboard-button" aria-pressed="false"></button>
+        <button type="button" id="blueprint-button" aria-pressed="false"></button>
         <button type="button" id="edit" aria-pressed="false"></button>
-        <button type="button" id="new"></button>
+        <button type="button" id="home"></button>
       </div>
     </header>
 
     <div id="cards">
       <section class="panel" id="goal" aria-label="Level goal" hidden></section>
+
+      <section class="panel" id="dashboard" aria-label="Ecosystem dashboard" hidden></section>
 
       <section class="panel" id="population" aria-label="Population graph" hidden></section>
 
@@ -52,7 +57,7 @@
         </div>
         <p id="state"></p>
         <p id="about"></p>
-        <div class="stats">
+        <div class="stats" id="animal-stats">
           <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
           <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
           <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
@@ -60,21 +65,17 @@
         </div>
       </section>
 
+      <section class="panel" id="soil" aria-label="Soil" hidden></section>
+
+      <section class="panel" id="blueprint" aria-label="Blueprint Mode" hidden></section>
+
       <section class="panel" id="god-mode" aria-label="God Mode" hidden></section>
     </div>
   </div>
 
-  <dialog id="confirm" aria-labelledby="confirm-title">
-    <form method="dialog">
-      <h2 id="confirm-title">Create a new world?</h2>
-      <p><strong>Levels</strong> starts small, with only rabbits. Reach goals to add land and unlock animals. <strong>Free play</strong> gives you the whole forest and every animal.</p>
-      <p>Either one replaces your current forest. You can't undo it.</p>
-      <div class="actions">
-        <button value="cancel">Keep this world</button>
-        <button value="free">Free play</button>
-        <button value="levels" class="primary">Start levels</button>
-      </div>
-    </form>
-  </dialog>
+  <dialog id="saves" aria-labelledby="saves-title"></dialog>
+
+  <main id="start" aria-label="Start screen" hidden></main>
+  <div id="veil" aria-hidden="true"></div>
 </body>
 </html>

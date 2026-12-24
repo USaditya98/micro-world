@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 11;
 export const WORLD_SIZE = 40;
 export const WATER_LEVEL = 0.6;
 
@@ -13,6 +13,3 @@ export const MAX_EVENTS = 100;
 // Population is sampled every few hours for the graph.
 export const HISTORY_EVERY = 6;
 export const MAX_HISTORY = 240;
-
-// How long a dead animal stays visible.
-export const REMAINS_HOURS = 12;

@@ -1,4 +1,5 @@
 import { CLIMATE, SEASON_DAYS, SEASONS, WEATHER } from '../data/climate.js';
+import { RAIN } from '../data/rain.js';
 
 export const createWeather = () => ({
   type: 'sunny',
@@ -8,6 +9,11 @@ export const createWeather = () => ({
   temperature: 14,
   water: 1,
   snow: 0,
+  // How hard this spell of rain gets, how hard it falls now, and how wet it has
+  // left leaves and stones.
+  strength: 0,
+  rain: 0,
+  wet: 0,
 });
 
 export const seasonOf = (day) => SEASONS[Math.floor((day - 1) / SEASON_DAYS) % SEASONS.length];
@@ -15,7 +21,17 @@ export const seasonOf = (day) => SEASONS[Math.floor((day - 1) / SEASON_DAYS) % S
 const clamp = (v, max) => Math.min(max, Math.max(0, v));
 const isWet = (type) => type === 'rain' || type === 'storm';
 export const isSnowing = ({ type, temperature }) => isWet(type) && temperature < 1.5;
-export const weatherName = (weather) => (isSnowing(weather) ? 'Snow' : WEATHER[weather.type].name);
+export function weatherName(weather) {
+  if (isSnowing(weather)) return 'Snow';
+  if (weather.type !== 'rain') return WEATHER[weather.type].name;
+  return RAIN.spells.findLast((spell) => weather.strength >= spell.strength - 0.05)?.name ?? RAIN.spells[0].name;
+}
+// Too rough for birds to fly or animals to stay in the open.
+export const isSevere = (weather) => isWet(weather.type) && weather.rain >= RAIN.severe;
+// Hard rain comes with darker skies and stronger wind.
+const byRain = (from, to, { type, strength }, usual) => (type === 'rain' ? from + (to - from) * strength : usual);
+export const lightOf = (weather) => byRain(0.66, 0.38, weather, WEATHER[weather.type].light);
+export const windOf = (weather) => byRain(0.34, 0.72, weather, WEATHER[weather.type].wind);
 
 function chooseNext(season, current, rng) {
   // The same weather never simply repeats, so every change is a real one.
@@ -28,8 +44,18 @@ function chooseNext(season, current, rng) {
   return options[0][0];
 }
 
+function spellStrength(rng) {
+  let roll = rng.next() * RAIN.spells.reduce((sum, { chance }) => sum + chance, 0);
+  for (const { strength, chance } of RAIN.spells) {
+    roll -= chance;
+    if (roll < 0) return strength;
+  }
+  return RAIN.usual;
+}
+
 function change(weather, type, rng) {
   weather.type = type;
+  weather.strength = type === 'rain' ? spellStrength(rng) : type === 'storm' ? RAIN.storm : 0;
   weather.hoursLeft = rng.int(...WEATHER[type].hours);
 }
 
@@ -50,19 +76,23 @@ export function updateWeather(world, rng) {
   weather.temperature += (target - weather.temperature) * 0.15;
 
   const freezing = isSnowing(weather);
+  weather.rain += (weather.strength - weather.rain) * RAIN.building;
+  if (weather.rain < 0.01) weather.rain = 0;
+  const sunshine = clamp(weather.temperature / 15, 2) * now.light;
+  weather.wet = clamp(weather.wet + (freezing ? 0 : weather.rain * RAIN.wetting) - RAIN.drying * (0.25 + sunshine), 1);
   // Snow stores its water and gives it back as it melts.
   const melt = weather.temperature > 1.5 ? Math.min(weather.snow, 0.004 * weather.temperature) : 0;
   weather.snow = clamp(weather.snow - melt + (freezing ? 0.05 : 0), 1);
   const drying = clamp(weather.temperature / 15, 2);
   // The drier the ground, the slower it loses what is left.
-  const gained = now.water > 0 ? (freezing ? 0 : now.water) : now.water * drying * weather.water;
+  const gained = isWet(weather.type) ? (freezing ? 0 : weather.rain * RAIN.soaking) : now.water * drying * weather.water;
   weather.water = clamp(weather.water + gained + melt * 0.3, CLIMATE.maxWater);
 }
 
-export function forceWeather(world, type) {
+export function forceWeather(world, type, strength = RAIN.usual) {
   const { weather } = world;
   weather.forced = type !== null;
-  if (type) weather.type = type;
+  if (type) Object.assign(weather, { type, strength: type === 'rain' ? strength : type === 'storm' ? RAIN.storm : 0 });
   else weather.hoursLeft = 1;
 }
 

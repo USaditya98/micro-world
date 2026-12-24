@@ -1,8 +1,11 @@
 import { SAVE_VERSION } from '../config.js';
 import { WEATHER } from '../data/climate.js';
 import { BOARD, LEVELS, PIECE, START_PIECE } from '../data/levels.js';
+import { NESTS } from '../data/nests.js';
+import { FISH } from '../data/fish.js';
 import { SPECIES } from '../data/species.js';
-import { canBeAt } from './grid.js';
+import { TREES } from '../data/trees.js';
+import { canBeAt, cellAt } from './grid.js';
 
 const TYPES = new Set(['soil', 'sand', 'rock', 'water']);
 const finite = (...values) => values.every(Number.isFinite);
@@ -12,8 +15,17 @@ const isValidAnimal = (world, o) => Object.hasOwn(SPECIES, o.speciesId)
   && (o.sex === 'male' || o.sex === 'female')
   && typeof o.alive === 'boolean'
   && Array.isArray(o.path) && o.trail.length > 0
-  && finite(o.x, o.y, o.age, o.lifespan, o.health, o.energy, o.hunger, o.thirst, o.wait, o.pregnant, o.breedingRest, o.deadFor)
+  && finite(o.x, o.y, o.age, o.lifespan, o.health, o.energy, o.hunger, o.thirst, o.wait, o.pregnant, o.breedingRest, o.deadFor, o.remains)
+  && (o.mother === null || typeof o.mother === 'string') && (o.nest === null || typeof o.nest === 'string')
   && canBeAt(world, SPECIES[o.speciesId], o.x, o.y);
+
+const isValidTree = (tree) => tree === null || (Object.hasOwn(TREES, tree.kind)
+  && finite(tree.turn, tree.build, tree.age, tree.lifespan, tree.growth, tree.grew, tree.health, tree.disease, tree.dead, tree.wood));
+
+const isValidFish = (world, o) => Object.hasOwn(FISH, o.speciesId)
+  && typeof o.id === 'string' && typeof o.alive === 'boolean' && o.trail.length > 0
+  && finite(o.x, o.y, o.age, o.lifespan, o.health, o.hunger, o.breedingRest, o.deadFor)
+  && cellAt(world, o.x, o.y) !== null;
 
 const isValidLevels = ({ size, levels }) => levels === null || (size === PIECE * BOARD
   && levels.number >= 1 && levels.number <= LEVELS.length
@@ -30,13 +42,18 @@ export function isValidWorld(w) {
       && w.cells.length === w.size ** 2
       && w.heights.length === (w.size + 1) ** 2
       && w.heights.every(Number.isFinite)
-      && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.grass, c.grassMax))
+      && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.nutrients, c.litter, c.fungi, c.algae, c.puddle, c.soak, c.grass, c.grassMax) && isValidTree(c.tree))
       && finite(w.rngState, w.speed, w.nextId, w.clock.tick, w.clock.day, w.clock.hour)
       && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
-      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow)
+      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet)
+      && finite(w.water.level, w.water.shore, w.water.temperature, w.water.ice) && typeof w.water.frozen === 'boolean'
+      && finite(w.forest.warmth, w.forest.light, w.forest.storm)
+      && w.stream.every((p) => finite(...p))
+      && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)
-      && w.organisms.every((o) => isValidAnimal(w, o));
+      && w.organisms.every((o) => isValidAnimal(w, o))
+      && w.fish.every((o) => isValidFish(w, o));
   } catch {
     return false;
   }

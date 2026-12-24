@@ -19,3 +19,31 @@ export function runUntil(world, limit, check) {
   }
   return false;
 }
+
+// Turns a world into a save from before version 8, when trees never changed.
+export function asOldSave(world, version) {
+  world.version = version;
+  delete world.forest;
+  delete world.puddled;
+  delete world.nests;
+  for (const animal of world.organisms ?? []) { delete animal.nest; delete animal.mother; }
+  for (const key of ['strength', 'rain', 'wet']) if (world.weather) delete world.weather[key];
+  for (const cell of world.cells) { delete cell.puddle; delete cell.soak; }
+  // Every tree in those saves was large enough to block the way.
+  for (const cell of world.cells) if (cell.tree) cell.tree = cell.tree.growth < 0.25 ? null : { kind: cell.tree.kind, scale: 1, turn: 1 };
+  for (const sample of world.history ?? []) delete sample.trees;
+  return world;
+}
+
+// Fish, waterweed, streams and the lives of trees are made afresh when an old
+// save is opened.
+export function withoutWater(world) {
+  const { fish, stream, forest, nextId, rngState, ...rest } = structuredClone(world);
+  for (const cell of rest.cells) {
+    delete cell.algae;
+    // Old saves had no saplings, so those are not compared.
+    cell.tree = cell.tree && !(cell.tree.growth < 0.25) ? cell.tree.kind : null;
+  }
+  for (const sample of rest.history) { delete sample.fish; delete sample.trees; }
+  return rest;
+}

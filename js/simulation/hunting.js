@@ -1,6 +1,7 @@
 import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { cellAt, distance } from '../world/grid.js';
 import { approach, runFrom } from './movement.js';
+import { isInside } from './nests.js';
 import { clamp, die } from './needs.js';
 import { isAdult } from './organism.js';
 
@@ -14,7 +15,7 @@ export function nearestThreat(ctx, animal) {
   if (!threatRadius) return null;
   let threat = null;
   for (const other of ctx.predators) {
-    if (!other.alive || other.state === 'rest' || !hunts(other, animal)) continue;
+    if (!other.alive || other.state === 'rest' || other.state === 'sleep' || !hunts(other, animal)) continue;
     const d = distance(animal, other);
     // A predator that is not hunting only matters up close, or prey could never
     // drink or graze with one in the area.
@@ -34,7 +35,7 @@ export function hunt(ctx, predator) {
   const species = SPECIES[predator.speciesId];
   let prey = null;
   for (const other of ctx.living) {
-    if (!other.alive || !hunts(predator, other)) continue;
+    if (!other.alive || !hunts(predator, other) || isInside(ctx.world, other)) continue;
     const hidden = cellAt(ctx.world, other.x, other.y).grass >= GRASS.coverAt;
     const d = distance(predator, other);
     if (d <= species.perception * (hidden ? 0.5 : 1) && (!prey || d < distance(predator, prey))) prey = other;

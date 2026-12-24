@@ -1,10 +1,12 @@
 import { BODY, SPECIES } from '../data/species.js';
-import { cellAt, distance, inside, isWalkable, mainland } from '../world/grid.js';
+import { cellAt, distance, inside, isIce, isWalkable, mainland } from '../world/grid.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
+import { isShelter } from './trees.js';
 
 const ARRIVAL_HOUR = 6;
 const ARRIVAL_CHANCE = 0.15;
+const NEST_REACH = 8;
 
 function isCrowded(ctx, animal) {
   const { crowdRadius, crowdLimit } = SPECIES[animal.speciesId];
@@ -26,12 +28,21 @@ function hasPasture(ctx, animal, { pasture, pastureRadius }) {
   let land = 0, grass = 0;
   for (let y = animal.y - pastureRadius; y <= animal.y + pastureRadius; y++) {
     for (let x = animal.x - pastureRadius; x <= animal.x + pastureRadius; x++) {
-      if (!isWalkable(ctx.world, x, y)) continue;
+      if (!isWalkable(ctx.world, x, y) || isIce(ctx.world, x, y)) continue;
       land += 1;
       grass += cellAt(ctx.world, x, y).grass;
     }
   }
   return grass >= land * pasture;
+}
+
+// Birds need a tree to nest in.
+function hasNest(ctx, animal, { flies }) {
+  if (!flies) return true;
+  for (let y = animal.y - NEST_REACH; y <= animal.y + NEST_REACH; y++) {
+    for (let x = animal.x - NEST_REACH; x <= animal.x + NEST_REACH; x++) if (isShelter(cellAt(ctx.world, x, y)?.tree)) return true;
+  }
+  return false;
 }
 
 export function canBreed(ctx, animal) {
@@ -43,7 +54,8 @@ export function canBreed(ctx, animal) {
     && ctx.population[species.id] < species.maxPopulation
     && hasEnoughPrey(ctx, species)
     && hasPasture(ctx, animal, species)
-    && !isCrowded(ctx, animal);
+    && !isCrowded(ctx, animal)
+    && hasNest(ctx, animal, species);
 }
 
 // Males look for females that are ready. Returns true when it used the turn.
@@ -79,7 +91,7 @@ export function updatePregnancy(ctx, animal) {
   // are less likely to end up all male or all female.
   const offset = scarcerSex(ctx.living, species.id, rng) === 'male' ? 1 : 0;
   for (let i = 0; i < count; i++) {
-    const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female' });
+    const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female', mother: animal.id, nest: animal.nest });
     ctx.born.push(baby);
     ctx.population[species.id] += 1;
     ctx.record('birth', baby);

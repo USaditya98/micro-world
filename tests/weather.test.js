@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { RAIN } from '../js/data/rain.js';
 import { SEASON_DAYS, SEASONS, WEATHER } from '../js/data/climate.js';
 import { tick } from '../js/simulation/engine.js';
 import { forceWeather, seasonOf, weatherName } from '../js/simulation/weather.js';
@@ -87,10 +88,11 @@ test('a long drought thins out the rabbits', () => {
 });
 
 test('sound follows the weather, and stops with the simulation', () => {
-  const heard = (type, temperature = 12, running = true) => levelsFor({ type, temperature }, running);
+  const heard = (type, temperature = 12, running = true) => levelsFor({ type, temperature, strength: RAIN.usual, rain: { rain: RAIN.usual, storm: RAIN.storm }[type] ?? 0 }, running);
   assert.ok(heard('storm').wind > heard('rain').wind && heard('rain').wind > heard('sunny').wind);
   assert.ok(heard('storm').rain > heard('rain').rain);
   assert.equal(heard('sunny').rain, 0);
   assert.equal(heard('rain', -3).rain, 0, 'snow is silent');
-  assert.deepEqual(heard('storm', 12, false), { wind: 0, rain: 0 });
+  assert.ok(Object.values(heard('storm', 12, false)).every((level) => level === 0));
+  assert.ok(heard('storm').roar > heard('rain').roar && heard('storm').rumble > 0 && heard('rain').rumble === 0);
 });

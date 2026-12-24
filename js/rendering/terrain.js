@@ -1,15 +1,18 @@
 import * as THREE from 'three';
-import { WATER_LEVEL } from '../config.js';
 import { cellAt, index, inside, isDamp } from '../world/grid.js';
+import { lightUnderwater } from './water-light.js';
 
 // The underside of the land.
 export const BASE = -1.6;
 const color = (hex) => new THREE.Color(hex);
 const COLORS = {
   soil: color('#8d6847'),
+  richSoil: color('#6a4730'),
+  poorSoil: color('#b3946a'),
+  litter: color('#6f5236'),
   sand: color('#e3cd96'),
   rock: color('#8f9490'),
-  water: color('#b79f6c'),
+  water: color('#d6c08c'),
   grassLow: color('#a9b259'),
   grassHigh: color('#5f9a3f'),
   straw: color('#cdb364'),
@@ -19,10 +22,7 @@ const COLORS = {
 };
 
 // Shared by every rebuild, so editing the land never recompiles a shader.
-const LAND = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
-const WATER = new THREE.MeshStandardMaterial({
-  color: '#3f9fb0', transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.05,
-});
+const LAND = lightUnderwater(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
 
 // How parched open grass looks, from 0 to 1.
 export const dryness = ({ water }) => Math.min(1, Math.max(0, (0.5 - water) / 0.4));
@@ -56,14 +56,13 @@ export function createTerrain(world) {
   const land = [];
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (inside(world, x, y)) land.push({ x, y });
 
-  const top = [], sea = [];
+  const top = [];
   for (const { x, y } of land) {
     const square = (out, height) => {
       const p = (i, j) => [x + i - half, height(x + i, y + j), y + j - half];
       out.push(...p(0, 0), ...p(0, 1), ...p(1, 1), ...p(0, 0), ...p(1, 1), ...p(1, 0));
     };
     square(top, h);
-    square(sea, () => WATER_LEVEL);
   }
   const surface = meshFrom(top, new Array(top.length).fill(1), LAND);
   surface.receiveShadow = true;
@@ -71,7 +70,7 @@ export function createTerrain(world) {
   group.add(surface);
 
   // The cut sides that make the world look like a slab lifted out of the ground.
-  const sides = [], sideColors = [], waterSides = [];
+  const sides = [], sideColors = [];
   const wall = (out, a, b, a0, a1, b0, b1) => {
     out.push(a[0], a0, a[1], b[0], b0, b[1], b[0], b1, b[1], a[0], a0, a[1], b[0], b1, b[1], a[0], a1, a[1]);
   };
@@ -83,9 +82,6 @@ export function createTerrain(world) {
     paint(COLORS.topsoil);
     wall(sides, a, b, BASE, ha - 0.45, BASE, hb - 0.45);
     paint(COLORS.bedrock);
-    if (ha < WATER_LEVEL || hb < WATER_LEVEL) {
-      wall(waterSides, a, b, ha, Math.max(ha, WATER_LEVEL), hb, Math.max(hb, WATER_LEVEL));
-    }
   };
   for (const { x, y } of land) {
     if (!cellAt(world, x, y + 1)) edge(x, y + 1, x + 1, y + 1);
@@ -94,11 +90,6 @@ export function createTerrain(world) {
     if (!cellAt(world, x - 1, y)) edge(x, y, x, y + 1);
   }
   group.add(meshFrom(sides, sideColors, LAND));
-
-  const water = meshFrom(sea, null, WATER);
-  water.receiveShadow = true;
-  group.add(water);
-  if (waterSides.length) group.add(meshFrom(waterSides, null, WATER));
 
   const attribute = surface.geometry.getAttribute('color');
   const c = new THREE.Color();
@@ -109,11 +100,17 @@ export function createTerrain(world) {
       const i = index(world, x, y);
       const cell = world.cells[i];
       c.copy(COLORS[cell.type]);
+      if (cell.type === 'soil') {
+        // Dark where the soil is rich, pale where it is worn out.
+        const richness = Math.min(1, Math.max(-1, (cell.nutrients - 0.6) / 0.4));
+        c.lerp(richness > 0 ? COLORS.richSoil : COLORS.poorSoil, Math.abs(richness) * 0.8);
+      }
       if (cell.grassMax > 0) {
         c.lerp(COLORS.grassLow, Math.min(1, cell.grass * 3));
         c.lerp(COLORS.grassHigh, cell.grass);
         if (dry > 0 && !isDamp(world, i)) c.lerp(COLORS.straw, dry * 0.75);
       }
+      if (cell.type === 'soil') c.lerp(COLORS.litter, Math.min(0.4, cell.litter * 2.5));
       if (cell.type !== 'water') c.lerp(COLORS.snow, snow);
       // Slight per-tile variation keeps large areas from looking flat.
       const shade = 0.95 + ((x * 7 + y * 13 + x * y) % 11) * 0.009;
@@ -122,5 +119,5 @@ export function createTerrain(world) {
     attribute.needsUpdate = true;
   };
   update();
-  return { group, update, surfaces: [surface, water] };
+  return { group, update, surface };
 }

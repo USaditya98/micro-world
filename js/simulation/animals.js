@@ -1,49 +1,97 @@
+import { LIFE } from '../data/nests.js';
 import { BODY, GRASS, SPECIES } from '../data/species.js';
-import { cellAt, findPath, isLand, isShore, isWalkable } from '../world/grid.js';
+import { FOREST } from '../data/trees.js';
+import { WATER } from '../data/water.js';
+import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, streamNear } from '../world/grid.js';
 import { flee, hunt, nearestThreat } from './hunting.js';
-import { fly, travel, walk } from './movement.js';
+import { fly, runFrom, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
+import { exposure, growUp, guard, isBuilt, isDefended, isSleepTime, makeHome, nestOf, rangeOf, sleepAtHome, takeCover, tendYoung } from './nests.js';
 import { seekMate } from './reproduction.js';
+import { isShelter, isSheltered } from './trees.js';
+import { isSevere } from './weather.js';
 
-// Priorities: escape, drink or feed (whichever is more urgent), breed, rest, wander.
+// Priorities: escape, feed as young, drink or eat (whichever is more urgent), tend
+// young, breed, sleep, shelter, build a home, guard it, wander.
 export function updateBehaviour(ctx, animal) {
   const { world } = ctx;
   const species = SPECIES[animal.speciesId];
 
   const threat = nearestThreat(ctx, animal);
-  if (threat) return flee(ctx, animal, threat);
+  if (threat) return takeCover(ctx, animal, threat) || flee(ctx, animal, threat);
+  if (animal.beatenBy) {
+    animal.state = 'flee';
+    runFrom(world, animal, animal.beatenBy, species.huntSpeed ?? species.speed);
+    delete animal.beatenBy;
+    return undefined;
+  }
+  if (animal.state === 'hide' && animal.wait > 0) {
+    animal.wait -= 1;
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
+    return undefined;
+  }
+  if (growUp(ctx, animal)) return undefined;
 
-  const thirsty = animal.thirst >= species.thirstyAt || (animal.state === 'drink' && animal.thirst > 5);
+  const thirsty = animal.thirst >= species.thirstyAt || (['drink', 'eat_snow'].includes(animal.state) && animal.thirst > 5);
   const hungry = animal.hunger >= species.hungryAt || (animal.state === 'eat' && animal.hunger > species.fullAt);
   // Worn out animals catch their breath rather than crawl, unless desperate.
   const recovering = animal.state === 'rest' && animal.energy < species.tiredAt;
   if ((animal.energy <= 0 || recovering) && Math.max(animal.hunger, animal.thirst) < 95) return rest(animal, species);
 
-  if (species.nocturnal && isDay(world.clock.hour) && animal.hunger < 85) return roost(world, animal, species);
+  const severe = isSevere(world.weather);
+  const nest = nestOf(world, animal);
+  if (species.nocturnal && isDay(world.clock.hour) && animal.hunger < 85) return roost(world, animal, species, nest);
+  // Birds keep to their trees in rough weather, unless they are hungry.
+  if (species.flies && severe && animal.hunger < 65) return roost(world, animal, species, nest);
 
   // The need already being served gets a head start, so an animal that is both
   // hungry and thirsty finishes one trip instead of dithering between two.
   const committed = (...states) => (states.includes(animal.state) ? 25 : 0);
   const needs = [];
-  if (thirsty) needs.push([animal.thirst + committed('search_water', 'drink'), drink]);
+  if (thirsty) needs.push([animal.thirst + committed('search_water', 'drink', 'eat_snow'), drink]);
   if (hungry) needs.push([animal.hunger + committed('search_food', 'eat', 'hunt'), feed]);
   needs.sort((a, b) => b[0] - a[0]);
   for (const [, act] of needs) if (act(ctx, animal, species)) return undefined;
 
+  if (tendYoung(ctx, animal)) return undefined;
   if (seekMate(ctx, animal)) return undefined;
 
   if (animal.energy <= species.tiredAt || (animal.state === 'rest' && animal.energy < species.restedAt)) {
-    return rest(animal, species);
+    return sleepAtHome(ctx, animal, nest) ? undefined : rest(animal, species);
   }
-  return wander(world, animal, species, ctx.rng);
+  // Bad weather, bitter cold and great heat are waited out at home or by a tree.
+  const { temperature } = world.weather;
+  const hard = severe || exposure(world, animal) !== 0 || temperature > LIFE.shadeAbove || temperature < LIFE.cold[species.id];
+  if (hard || isSleepTime(species.id, world.clock.hour)) {
+    if (sleepAtHome(ctx, animal, nest)) return undefined;
+    if (isBuilt(nest) && nest.x === animal.x && nest.y === animal.y) return sleep(animal, species);
+    if (!hard && !species.flies) return sleep(animal, species);
+  }
+  if (hard && !species.flies) {
+    if (isSheltered(world, animal.x, animal.y)) return rest(animal, species);
+    if (travel(world, animal, 'shelter', (x, y) => isSheltered(world, x, y), 10)) return undefined;
+  }
+  if (makeHome(ctx, animal) || guard(ctx, animal, nest)) return undefined;
+  return wander(ctx, animal, species, nest);
+}
+
+function sleep(animal, species) {
+  rest(animal, species);
+  animal.state = 'sleep';
 }
 
 const isDay = (hour) => hour >= 6 && hour < 19;
 
 // Heads for the nearest tree and sleeps there, or on the ground if none is left.
-function roost(world, animal, species) {
-  if (cellAt(world, animal.x, animal.y)?.tree) return rest(animal, species);
-  const perch = nearestCell(world, animal, (cell) => cell.tree)
+function roost(world, animal, species, nest) {
+  if (isBuilt(nest)) {
+    if (nest.x === animal.x && nest.y === animal.y) return rest(animal, species);
+    animal.state = 'roost';
+    animal.path = [];
+    return fly(animal, nest, species.speed);
+  }
+  if (cellAt(world, animal.x, animal.y)?.tree?.growth >= FOREST.shelter) return rest(animal, species);
+  const perch = nearestCell(world, animal, (cell) => isShelter(cell.tree))
     ?? nearestCell(world, animal, (cell) => cell.type !== 'water');
   if (!perch || (perch.x === animal.x && perch.y === animal.y)) return rest(animal, species);
   animal.state = 'roost';
@@ -69,14 +117,25 @@ function rest(animal, species) {
 
 function drink(ctx, animal) {
   const { world } = ctx;
-  if (isShore(world, animal.x, animal.y)) {
+  const iced = world.water.frozen && streamNear(world, animal.x, animal.y, 3) === null;
+  const ready = isShore(world, animal.x, animal.y) && !isIce(world, animal.x, animal.y);
+  // Snow is close at hand, though it quenches thirst slowly.
+  if (world.water.frozen && !ready && world.weather.snow >= WATER.snowDeep) {
+    animal.state = 'eat_snow';
+    animal.path = [];
+    animal.thirst = clamp(animal.thirst - WATER.snowDrink);
+    return true;
+  }
+  if (ready) {
     animal.state = 'drink';
     animal.path = [];
-    animal.thirst = clamp(animal.thirst - BODY.drinkPerHour);
+    const amount = BODY.drinkPerHour * (iced ? WATER.iceDrinking : 1);
+    ctx.report('drunk', Math.min(animal.thirst, amount));
+    animal.thirst = clamp(animal.thirst - amount);
     animal.energy = clamp(animal.energy + BODY.pauseEnergy);
     return true;
   }
-  return travel(world, animal, 'search_water', (x, y) => isShore(world, x, y));
+  return travel(world, animal, 'search_water', (x, y) => isShore(world, x, y) && !isIce(world, x, y));
 }
 
 function feed(ctx, animal, species) {
@@ -92,6 +151,7 @@ function feed(ctx, animal, species) {
     animal.path = [];
     const bite = Math.min(species.biteSize, here.grass);
     here.grass -= bite;
+    ctx.report('grazed', bite);
     animal.hunger = clamp(animal.hunger - bite * species.hungerPerGrass);
     animal.energy = clamp(animal.energy + BODY.pauseEnergy);
     return true;
@@ -99,7 +159,8 @@ function feed(ctx, animal, species) {
   return animal.hunger >= species.hungryAt && travel(world, animal, 'search_food', edible, species.perception);
 }
 
-function wander(world, animal, species, rng) {
+function wander(ctx, animal, species, nest) {
+  const { world, rng } = ctx;
   if (animal.state === 'wander' && animal.path.length) {
     if (!species.flies) return walk(world, animal, species.speed);
     const [goal] = animal.path;
@@ -117,6 +178,14 @@ function wander(world, animal, species, rng) {
   // Predators range further, which is how they come across new prey.
   const reach = species.diet.prey.length ? 9 : 4;
   const target = { x: animal.x + rng.int(-reach, reach), y: animal.y + rng.int(-reach, reach) };
+  // Animals that have strayed too far turn back, and nobody strolls into a
+  // rival's territory.
+  const range = animal.state === 'idle' ? rangeOf(ctx, animal, nest) : null;
+  if (range && distance(animal, range) > range.reach) {
+    target.x = animal.x + Math.sign(range.x - animal.x) * rng.int(1, reach);
+    target.y = animal.y + Math.sign(range.y - animal.y) * rng.int(1, reach);
+  }
+  if (isDefended(world, animal, target.x, target.y) && !isDefended(world, animal, animal.x, animal.y)) return undefined;
   if (animal.state === 'idle' && species.flies && cellAt(world, target.x, target.y)) {
     animal.state = 'wander';
     animal.path = [target];

@@ -1,24 +1,33 @@
+import { FISH } from '../data/fish.js';
+import { TREES } from '../data/trees.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor } from '../world/editor.js';
 import { setIcon } from './icons.js';
+import { isTouch, wording } from './touch.js';
 
 const GROUPS = [
   ['Animals', [['rabbit', 'Rabbit'], ['deer', 'Deer'], ['fox', 'Fox'], ['owl', 'Owl']]],
-  ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine']]],
+  ['Fish', [['minnow', 'Minnow'], ['carp', 'Carp'], ['perch', 'Perch']]],
+  ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine'], ['birch', 'Birch'], ['willow', 'Willow']]],
   ['Ground', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]],
   ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
 // null hands the weather back to the seasons.
-const WEATHERS = [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Rain', 'rain'], ['Storm', 'storm'], ['Drought', 'drought']];
+const WEATHERS = [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Drizzle', 'rain', 0.2], ['Rain', 'rain', 0.62], ['Downpour', 'rain', 0.88], ['Storm', 'storm'], ['Drought', 'drought']];
 const HINTS = {
   rabbit: 'Click open land to add a rabbit.',
   deer: 'Click open land to add a deer.',
   fox: 'Click open land to add a fox.',
   owl: 'Click anywhere to add an owl. Owls hunt at night.',
+  minnow: 'Click water to add a minnow.',
+  carp: 'Click water to add a carp.',
+  perch: 'Click water to add a perch. Perch hunt minnows.',
   grass: 'Drag to sow grass.',
   oak: 'Drag across soil to plant oaks.',
   pine: 'Drag across soil to plant pines.',
+  birch: 'Drag across soil to plant birches. They grow fast and love light.',
+  willow: 'Drag across soil to plant willows. They need wet ground.',
   soil: 'Drag to lay bare soil.',
   sand: 'Drag to lay sand.',
   rock: 'Drag to lay rock. Animals walk around it.',
@@ -27,7 +36,8 @@ const HINTS = {
   remove: 'Click or drag over animals, trees and rocks.',
 };
 const ANIMALS = ['rabbit', 'deer', 'fox', 'owl'];
-const SINGLE_CELL = [...ANIMALS, 'oak', 'pine'];
+const FISHES = Object.keys(FISH);
+const SINGLE_CELL = [...ANIMALS, ...FISHES, ...Object.keys(TREES)];
 const SCULPT_EVERY_MS = 60;
 const REACH_ANIMAL_PX = 18;
 
@@ -37,12 +47,15 @@ const button = (label, onClick) => {
   return node;
 };
 
+// A stroke this short before a second finger lands was not meant as one.
+const SLIP_MS = 350;
+
 // The editing panel and mouse tools. onEdited runs whenever the world changes,
 // and onStroke once a whole edit is finished.
 export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeather, onToggle }) {
   let world = null, editor = null;
   let on = false, tool = 'rabbit', radius = 1;
-  let pointer = null, painting = false, lastCell = null, lastSculpt = 0;
+  let pointer = null, painting = false, lastCell = null, lastSculpt = 0, strokeAt = 0;
 
   const hint = Object.assign(document.createElement('p'), { className: 'hint' });
   hint.setAttribute('role', 'status');
@@ -81,17 +94,17 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     sizes.push([node, value]);
     return node;
   }));
-  const weathers = WEATHERS.map(([text, type]) => {
+  const weathers = WEATHERS.map(([text, type, strength]) => {
     const node = button(text, () => {
-      onWeather(type);
+      onWeather(type, strength);
       onStroke();
       refresh(type ? `${text} until you choose Natural.` : 'The weather follows the seasons again.');
     });
-    return [node, type];
+    return [node, type, strength];
   });
   row('Weather', weathers.map(([node]) => node));
   panel.lastElementChild.lastElementChild.className = 'grid';
-  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: 'Right-drag to rotate the view.' }));
+  panel.append(Object.assign(document.createElement('p'), { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' }));
 
   function choose(id) {
     tool = id;
@@ -111,10 +124,10 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
       node.disabled = SINGLE_CELL.includes(tool);
     }
     const { weather } = world ?? {};
-    for (const [node, type] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null)));
+    for (const [node, type, strength] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null) && (strength === undefined || Math.abs(strength - weather.strength) < 0.05)));
     undoButton.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
-    hint.textContent = message ?? HINTS[tool];
+    hint.textContent = message ?? wording(HINTS[tool]);
     hint.classList.toggle('problem', Boolean(message));
   }
 
@@ -134,7 +147,10 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     if (ANIMALS.includes(tool)) {
       problem = editor.placeAnimal(tool, cell.x, cell.y);
       ground = false;
-    } else if (tool === 'oak' || tool === 'pine') problem = editor.plantTree(tool, cell.x, cell.y);
+    } else if (FISHES.includes(tool)) {
+      problem = editor.placeFish(tool, cell.x, cell.y);
+      ground = false;
+    } else if (tool in TREES) problem = editor.plantTree(tool, cell.x, cell.y);
     else if (tool === 'raise') problem = editor.sculpt(cell.x, cell.y, radius, 1);
     else if (tool === 'lower') problem = editor.sculpt(cell.x, cell.y, radius, -1);
     else if (tool === 'remove') problem = editor.clear(cells);
@@ -150,11 +166,22 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     if (editor.commit()) {
       onStroke();
       refresh();
+      return true;
     }
+    return false;
   }
 
   canvas.addEventListener('pointerdown', (event) => {
     if (!on || event.button !== 0) return;
+    // A second finger moves the view, so whatever the first one just did is undone.
+    if (event.pointerType === 'touch' && !event.isPrimary) {
+      const slipped = painting && performance.now() - strokeAt < SLIP_MS;
+      const changed = finish();
+      if (slipped && changed) step('undo');
+      pointer = null;
+      return;
+    }
+    strokeAt = performance.now();
     pointer = [event.clientX, event.clientY];
     editor.begin();
     painting = true;
@@ -172,10 +199,10 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     lastCell = cell;
     lastSculpt = performance.now();
     refresh(problem);
-    if (ANIMALS.includes(tool)) finish();
+    if (ANIMALS.includes(tool) || FISHES.includes(tool)) finish();
     return undefined;
   });
-  canvas.addEventListener('pointermove', (event) => { pointer = [event.clientX, event.clientY]; });
+  canvas.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' || painting) pointer = [event.clientX, event.clientY]; });
   canvas.addEventListener('pointerleave', () => { if (!painting) pointer = null; });
   window.addEventListener('pointerup', finish);
   window.addEventListener('pointercancel', finish);

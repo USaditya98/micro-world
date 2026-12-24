@@ -1,22 +1,35 @@
+import { createForest } from './forest.js';
 import { createMixer, levelsFor } from './mixer.js';
 import { createMusic } from './music.js';
 
 const KEYS = { weather: 'micro-world-muted', music: 'micro-world-music-muted' };
+const VOLUME_KEYS = { weather: 'micro-world-volume', music: 'micro-world-music-volume' };
+// Volumes run from 0 to 100. At this one, sounds play as they were mixed.
+const NORMAL_VOLUME = 70;
 
 const stored = (key) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key, value) => { try { localStorage.setItem(key, value); } catch { /* Lasts until the page closes. */ } };
 
-// Quiet music throughout, and weather while the simulation runs. Each can be
+// Quiet music throughout, and nature sounds while the simulation runs. Each can be
 // muted by itself, and both choices are remembered.
 export function createSound() {
   let context = null;
   let mixer = null;
   let music = null;
+  let forest = null;
   let last = '';
   let running = false;
   const weatherMuted = stored(KEYS.weather) === 'yes';
   // One button used to mute everything, so that choice still counts for music.
   const muted = { weather: weatherMuted, music: (stored(KEYS.music) ?? (weatherMuted ? 'yes' : 'no')) === 'yes' };
+  const volumes = Object.fromEntries(Object.entries(VOLUME_KEYS).map(([kind, key]) => {
+    const saved = stored(key);
+    const value = Number(saved);
+    return [kind, saved !== null && value >= 0 && value <= 100 ? value : NORMAL_VOLUME];
+  }));
+  // Ears hear loudness unevenly, so the slider follows a curve.
+  const loudness = (kind) => (muted[kind] ? 0 : (volumes[kind] / NORMAL_VOLUME) ** 1.6);
+  const applyVolume = (kind) => (kind === 'music' ? music : mixer)?.setVolume(loudness(kind));
   const silent = () => muted.weather && muted.music;
 
   // Browsers only allow sound after a click or key press, so this runs from one.
@@ -27,8 +40,9 @@ export function createSound() {
         context = new AudioContext();
         mixer = createMixer(context);
         music = createMusic(context, mixer.output);
-        mixer.setVolume(muted.weather ? 0 : 1);
-        music.setVolume(muted.music ? 0 : 1);
+        forest = createForest(context, mixer.nature);
+        applyVolume('weather');
+        applyVolume('music');
       }
       if (!document.hidden) context.resume().catch(() => {});
     } catch (error) {
@@ -49,27 +63,42 @@ export function createSound() {
 
   return {
     isMuted: (kind) => muted[kind],
+    volume: (kind) => volumes[kind],
+    get isPlaying() { return context?.state === 'running'; },
+    // Moving a slider also turns that sound back on.
+    setVolume(kind, value) {
+      volumes[kind] = value;
+      store(VOLUME_KEYS[kind], String(value));
+      if (muted[kind]) this.toggle(kind);
+      else applyVolume(kind);
+    },
     toggle(kind) {
       muted[kind] = !muted[kind];
       store(KEYS[kind], muted[kind] ? 'yes' : 'no');
       // Written out as well, so a later weather change is not taken for music.
       if (kind === 'weather') store(KEYS.music, muted.music ? 'yes' : 'no');
       unlock();
-      (kind === 'music' ? music : mixer)?.setVolume(muted[kind] ? 0 : 1);
+      applyVolume(kind);
     },
     update({ weather, clock }, isRunning) {
       running = isRunning;
       if (!mixer) return;
-      if (!muted.music) music.playUntil(context.currentTime + 1.5, clock.hour < 6 || clock.hour >= 20);
+      const night = clock.hour < 6 || clock.hour >= 20;
+      if (!muted.music) music.playUntil(context.currentTime + 1.5, night);
+      if (!muted.weather && running) {
+        // Birds sing on through a drizzle, and fall silent in real rain.
+        const wet = weather.rain > 0.3;
+        forest.playUntil(context.currentTime + 0.6, { night, wet, warm: weather.temperature > 6 });
+      }
       const levels = levelsFor(weather, running);
-      const key = `${levels.wind},${levels.rain}`;
+      const key = `${levels.wind},${levels.rain},${levels.rumble > 0}`;
       if (key === last) return;
       last = key;
       mixer.set(levels);
     },
-    // Thunder follows its flash, as it would from a distance.
-    thunder() {
-      if (mixer && running && !muted.weather) mixer.thunder(0.3 + Math.random() * 1.2);
+    // Thunder follows its flash, later the further away it struck.
+    thunder(distance) {
+      if (mixer && running && !muted.weather) mixer.thunder(0.25 + distance * 4.5, distance);
     },
   };
 }

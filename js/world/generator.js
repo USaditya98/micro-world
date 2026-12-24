@@ -3,10 +3,14 @@ import { createRng } from '../core/rng.js';
 import { BOARD, PIECE, START_PIECE } from '../data/levels.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { createLevels, settle } from '../simulation/levels.js';
+import { stockFish } from '../simulation/fish.js';
 import { populate } from '../simulation/organism.js';
+import { createWater } from '../simulation/water.js';
 import { createWeather } from '../simulation/weather.js';
+import { createForest, grassRoom, grownTree } from '../simulation/trees.js';
 import { mainland, pieceAt } from './grid.js';
-import { createTree, naturalGrass } from './ground.js';
+import { naturalGrass } from './ground.js';
+import { carveStream } from './streams.js';
 
 const MAX_ATTEMPTS = 60;
 
@@ -47,8 +51,9 @@ function createLand(rng, size, shape) {
       raw.push(broad(u, v) * 0.68 + medium(u, v) * 0.25 + fine(u, v) * 0.07);
     }
   }
-  const shore = quantile(raw, 0.15);
+  const shore = quantile(raw, 0.125);
   shape?.(raw, shore);
+  const stream = carveStream(raw, shore, size);
   const top = Math.max(...raw);
   const heights = raw.map((h) => {
     const t = (h - shore) / (top - shore);
@@ -67,25 +72,25 @@ function createLand(rng, size, shape) {
       if (elevation < WATER_LEVEL) type = 'water';
       else if (Math.min(...c) < WATER_LEVEL + 0.08) type = 'sand';
       else if (elevation > 2.3 && rng.next() < 0.22) type = 'rock';
-      cells.push({ type, elevation, moisture, fertility, grass: 0, grassMax: 0, tree: null });
+      cells.push({ type, elevation, moisture, fertility, nutrients: fertility, litter: 0, fungi: 0, algae: 0, puddle: 0, soak: 0, grass: 0, grassMax: 0, tree: null });
     }
   }
 
   for (const cell of cells) {
     const roll = rng.next();
+    if (cell.type === 'water') cell.algae = 0.35 + roll * 0.5;
     if (cell.type !== 'soil') continue;
     const density = moistureToForest(cell.moisture);
     if (roll < density) {
-      cell.tree = createTree(rng, cell.elevation > 1.5 || rng.next() < 0.3 ? 'pine' : 'oak');
+      cell.tree = grownTree(rng, kindFor(cell, rng.next()));
     }
     cell.grassMax = naturalGrass(cell);
-    if (cell.tree) cell.grassMax *= 0.4;
-    cell.grass = cell.grassMax * (0.45 + rng.next() * 0.55);
+    cell.grass = grassRoom(cell) * (0.45 + rng.next() * 0.55);
   }
-  return { heights, cells };
+  return { heights, cells, stream };
 }
 
-function createWorld(seed, name, size, rng, { heights, cells }, levels) {
+function createWorld(seed, name, size, rng, { heights, cells, stream }, levels) {
   const world = {
     version: SAVE_VERSION,
     name,
@@ -96,9 +101,15 @@ function createWorld(seed, name, size, rng, { heights, cells }, levels) {
     levels,
     clock: { tick: 0, day: 1, hour: 8 },
     weather: createWeather(),
+    water: createWater(),
+    forest: createForest(),
+    puddled: false,
+    stream,
     heights,
     cells,
     organisms: [],
+    nests: [],
+    fish: [],
     events: [],
     history: [],
     nextId: 1,
@@ -111,6 +122,7 @@ export function generateWorld(seed, name = 'My Forest') {
   const rng = createRng(seed);
   const world = createWorld(seed, name, WORLD_SIZE, rng, createLand(rng, WORLD_SIZE), null);
   populate(world, rng, mainland(world));
+  stockFish(world, rng);
   recordPopulation(world);
   world.rngState = rng.state;
   return world;
@@ -194,6 +206,14 @@ function isPlayable(cells, size) {
     if (b < 0 || b >= PIECES.length) return true;
     return largest([a, b]).length >= alone[a].length + alone[b].length;
   }));
+}
+
+// Willows line the water, pines hold the heights, and oaks want the best soil.
+function kindFor({ elevation, moisture, fertility }, roll) {
+  if (elevation < WATER_LEVEL + 0.35 && moisture > 0.7) return roll < 0.55 ? 'willow' : roll < 0.8 ? 'birch' : 'oak';
+  if (elevation > 1.5) return roll < 0.72 ? 'pine' : 'birch';
+  if (fertility > 0.6) return roll < 0.6 ? 'oak' : roll < 0.8 ? 'birch' : 'pine';
+  return roll < 0.45 ? 'birch' : roll < 0.75 ? 'pine' : 'oak';
 }
 
 const moistureToForest = (moisture) => 0.05 + moisture * 0.17;

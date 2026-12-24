@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
-const ball = (r, sx = 1, sy = 1, sz = 1) => new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz);
+export const ball = (r, sx = 1, sy = 1, sz = 1) => new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz);
 const cone = (r, h, sides = 4) => new THREE.ConeGeometry(r, h, sides);
 
 // Joins coloured parts into one mesh, so a whole body costs a single draw call.
-function merge(parts) {
+export function merge(parts) {
   const positions = [], colors = [];
   for (const [geometry, hex, x, y, z] of parts) {
     const flat = (geometry.index ? geometry.toNonIndexed() : geometry).translate(x, y, z);

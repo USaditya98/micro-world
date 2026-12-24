@@ -2,12 +2,23 @@ import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
 import { cellAt, landBounds } from '../world/grid.js';
+import { createAmbience } from './ambience.js';
 import { createEdges } from './edges.js';
+import { createFishView } from './fish.js';
+import { createHeatmap } from './heatmap.js';
 import { createHerd } from './herd.js';
-import { isSnowing } from '../simulation/weather.js';
-import { createGrass, createScenery, tintPlants } from './plants.js';
+import { isSnowing, lightOf } from '../simulation/weather.js';
+import { createGrass, createMushrooms, createRocks, fadeRocks, tintPlants } from './plants.js';
+import { createLightning } from './lightning.js';
+import { createNestView } from './nests.js';
+import { createPond } from './pond.js';
 import { createPrecipitation } from './precipitation.js';
+import { createSky } from './sky.js';
+import { createTracks } from './tracks.js';
 import { createTerrain } from './terrain.js';
+import { createFallingLeaves, createTrees, fadeTrees } from './trees.js';
+import { createWaterView } from './water.js';
+import { mapLand, updateLand, wetUniforms } from './wet.js';
 import { createWind } from './wind.js';
 
 // Sky and light at key hours; values in between are blended.
@@ -22,18 +33,32 @@ const SKY = [
   { hour: 24, sky: '#16263d', sun: '#8fb0e6', power: 0.9, ambient: 0.9 },
 ].map((k) => ({ ...k, sky: new THREE.Color(k.sky), sun: new THREE.Color(k.sun) }));
 
-// How much each weather hides the sun, and how hard it rains.
-const GLOOM = { sunny: 0, cloudy: 0.5, rain: 0.68, storm: 0.95, drought: 0 };
-const DOWNPOUR = { rain: 0.5, storm: 1 };
+// How much clouds hide the sun, from 0 to 1.
+const gloomOf = (weather) => ({ sunny: 0, drought: 0, cloudy: 0.5, storm: 0.97 }[weather.type] ?? 1.15 - lightOf(weather) * 0.85);
 const HAZE = new THREE.Color('#ecd6a0');
 const CLOUD = new THREE.Color('#93a0a6');
-const FLASH_SECONDS = 0.45;
+// Mist starts to rise when it rains harder than this.
+const MIST_FROM = 0.6;
+// While land is being dug or painted, it is redrawn at most this often.
+const REBUILD_MS = 90;
+
+// The start screen looks across the lake from one side, in early morning light.
+const MENU_HOUR = 7.7;
+const MENU_FOG = { near: 26, far: 88 };
+const NO_FOG = 100000;
+
+// Blueprint Mode has its own even light, so colours read the same at any hour.
+const BLUEPRINT_HOUR = 12;
+const BLUEPRINT_SKY = '#0f2a44';
 
 export function createRenderer(canvas, { onLightning }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
+  const touch = window.matchMedia('(pointer: coarse)').matches;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
+  // Always present, because switching fog on and off would recompile every shader.
+  scene.fog = new THREE.Fog('#ffffff', NO_FOG, NO_FOG + 1);
   const camera = new THREE.PerspectiveCamera(32, 1, 1, 300);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
@@ -45,7 +70,7 @@ export function createRenderer(canvas, { onLightning }) {
   const ambient = new THREE.HemisphereLight('#ffffff', '#7d6a4f');
   const sun = new THREE.DirectionalLight();
   sun.castShadow = true;
-  sun.shadow.mapSize.set(2048, 2048);
+  sun.shadow.mapSize.setScalar(touch ? 1024 : 2048);
   sun.shadow.normalBias = 0.06;
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 130 });
   scene.add(ambient, sun, sun.target);
@@ -57,8 +82,9 @@ export function createRenderer(canvas, { onLightning }) {
   );
   scene.add(marker);
 
-  let world = null, terrain = null, grass = null, scenery = null, herd = null;
+  let world = null, terrain = null, pond = null, grass = null, mushrooms = null, rocks = null, trees = null, herd = null;
   let groundChanged = false;
+  let builtAt = 0;
   let following = false;
   const shift = new THREE.Vector3();
   const projected = new THREE.Vector3();
@@ -69,33 +95,101 @@ export function createRenderer(canvas, { onLightning }) {
     new THREE.MeshBasicMaterial({ color: '#ffe08a', transparent: true, opacity: 0.5, depthWrite: false, side: THREE.DoubleSide }),
   );
   brush.frustumCulled = false;
+  // Above the colours of Blueprint Mode.
+  brush.renderOrder = 4;
   scene.add(brush);
   const precipitation = createPrecipitation();
   scene.add(precipitation.group);
+  const heavens = createSky();
+  scene.add(heavens.clouds, heavens.dome);
+  const tracks = createTracks();
+  scene.add(tracks.mesh);
+  const lightning = createLightning();
+  scene.add(lightning.mesh);
   const wind = createWind();
   scene.add(wind.group);
+  const leaves = createFallingLeaves();
+  scene.add(leaves.mesh);
+  const water = createWaterView();
+  const fishView = createFishView();
+  scene.add(water.group, fishView.group);
+  // Reflections are redrawn every few frames, and less often on a slow computer.
+  const pace = { last: 0, average: 16, frame: 0, checked: 0 };
+  let sharpness = 1;
+  const slide = { covered: 0, shown: 0 };
   const edges = createEdges();
   scene.add(edges.group);
+  const ambience = createAmbience();
+  scene.add(ambience.group);
+  const nests = createNestView();
+  scene.add(nests.group);
+  const heatmap = createHeatmap();
+  scene.add(heatmap.mesh);
+  let blueprint = false;
+  let menu = false;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const sky = { gloom: 0, haze: 0, last: 0, nextFlash: 5, flash: 0 };
+  const sky = { gloom: 0, haze: 0, mist: 0, last: 0, flash: 0 };
   const cloud = new THREE.Color();
+  const middle = new THREE.Vector3();
+  // Fewer drops on phones.
+  const detail = touch ? 0.5 : 1;
 
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
 
   function buildGround() {
     if (terrain) {
-      scene.remove(terrain.group, grass.group, scenery);
+      scene.remove(terrain.group, grass.group, mushrooms.group, rocks, trees.group, pond.group);
+      pond.dispose();
+      trees.dispose();
       // Land geometry belongs to one build; plant shapes and materials are shared.
       terrain.group.traverse((o) => o.geometry?.dispose());
-      for (const mesh of [grass.group, ...scenery.children.flatMap((g) => g.children)]) mesh.dispose();
+      for (const mesh of [grass.group, ...mushrooms.group.children, ...rocks.children]) mesh.dispose();
     }
     terrain = createTerrain(world);
     grass = createGrass(world);
-    scenery = createScenery(world);
-    scene.add(terrain.group, grass.group, scenery);
+    mushrooms = createMushrooms(world);
+    rocks = createRocks(world);
+    trees = createTrees(world);
+    nests.update(world);
+    pond = createPond(world);
+    water.build(world);
+    mapLand(world);
+    precipitation.setLand(world);
+    scene.add(terrain.group, grass.group, mushrooms.group, rocks, trees.group, pond.group);
     tintPlants(world);
+    heatmap.clear();
+    showDetails();
     groundChanged = false;
+    builtAt = performance.now();
+  }
+
+  function refreshGround() {
+    if (groundChanged && performance.now() - builtAt >= REBUILD_MS) buildGround();
+  }
+
+  // Small plants and weather would hide the colours of Blueprint Mode.
+  function showDetails() {
+    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    heatmap.mesh.visible = blueprint;
+  }
+
+  function fadeScenery(on) {
+    fadeTrees(on);
+    fadeRocks(on);
+  }
+
+  function setBlueprint(on) {
+    blueprint = on;
+    if (!on) fadeScenery(false);
+    showDetails();
+  }
+
+  // Trees are drawn solid when they are what the map is about.
+  function paintHeatmap(values, layer) {
+    if (groundChanged) buildGround();
+    fadeScenery(!['trees', 'forest'].includes(layer.id));
+    heatmap.paint(world, values, layer.ramp);
   }
 
   function setWorld(next) {
@@ -107,11 +201,18 @@ export function createRenderer(canvas, { onLightning }) {
       scene.remove(herd.group);
       for (const mesh of herd.group.children) { mesh.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); }
     }
-    herd = createHerd();
+    herd = createHerd(tracks);
+    tracks.clear();
+    heavens.reset();
     scene.add(herd.group);
+    fishView.clear();
+    leaves.clear();
+    water.reset();
     precipitation.clear();
     wind.reset(world, calm.matches);
-    sky.gloom = GLOOM[world.weather.type];
+    sky.gloom = gloomOf(world.weather);
+    sky.mist = 0;
+    wetUniforms.wetness.value = world.weather.wet;
     sky.haze = world.weather.type === 'drought' ? 1 : 0;
     resetView();
   }
@@ -137,13 +238,35 @@ export function createRenderer(canvas, { onLightning }) {
     controls.update();
   }
 
+  // Draws fewer dots when the device cannot keep up. Checked every few seconds, and
+  // never undone, so the picture does not keep changing.
+  function keepSmooth(now) {
+    if (now - pace.checked < 4000) return;
+    const steady = pace.checked > 0;
+    pace.checked = now;
+    if (!steady || pace.average < 28 || sharpness < 0.6) return;
+    sharpness *= 0.8;
+    resize();
+  }
+
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.75 : 2) * sharpness);
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    slide.shown = slide.covered / 2 + 0.5;
+  }
+
+  // Slides the land up when a card covers the bottom of the screen.
+  function uncover() {
+    const target = menu ? 0 : slide.covered / 2;
+    if (slide.shown === target) return;
+    slide.shown = Math.abs(target - slide.shown) > 1 && !calm.matches ? slide.shown + (target - slide.shown) * 0.2 : target;
+    const { clientWidth: w, clientHeight: h } = canvas;
+    if (slide.shown) camera.setViewOffset(w, h, 0, slide.shown, w, h);
+    else camera.clearViewOffset();
   }
 
   function light(hour) {
@@ -164,7 +287,7 @@ export function createRenderer(canvas, { onLightning }) {
   // Clouds, drought haze and lightning, layered over the time of day.
   function applyWeather() {
     const { type } = world.weather;
-    sky.gloom += (GLOOM[type] - sky.gloom) * 0.03;
+    sky.gloom += (gloomOf(world.weather) - sky.gloom) * 0.03;
     sky.haze += ((type === 'drought' ? 1 : 0) - sky.haze) * 0.03;
     const { background } = scene;
     // Cloud takes its brightness from the sky, so nights stay dark.
@@ -175,8 +298,8 @@ export function createRenderer(canvas, { onLightning }) {
     background.lerp(cloud, sky.haze * 0.45);
     sun.intensity *= 1 - sky.gloom * 0.7;
     ambient.intensity *= 1 - sky.gloom * 0.15;
-    const flash = (sky.flash / FLASH_SECONDS) ** 2;
-    ambient.intensity += flash * 1.6;
+    const { flash } = sky;
+    ambient.intensity += flash * 1.8;
     background.lerp(cloud.set('#e8eefc'), flash * 0.4);
   }
 
@@ -185,22 +308,105 @@ export function createRenderer(canvas, { onLightning }) {
     const dt = Math.max(0, time - sky.last);
     sky.last = time;
     wind.update(world, dt, calm.matches);
-    precipitation.update(world, DOWNPOUR[weather.type] ?? 0, isSnowing(weather), dt, time, wind.strength);
-    sky.flash = Math.max(0, sky.flash - dt);
-    if (weather.type !== 'storm' || dt === 0) return;
-    sky.nextFlash -= dt;
-    if (sky.nextFlash > 0) return;
-    if (!calm.matches) sky.flash = FLASH_SECONDS;
-    onLightning();
-    sky.nextFlash = 5 + Math.random() * 7;
+    trees.animate(dt);
+    if (!calm.matches && !blueprint) leaves.update(world, trees, dt, wind.strength);
+    const snowing = isSnowing(weather);
+    sky.passed = dt;
+    precipitation.update(weather.rain, snowing, dt, { wind: wind.strength, detail, pixel: pixelSize() });
+    const ease = Math.min(1, dt * 1.5);
+    const falling = snowing ? 0 : weather.rain;
+    wetUniforms.wetness.value += (weather.wet - wetUniforms.wetness.value) * ease;
+    wetUniforms.raining.value += (falling - wetUniforms.raining.value) * ease;
+    wetUniforms.rainTime.value = calm.matches ? 0 : time;
+    sky.mist += (Math.max(0, (weather.rain - MIST_FROM) / (1 - MIST_FROM)) - sky.mist) * Math.min(1, dt * 0.6);
+    const { x, y, radius } = landBounds(world);
+    middle.set(x - world.size / 2, 0, y - world.size / 2);
+    sky.flash = lightning.update(dt, weather.type === 'storm' && !snowing && !blueprint, { still: calm.matches, camera, middle, radius, strike: onLightning });
+  }
+
+  // How large one dot on the screen is, one step in front of the camera.
+  const pixelSize = () => 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / Math.max(1, renderer.domElement.height);
+
+  // Mist hides the far side of the land first, however close the camera is.
+  function showMist() {
+    if (menu) return;
+    const { radius } = landBounds(world);
+    const mist = blueprint ? 0 : sky.mist;
+    if (mist < 0.02) {
+      scene.fog.near = NO_FOG;
+      scene.fog.far = NO_FOG + 1;
+      return;
+    }
+    const from = camera.position.distanceTo(middle);
+    scene.fog.near = Math.max(2, from - radius * 0.7);
+    scene.fog.far = scene.fog.near + Math.max(18, radius * 3.6) / mist;
+    scene.fog.color.copy(scene.background);
+  }
+
+  function setMenu(on) {
+    menu = on;
+    controls.enabled = !on;
+    ambience.group.visible = on;
+    scene.fog.near = on ? MENU_FOG.near : NO_FOG;
+    scene.fog.far = on ? MENU_FOG.far : NO_FOG + 1;
+  }
+
+  // The last step of every frame, once light and weather are known.
+  function present(progress, time) {
+    const { weather } = world;
+    const rain = isSnowing(weather) ? 0 : weather.rain;
+    wetUniforms.wetSky.value.copy(scene.background);
+    if (blueprint) wetUniforms.cloudShade.value = 0;
+    else {
+      const hour = menu ? MENU_HOUR : (world.clock.hour + progress) % 24;
+      const night = Math.max(THREE.MathUtils.smoothstep(hour, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep(hour, 4.8, 6.6));
+      heavens.clouds.visible = heavens.dome.visible = !menu;
+      heavens.update(world, sky.passed ?? 0, time, { camera, sun, night, gloom: sky.gloom, wind: wind.strength, still: calm.matches, dots: renderer.getPixelRatio() });
+      tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 + sun.intensity * 0.25));
+      if (menu) tracks.mesh.visible = false;
+    }
+    showMist();
+    // Low water turns murky.
+    const murk = Math.min(0.7, Math.max(0, -world.water.level - 0.05) * 3.5);
+    water.update(world, time, { wind: wind.strength, rain, murk, light: { sun, sky: scene.background, ambient: ambient.intensity }, fishView, still: calm.matches });
+    fishView.update(world, progress, time);
+    pond.animate(time);
+    const now = performance.now();
+    pace.average += (Math.min(100, now - pace.last) - pace.average) * 0.05;
+    pace.last = now;
+    keepSmooth(now);
+    pace.frame += 1;
+    if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
+      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, brush, marker, heatmap.mesh]);
+    }
+    renderer.render(scene, camera);
+  }
+
+  // A slow drift from side to side. On wide screens the lake sits to the right,
+  // which leaves room for the menu.
+  function drawMenu(progress, time) {
+    herd.update(world, progress, time);
+    marker.visible = false;
+    const moved = calm.matches ? 0 : time;
+    const wide = Math.min(1, Math.max(0, camera.aspect - 1));
+    camera.position.set(1 + Math.sin(moved * 0.07) * 2.2, 7.2 + Math.sin(moved * 0.11) * 0.35, 21);
+    controls.target.set(-3.4 * wide + Math.sin(moved * 0.05) * 0.8, 4, -4);
+    camera.lookAt(controls.target);
+    ambience.update(moved);
+    moveWeather(time);
+    light(MENU_HOUR);
+    scene.fog.color.copy(scene.background);
+    present(progress, time);
   }
 
   function draw(progress, time, selectedId) {
-    if (groundChanged) buildGround();
+    refreshGround();
+    uncover();
+    if (menu) return drawMenu(progress, time);
     herd.update(world, progress, time);
-    const spot = herd.positionOf(selectedId);
+    const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
     marker.visible = !!spot;
-    if (spot) marker.position.set(spot.x, spot.y + herd.markerHeight(selectedId), spot.z);
+    if (spot) marker.position.set(spot.x, spot.y + (herd.markerHeight(selectedId) || fishView.markerHeight(selectedId)), spot.z);
     if (following && spot) {
       shift.copy(spot).sub(controls.target).multiplyScalar(0.1);
       controls.target.add(shift);
@@ -214,15 +420,17 @@ export function createRenderer(canvas, { onLightning }) {
     controls.update();
     edges.update(performance.now() / 1000, calm.matches);
     moveWeather(time);
-    light((world.clock.hour + progress) % 24);
-    renderer.render(scene, camera);
+    light(blueprint ? BLUEPRINT_HOUR : (world.clock.hour + progress) % 24);
+    if (blueprint) scene.background.set(BLUEPRINT_SKY);
+    present(progress, time);
+    return undefined;
   }
 
   // Finds the animal drawn closest to a point on the canvas, within reach.
-  function pick(clientX, clientY, reach = 32) {
+  function pick(clientX, clientY, reach = touch ? 40 : 32) {
     const box = canvas.getBoundingClientRect();
     let found = null;
-    for (const [id, { position }] of herd.entries()) {
+    for (const [id, { position }] of [...herd.entries(), ...fishView.entries()]) {
       projected.copy(position);
       projected.y += 0.25;
       projected.project(camera);
@@ -238,11 +446,13 @@ export function createRenderer(canvas, { onLightning }) {
   // Finds the map cell under a point on the canvas. With includeScenery, pointing
   // at a tree or rock means the cell it stands on rather than the land behind it.
   function pickCell(clientX, clientY, includeScenery = false) {
-    if (groundChanged) buildGround();
+    // Removing things needs to know exactly what is still standing.
+    if (groundChanged && includeScenery) buildGround();
+    else refreshGround();
     const box = canvas.getBoundingClientRect();
     pointer.set((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2);
     raycaster.setFromCamera(pointer, camera);
-    const targets = includeScenery ? [...terrain.surfaces, scenery] : terrain.surfaces;
+    const targets = [terrain.surface, water.surface, ...(includeScenery ? [rocks, trees.group] : [])];
     const [hit] = raycaster.intersectObjects(targets, true);
     if (!hit) return null;
     const { cells } = hit.object.userData;
@@ -258,7 +468,7 @@ export function createRenderer(canvas, { onLightning }) {
     const box = canvas.getBoundingClientRect();
     pointer.set((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2);
     raycaster.setFromCamera(pointer, camera);
-    const [hit] = raycaster.intersectObjects([...edges.plates, ...terrain.surfaces], false);
+    const [hit] = raycaster.intersectObjects([...edges.plates, terrain.surface], false);
     return hit?.object.userData.piece ?? null;
   }
 
@@ -285,6 +495,9 @@ export function createRenderer(canvas, { onLightning }) {
     controls.mouseButtons = on
       ? { LEFT: null, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.ROTATE }
       : { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.PAN };
+    controls.touches = on
+      ? { ONE: null, TWO: THREE.TOUCH.DOLLY_ROTATE }
+      : { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_PAN };
     canvas.style.cursor = on ? 'crosshair' : '';
   }
 
@@ -299,8 +512,11 @@ export function createRenderer(canvas, { onLightning }) {
   resize();
   return {
     setWorld,
+    setMenu,
     draw,
     setFollowing,
+    // How much of the bottom of the screen is hidden, in dots.
+    setCovered(height) { slide.covered = height; },
     resetView,
     pick,
     pickCell,
@@ -308,8 +524,10 @@ export function createRenderer(canvas, { onLightning }) {
     hoverEdge,
     showEdges: (pieces) => edges.show(world, pieces),
     showBrush,
+    setBlueprint,
+    paintHeatmap,
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { terrain.update(); grass.update(); tintPlants(world); },
+    refreshPlants: () => { updateLand(world); terrain.update(); grass.update(); mushrooms.update(); pond.update(); trees.update(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
   };
 }

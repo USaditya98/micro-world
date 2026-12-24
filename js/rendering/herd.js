@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
 import { SPECIES } from '../data/species.js';
+import { bodyOf } from '../simulation/soil.js';
+import { isInside } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
-import { cellAt } from '../world/grid.js';
+import { cellAt, isIce } from '../world/grid.js';
 import { MODELS } from './models.js';
-import { TREE_HEIGHT } from './plants.js';
+import { FOREST } from '../data/trees.js';
+import { perchOf } from './trees.js';
 import { surfaceHeight } from './terrain.js';
+import { waterUniforms } from './water-light.js';
+import { PRINTS } from './tracks.js';
 
 const hash = (text) => {
   let h = 2166136261;
@@ -14,17 +19,17 @@ const hash = (text) => {
 };
 
 const FLYING_HEIGHT = 4.6;
-// Where a bird sits on each kind of tree, before the tree's own scale.
-const PERCH = { pine: 2.3, oak: 1.85 };
+// States that look like another one.
+const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt' };
 
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
-export function createHerd() {
+export function createHerd(tracks) {
   const group = new THREE.Group();
   const kinds = {};
   for (const id of Object.keys(SPECIES)) {
     const model = MODELS[id]();
-    // Room for the living plus remains that have not faded yet.
+    // Room for the living plus bodies that are still decomposing.
     const capacity = SPECIES[id].maxPopulation * 2;
     const parts = [];
     model.root.traverse((node) => {
@@ -83,16 +88,32 @@ export function createHerd() {
       entry.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.25;
     }
 
+    // Out of sight below ground.
+    if (!moving && animal.alive && isInside(world, animal)) {
+      entry.position.set(x - world.size / 2, surfaceHeight(world, x, y), y - world.size / 2);
+      entry.markerAt = 0.7;
+      return;
+    }
+
     const { model } = kind;
     const { root } = model;
     const grown = Math.min(1, animal.age / SPECIES[animal.speciesId].maturity);
     let ground = surfaceHeight(world, x, y);
+    // Standing on the ice rather than the lake bed.
+    if (world.water.frozen && isIce(world, Math.floor(x), Math.floor(y))) ground = Math.max(ground, waterUniforms.waterHeight.value);
+    if (moving && animal.alive && PRINTS[animal.speciesId] && tracks.deep(world)) {
+      const { print } = entry;
+      if (!print || Math.hypot(print.x - x, print.y - y) >= PRINTS[animal.speciesId].step) {
+        tracks.add(world, animal.speciesId, x, y, ground, entry.heading);
+        entry.print = { x, y };
+      }
+    }
     let flying = false;
     if (SPECIES[animal.speciesId].flies) {
       // Crossing a gap between pieces of land counts as open water.
       const { tree, type } = cellAt(world, animal.x, animal.y) ?? { tree: null, type: 'water' };
       flying = animal.alive && (moving || (type === 'water' && !tree));
-      const perch = tree && animal.alive && animal.state !== 'eat' ? PERCH[tree.kind] * TREE_HEIGHT * tree.scale : 0;
+      const perch = tree?.growth >= FOREST.blocks && animal.alive && animal.state !== 'eat' ? perchOf(tree) : 0;
       const lift = flying ? FLYING_HEIGHT : perch;
       // Birds climb and settle smoothly instead of jumping between heights.
       entry.lift = entry.lift === null ? lift : entry.lift + (lift - entry.lift) * 0.08;
@@ -102,10 +123,12 @@ export function createHerd() {
     entry.markerAt = model.markerAt;
     root.position.copy(entry.position);
     root.position.y += moving ? Math.sin(Math.PI * stride) * model.hop : 0;
-    if (!animal.alive) root.position.y += 0.12 * model.size;
+    // Bodies shrink into the ground as they fall apart.
+    const left = animal.alive ? 1 : 0.45 + 0.55 * Math.min(1, animal.remains / bodyOf(animal));
+    if (!animal.alive) root.position.y += 0.12 * model.size * left;
     root.rotation.set(0, entry.heading, animal.alive ? 0 : Math.PI / 2);
-    root.scale.setScalar(model.size * (0.45 + 0.55 * grown));
-    model.pose({ state: animal.state, moving, stride, flying, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
+    root.scale.setScalar(model.size * (0.45 + 0.55 * grown) * left);
+    model.pose({ state: LOOKS[animal.state] ?? animal.state, moving, stride, flying, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
     root.updateMatrixWorld(true);
     for (const { node, mesh } of kind.parts) mesh.setMatrixAt(kind.count, node.matrixWorld);
     kind.count += 1;

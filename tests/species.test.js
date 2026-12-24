@@ -37,11 +37,14 @@ test('owls sleep in trees by day and hunt by night', () => {
   for (let i = 0; i < 24 * 6; i++) {
     const { hour } = world.clock;
     const before = alive(world, 'rabbit').length;
+    const starving = owls.some((owl) => owl.hunger >= 80);
     for (const owl of owls) owl.hunger = Math.max(owl.hunger, hour >= 19 || hour < 6 ? 60 : 0);
     tick(world);
-    if (alive(world, 'rabbit').length < before && world.events.at(-1).cause === 'owl') kills.push(hour);
+    if (alive(world, 'rabbit').length < before && world.events.at(-1).cause === 'owl' && !starving) kills.push(hour);
     if (hour >= 14 && hour < 18) {
       for (const owl of owls) {
+        // Only a starving owl gives up its sleep to look for food.
+        if (owl.hunger >= 80) continue;
         assert.equal(owl.state, 'rest');
         assert.ok(cellAt(world, owl.x, owl.y).tree, 'sleeps in a tree');
       }

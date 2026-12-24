@@ -7,7 +7,7 @@ import { generateLevels, generateWorld } from '../js/world/generator.js';
 import { cellAt, findPath, isWalkable, mainland, pieceAt } from '../js/world/grid.js';
 import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
-import { alive, run } from './helpers.js';
+import { asOldSave, alive, run, withoutWater } from './helpers.js';
 
 const finish = (world) => Object.assign(world.levels, { progress: goalTarget(LEVELS[world.levels.number - 1].goal), ready: true });
 const land = (world) => world.cells.filter((_, i) => cellAt(world, i % world.size, Math.floor(i / world.size))).length;
@@ -101,9 +101,9 @@ test('levels can be finished without any help', () => {
 
 test('older saves continue in free play with everything unlocked', () => {
   const old = generateWorld(15);
-  const expected = structuredClone(old);
-  old.version = 4;
+  const expected = withoutWater(old);
+  asOldSave(old, 4);
   delete old.levels;
-  assert.deepEqual(migrate(old), expected);
+  assert.deepEqual(withoutWater(migrate(old)), expected);
   assert.ok(isUnlocked(old, 'fox'));
 });

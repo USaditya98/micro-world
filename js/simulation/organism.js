@@ -1,6 +1,6 @@
 import { SPECIES } from '../data/species.js';
 
-export function createAnimal(world, rng, speciesId, place, { sex, age = 0 }) {
+export function createAnimal(world, rng, speciesId, place, { sex, age = 0, mother = null, nest = null }) {
   const species = SPECIES[speciesId];
   return {
     id: `${speciesId}_${world.nextId++}`,
@@ -18,11 +18,16 @@ export function createAnimal(world, rng, speciesId, place, { sex, age = 0 }) {
     wait: rng.int(0, 2),
     path: [],
     trail: [{ x: place.x, y: place.y }],
+    // The ids of its mother, while it still needs her, and of its home.
+    mother,
+    nest,
     pregnant: 0,
     breedingRest: 0,
     alive: true,
     cause: null,
     deadFor: 0,
+    // Nutrients left in the body after death.
+    remains: 0,
   };
 }
 
@@ -38,6 +43,9 @@ export function populate(world, rng, places, speciesIds = Object.keys(SPECIES)) 
     }
   }
 }
+
+// Counts for the top bar and graphs, with all fish as one number.
+export const census = (world) => ({ ...countPopulation(world), fish: world.fish?.filter((o) => o.alive).length ?? 0 });
 
 export function countPopulation(world) {
   const counts = Object.fromEntries(Object.keys(SPECIES).map((id) => [id, 0]));

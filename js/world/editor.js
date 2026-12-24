@@ -1,15 +1,21 @@
 import { WATER_LEVEL } from '../config.js';
 import { createRng } from '../core/rng.js';
+import { FISH } from '../data/fish.js';
 import { SPECIES } from '../data/species.js';
 import { isUnlocked, levelOf, restartGoal } from '../simulation/levels.js';
+import { createFish, lakeAt, nearestWater, roomFor } from '../simulation/fish.js';
 import { countPopulation, createAnimal } from '../simulation/organism.js';
 import { scarcerSex } from '../simulation/reproduction.js';
-import { canBeAt, cellAt, inBounds, index, inside, isWalkable, terrainChanged } from './grid.js';
-import { createTree, naturalGrass, setGround } from './ground.js';
+import { createTree } from '../simulation/trees.js';
+import { canBeAt, cellAt, inBounds, index, inside, isWet, nearestWalkable, terrainChanged } from './grid.js';
+import { naturalGrass, setGround } from './ground.js';
 
 const MAX_UNDO = 50;
 const MAX_HEIGHT = 4.5;
 const SCULPT_STEP = 0.16;
+
+// Fish and land animals are kept in separate lists.
+const listFor = ({ speciesId }) => (speciesId in FISH ? 'fish' : 'organisms');
 
 const emptyChange = () => ({ cells: new Map(), heights: new Map(), added: new Set(), removed: [] });
 const isEmpty = (c) => !c.cells.size && !c.heights.size && !c.added.size && !c.removed.length;
@@ -39,7 +45,7 @@ export function createEditor(world) {
   };
 
   function removeAnimal(animal, into = change) {
-    world.organisms = world.organisms.filter((o) => o !== animal);
+    world[listFor(animal)] = world[listFor(animal)].filter((o) => o !== animal);
     if (!into.added.delete(animal.id)) into.removed.push(animal);
   }
 
@@ -50,6 +56,12 @@ export function createEditor(world) {
       const place = nearestWalkable(world, animal);
       if (place) Object.assign(animal, place, { path: [], trail: [{ ...place }] });
       else removeAnimal(animal, into);
+    }
+    for (const fish of [...world.fish]) {
+      if (isWet(world, cellAt(world, fish.x, fish.y))) continue;
+      const place = nearestWater(world, fish);
+      if (place) Object.assign(fish, place, { goal: null, trail: [{ ...place }] });
+      else removeAnimal(fish, into);
     }
   }
 
@@ -75,9 +87,9 @@ export function createEditor(world) {
       inverse.heights.set(i, world.heights[i]);
       world.heights[i] = height;
     }
-    for (const animal of world.organisms.filter((o) => stored.added.has(o.id))) removeAnimal(animal, inverse);
+    for (const animal of [...world.organisms, ...world.fish].filter((o) => stored.added.has(o.id))) removeAnimal(animal, inverse);
     for (const animal of stored.removed) {
-      world.organisms.push(animal);
+      world[listFor(animal)].push(animal);
       inverse.added.add(animal.id);
     }
     terrainChanged(world);
@@ -131,11 +143,26 @@ export function createEditor(world) {
       return null;
     },
 
+    placeFish(speciesId, x, y) {
+      const species = FISH[speciesId];
+      const lake = lakeAt(world, x, y);
+      if (!lake) return `A ${species.name.toLowerCase()} needs water.`;
+      const kin = world.fish.filter((fish) => fish.alive && fish.speciesId === speciesId && lakeAt(world, fish.x, fish.y) === lake);
+      const most = roomFor(lake, species);
+      if (!most) return `This water is too small for ${species.plural.toLowerCase()}.`;
+      if (kin.length >= most) return `This water is full: ${most} ${species.plural.toLowerCase()} is the most it can hold.`;
+      const fish = useRandom((rng) => createFish(world, rng, speciesId, { x, y }, species.maturity));
+      world.fish.push(fish);
+      change.added.add(fish.id);
+      return null;
+    },
+
     plantTree(kind, x, y) {
       const cell = cellAt(world, x, y);
       if (cell?.type !== 'soil') return 'Trees only grow on soil or grass.';
-      if (cell.tree) return 'There is already a tree here.';
-      touchCell(index(world, x, y)).tree = useRandom((rng) => createTree(rng, kind));
+      if (cell.tree?.growth > 0 && !cell.tree.dead) return 'There is already a tree here.';
+      // Planted as a sturdy young tree, a tenth of the way through its life.
+      touchCell(index(world, x, y)).tree = useRandom((rng) => createTree(rng, kind, 0.1, 0.5));
       groundEdited();
       return null;
     },
@@ -149,6 +176,7 @@ export function createEditor(world) {
         if (ground === 'grass') {
           // Sown grass needs soil good enough to keep it growing.
           cell.fertility = Math.max(cell.fertility, 0.65);
+          cell.nutrients = Math.max(cell.nutrients, 0.65);
           cell.moisture = Math.max(cell.moisture, 0.55);
           cell.grassMax = Math.max(0.8, naturalGrass(cell));
           cell.grass = cell.grassMax;
@@ -201,7 +229,7 @@ export function createEditor(world) {
     },
 
     removeAnimal(id) {
-      const animal = world.organisms.find((o) => o.id === id);
+      const animal = world.organisms.find((o) => o.id === id) ?? world.fish.find((o) => o.id === id);
       if (!animal) return 'That animal is already gone.';
       removeAnimal(animal);
       return null;
@@ -211,7 +239,7 @@ export function createEditor(world) {
     clear(cells) {
       let found = false;
       for (const { x, y } of cells) {
-        for (const animal of world.organisms.filter((o) => o.x === x && o.y === y)) {
+        for (const animal of [...world.organisms, ...world.fish].filter((o) => o.x === x && o.y === y)) {
           removeAnimal(animal);
           found = true;
         }
@@ -230,15 +258,4 @@ export function createEditor(world) {
       return null;
     },
   };
-}
-
-function nearestWalkable(world, { x, y }) {
-  let best = null, bestDistance = Infinity;
-  for (let j = 0; j < world.size; j++) {
-    for (let i = 0; i < world.size; i++) {
-      const d = Math.hypot(i - x, j - y);
-      if (d < bestDistance && isWalkable(world, i, j)) { best = { x: i, y: j }; bestDistance = d; }
-    }
-  }
-  return best;
 }

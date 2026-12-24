@@ -2,28 +2,48 @@ import { createSound } from './audio/sound.js';
 import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
-import { countPopulation } from './simulation/organism.js';
+import { createLog } from './simulation/log.js';
+import { createTracks } from './simulation/survey.js';
+import { census } from './simulation/organism.js';
 import { addLand, availablePieces } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
+import { createBlueprint } from './ui/blueprint.js';
+import { createDashboard } from './ui/dashboard.js';
 import { createGodMode } from './ui/god-mode.js';
 import { setIcon } from './ui/icons.js';
 import { createLevelPanel } from './ui/level-panel.js';
+import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
+import { createStartMenu } from './ui/start-menu.js';
+import { createSoilCard } from './ui/soil-card.js';
 import { createPopulationPanel } from './ui/population-panel.js';
+import { advanceBackdrop, createBackdrop } from './world/backdrop.js';
 import { generateLevels, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
 
 const sound = createSound();
 
-let world;
+// The player's world. It stays null until there is one, even while the start
+// screen shows its own forest.
+let world = null;
+let backdrop = null;
+let startMenu;
 let view;
 let updatePopulation;
 let updateLevel;
 let edgesShown = '';
 let godMode;
+let blueprint;
+let dashboard;
+// What the analysis panels remember about the world while it runs.
+const log = createLog();
+const tracks = createTracks();
+let soilCard;
 let unsaved = false;
+// Whether a named copy of the world exactly as it is now exists.
+let kept = false;
 let saveTimer = 0;
 let selectedId = null;
 let running = false;
@@ -33,6 +53,9 @@ let elapsedRunning = 0;
 let lastFrame = 0;
 let lastSave = 0;
 let saveCount = 0;
+
+// How long one hour takes on the start screen, where animals move calmly.
+const BACKDROP_STEP_MS = 1500;
 
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
@@ -79,10 +102,11 @@ function setFollowing(on) {
   view.setFollowing(on);
 }
 
-const selected = () => world.organisms.find((o) => o.id === selectedId) ?? null;
+const selected = () => [...world.organisms, ...world.fish].find((o) => o.id === selectedId) ?? null;
 
 function select(id) {
   selectedId = id;
+  if (id) soilCard.show(world, null);
   if (!id && following) setFollowing(false);
   showCard();
 }
@@ -90,13 +114,22 @@ function select(id) {
 // Hidden when nothing is selected, and while God Mode needs the space.
 function showCard() {
   const animal = selected();
-  $('animal').hidden = !animal || godMode.on;
-  if (animal) updateAnimalCard(animal);
+  const busy = godMode.on || blueprint.on;
+  $('animal').hidden = !animal || busy;
+  if (animal) updateAnimalCard(animal, world);
+  soilCard.update(world, busy);
+  if (!busy) view.showBrush(soilCard.place ? [soilCard.place] : []);
+}
+
+// Clicking open ground or water shows how it is doing, unless the camera is following an animal.
+function selectSoil(place) {
+  if (following || !soilCard.show(world, place)) return;
+  select(null);
 }
 
 // Steps through the living members of a species, one per press.
 function selectNext(speciesId) {
-  const members = world.organisms.filter((o) => o.alive && o.speciesId === speciesId);
+  const members = speciesId === 'fish' ? world.fish.filter((o) => o.alive) : world.organisms.filter((o) => o.alive && o.speciesId === speciesId);
   if (!members.length) return;
   const at = members.findIndex((o) => o.id === selectedId);
   select(members[(at + 1) % members.length].id);
@@ -105,11 +138,14 @@ function selectNext(speciesId) {
 function showWorld(next) {
   world = next;
   accumulator = 0;
-  for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
+  for (const animal of [...world.organisms, ...world.fish]) animal.trail = [{ x: animal.x, y: animal.y }];
   selectedId = null;
+  soilCard.show(world, null);
   edgesShown = '';
   view.setWorld(world);
   godMode.setWorld(world);
+  blueprint.setWorld(world);
+  dashboard.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
   setFollowing(false);
   view.resetView();
@@ -125,14 +161,14 @@ function updatePanels() {
   $('weather').textContent = `${seasonOf(day).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
   if (selectedId && !selected()) select(null);
   else showCard();
-  updatePopulation(world, countPopulation(world));
+  updatePopulation(world, census(world));
   updateLevel(world);
   updateEdges();
 }
 
 // The squares appear once a level is complete, and make way for God Mode.
 function updateEdges() {
-  const pieces = godMode.on ? [] : availablePieces(world);
+  const pieces = godMode.on || blueprint.on ? [] : availablePieces(world);
   if (edgesShown === pieces.join()) return;
   edgesShown = pieces.join();
   view.showEdges(pieces);
@@ -141,6 +177,7 @@ function updateEdges() {
 
 function growLand(piece) {
   if (!addLand(world, piece)) return;
+  kept = false;
   const wasRunning = running;
   const speed = world.speed;
   showWorld(world);
@@ -149,17 +186,64 @@ function growLand(piece) {
   save();
 }
 
+function drawStart(elapsed) {
+  accumulator += elapsed;
+  elapsedRunning += elapsed / 1000;
+  if (accumulator >= BACKDROP_STEP_MS) {
+    accumulator -= BACKDROP_STEP_MS;
+    advanceBackdrop(backdrop);
+    view.refreshPlants();
+  }
+  sound.update(backdrop, true);
+  startMenu.update();
+  view.draw(accumulator / BACKDROP_STEP_MS, elapsedRunning, null);
+}
+
+// The player's world waits, saved, while the start screen is open.
+function showBackdrop() {
+  // On the first screen the player's world has not been opened yet.
+  if (world && backdrop) {
+    if (running || unsaved) save();
+    setRunning(false);
+    godMode.toggle(false);
+    blueprint.toggle(false);
+    dashboard.toggle(false);
+    select(null);
+    setFollowing(false);
+  }
+  accumulator = 0;
+  backdrop = createBackdrop();
+  view.setWorld(backdrop);
+  view.setMenu(true);
+}
+
+function enterWorld(next) {
+  view.setMenu(false);
+  const known = next === world;
+  showWorld(next);
+  if (!known) {
+    kept = false;
+    save();
+  }
+  setRunning(true);
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   // Clamping means time spent in a hidden tab is never simulated.
   const elapsed = Math.min(now - lastFrame, MAX_FRAME_MS);
   lastFrame = now;
+  if (startMenu.isOpen) return drawStart(elapsed);
   if (running) {
     accumulator += elapsed * world.speed;
     elapsedRunning += elapsed / 1000;
     let ticked = false;
     while (accumulator >= STEP_MS) {
-      tick(world);
+      tick(world, log.report);
+      log.follow(world);
+      blueprint.follow();
+      dashboard.changed();
+      kept = false;
       accumulator -= STEP_MS;
       ticked = true;
     }
@@ -171,19 +255,24 @@ function frame(now) {
   }
   sound.update(world, running);
   godMode.update(now);
-  view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on ? null : selectedId);
+  blueprint.update(now);
+  dashboard.update(now);
+  view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
+  return undefined;
 }
 
 // A click selects the nearest animal; a drag only moves the camera.
 function bindPicking(canvas) {
   let down = null;
-  canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 ? [event.clientX, event.clientY] : null; });
+  canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
-    if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > 5) return;
+    if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
+    if (blueprint.on) return blueprint.inspect(view.pickCell(event.clientX, event.clientY));
     const piece = view.pickEdge(event.clientX, event.clientY);
     if (piece !== null) return growLand(piece);
     const id = view.pick(event.clientX, event.clientY);
     if (id) select(id);
+    else selectSoil(view.pickCell(event.clientX, event.clientY, true));
     return undefined;
   });
   canvas.addEventListener('pointermove', (event) => {
@@ -191,14 +280,67 @@ function bindPicking(canvas) {
   });
 }
 
+// On upright phones, cards open over the bottom of the map.
+function watchCards() {
+  const narrow = window.matchMedia('(max-width: 700px)');
+  const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode'].map($);
+  const measure = () => view.setCovered(narrow.matches ? Math.max(...cards.map((card) => card.offsetHeight)) : 0);
+  const observer = new ResizeObserver(measure);
+  for (const card of cards) observer.observe(card);
+  narrow.addEventListener('change', measure);
+}
+
 function bindControls() {
   updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
+  soilCard = createSoilCard({ panel: $('soil'), onClose: () => { soilCard.show(world, null); showCard(); } });
   updateLevel = createLevelPanel({ button: $('level'), panel: $('goal') });
-  setIcon($('new'), 'plus', 'New world');
+  let resume = false;
+  const saveMenu = createSaveMenu({
+    dialog: $('saves'),
+    getWorld: () => world,
+    isKept: () => kept,
+    onKept: () => { kept = true; },
+    onOpenWorld(opened) {
+      resume = false;
+      showWorld(opened);
+      kept = true;
+      save();
+    },
+    onClose() { if (resume) setRunning(true); },
+  });
+  // The world waits while the menu is open.
+  const openSaves = () => {
+    if (startMenu.isOpen || document.querySelector('dialog[open]')) return;
+    resume = running;
+    if (running) togglePlay();
+    saveMenu.open();
+  };
+  setIcon($('saves-button'), 'save', 'Save or open a world (Ctrl+S)');
+  $('saves-button').addEventListener('click', openSaves);
+  window.addEventListener('keydown', (event) => {
+    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
+    event.preventDefault();
+    openSaves();
+  });
+  setIcon($('home'), 'home', 'Start screen: new game and settings');
+  $('home').addEventListener('click', () => startMenu.open());
   const showSound = () => {
-    setIcon($('sound'), sound.isMuted('weather') ? 'muted' : 'sound', sound.isMuted('weather') ? 'Turn weather sounds on' : 'Mute weather sounds');
+    setIcon($('sound'), sound.isMuted('weather') ? 'muted' : 'sound', sound.isMuted('weather') ? 'Turn nature sounds on' : 'Mute nature sounds');
     setIcon($('music'), sound.isMuted('music') ? 'musicOff' : 'music', sound.isMuted('music') ? 'Turn music on' : 'Mute music');
   };
+  startMenu = createStartMenu({
+    root: $('start'),
+    veil: $('veil'),
+    sound,
+    summary: () => (world ? describeWorld(world) : null),
+    onShow: showBackdrop,
+    onContinue() { showSound(); enterWorld(world); },
+    onCreate(mode) {
+      showSound();
+      enterWorld((mode === 'levels' ? generateLevels : generateWorld)(newSeed()));
+    },
+    onKeepCopy: () => keepCopy(world, nameFor(world)),
+  });
   showSound();
   $('sound').addEventListener('click', () => { sound.toggle('weather'); showSound(); });
   $('music').addEventListener('click', () => { sound.toggle('music'); showSound(); });
@@ -228,40 +370,61 @@ function bindControls() {
     view,
     onEdited({ ground }) {
       if (ground) view.groundEdited();
+      dashboard.changed();
       updatePanels();
     },
-    onWeather(type) {
-      forceWeather(world, type);
+    onWeather(type, strength) {
+      forceWeather(world, type, strength);
+      dashboard.changed();
       updatePanels();
     },
     // Several quick edits share one save.
     onStroke() {
       unsaved = true;
+      kept = false;
       clearTimeout(saveTimer);
       saveTimer = setTimeout(save, 600);
     },
     onToggle(on) {
       setIcon($('edit'), 'edit', on ? 'Finish editing (Esc)' : 'Edit world');
       $('edit').setAttribute('aria-pressed', String(on));
+      if (on) blueprint.toggle(false);
       if (on && following) setFollowing(false);
       showCard();
       updateEdges();
     },
   });
   $('edit').addEventListener('click', () => godMode.toggle());
-  $('new').addEventListener('click', () => {
-    // Escape leaves the last answer in place, so clear it first.
-    $('confirm').returnValue = '';
-    $('confirm').showModal();
+  setIcon($('blueprint-button'), 'layers', 'Blueprint Mode: heatmaps (B)');
+  blueprint = createBlueprint({
+    panel: $('blueprint'),
+    view,
+    tracks,
+    onToggle(on) {
+      setIcon($('blueprint-button'), 'layers', on ? 'Back to normal view (Esc)' : 'Blueprint Mode: heatmaps (B)');
+      $('blueprint-button').setAttribute('aria-pressed', String(on));
+      if (on) godMode.toggle(false);
+      if (on && following) setFollowing(false);
+      showCard();
+      updateEdges();
+    },
   });
-  $('confirm').addEventListener('close', () => {
-    const create = { levels: generateLevels, free: generateWorld }[$('confirm').returnValue];
-    if (!create) return;
-    showWorld(create(newSeed()));
-    save();
+  $('blueprint-button').addEventListener('click', () => blueprint.toggle());
+  setIcon($('dashboard-button'), 'chart', 'Ecosystem dashboard (D)');
+  dashboard = createDashboard({
+    panel: $('dashboard'),
+    log,
+    tracks,
+    onShowLayer: (id, species) => blueprint.showLayer(id, species),
+    onToggle(on) { $('dashboard-button').setAttribute('aria-pressed', String(on)); },
+  });
+  $('dashboard-button').addEventListener('click', () => dashboard.toggle());
+  window.addEventListener('keydown', (event) => {
+    if (startMenu.isOpen || !['b', 'd'].includes(event.key.toLowerCase()) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    (event.key.toLowerCase() === 'b' ? blueprint : dashboard).toggle();
   });
   window.addEventListener('keydown', (event) => {
-    if (event.code !== 'Space' || event.repeat || $('confirm').open || event.target.closest?.('button, summary')) return;
+    if (startMenu.isOpen || event.code !== 'Space' || event.repeat || document.querySelector('dialog[open]') || event.target.closest?.('button, summary')) return;
     event.preventDefault();
     togglePlay();
   });
@@ -272,22 +435,23 @@ function bindControls() {
 async function start() {
   try {
     view = createRenderer($('world'), { onLightning: sound.thunder });
+    watchCards();
   } catch (error) {
     console.error(error);
     $('message').textContent = 'This browser could not start 3D graphics. Turn on hardware acceleration or try another browser.';
     $('message').hidden = false;
     return;
   }
-  let saved = null;
+  let problem = '';
   try {
-    saved = await loadWorld();
+    world = await loadWorld();
   } catch (error) {
     console.error('Load failed', error);
+    problem = 'Your saved world could not be read. Reload the page to try again.';
   }
   bindControls();
-  showWorld(saved ?? generateLevels(newSeed()));
-  if (saved) $('save').textContent = 'Saved';
-  else save();
+  if (world) $('save').textContent = 'Saved';
+  startMenu.start(problem);
   document.body.classList.add('ready');
   lastFrame = performance.now();
   requestAnimationFrame(frame);

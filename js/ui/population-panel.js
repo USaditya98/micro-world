@@ -22,6 +22,10 @@ const when = (tick) => {
   return `Day ${day}, ${seasonOf(day).name.toLowerCase()}`;
 };
 
+// All fish share one count, which is known from the start.
+const SHOWN = { ...SPECIES, fish: { id: 'fish', name: 'Fish', plural: 'Fish' } };
+const isKnown = (world, id) => id === 'fish' || isUnlocked(world, id);
+
 // A count per species in the top bar. Clicking one opens its graph in the panel.
 export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   let history = [];
@@ -29,9 +33,9 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   let openId = null;
   let hovered = null;
 
-  const chips = Object.values(SPECIES).map((species) => {
+  const chips = Object.values(SHOWN).map((species) => {
     const count = el('strong');
-    const button = el('button', { type: 'button', className: 'chip' }, el('i', { className: `dot ${species.id}` }), species.plural, count);
+    const button = el('button', { type: 'button', className: 'chip' }, el('i', { className: `dot ${species.id}` }), el('span', { textContent: species.plural }), count);
     button.setAttribute('aria-controls', panel.id);
     button.addEventListener('click', () => open(openId === species.id ? null : species.id));
     bar.append(button);
@@ -137,7 +141,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   function draw() {
     if (!openId) return;
     if (hovered !== null && hovered >= history.length) hovered = null;
-    const species = SPECIES[openId];
+    const species = SHOWN[openId];
     const values = history.map((p) => p[openId]);
     const peak = Math.max(1, ...values);
     const now = counts[openId];
@@ -159,12 +163,12 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, count, button } of chips) {
       const n = counts[species.id];
-      button.hidden = !isUnlocked(world, species.id);
+      button.hidden = !isKnown(world, species.id);
       count.textContent = n;
       button.classList.toggle('gone', n === 0);
       button.title = n ? `Show the ${species.plural.toLowerCase()} graph` : `No ${species.plural.toLowerCase()} left. Show the graph`;
     }
-    if (openId && !isUnlocked(world, openId)) open(null);
+    if (openId && !isKnown(world, openId)) open(null);
     else draw();
   };
 }

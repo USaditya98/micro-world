@@ -1,0 +1,104 @@
+import * as THREE from 'three';
+import { surfaceHeight } from './terrain.js';
+
+const MOST = 3000;
+// Tracks fill in after this many hours, and sooner while it snows.
+const LASTS = 40;
+// One set of prints for each kind: size, shape number, and distance between sets.
+export const PRINTS = {
+  rabbit: { size: 0.17, shape: 0, step: 0.42 },
+  deer: { size: 0.17, shape: 1, step: 0.34 },
+  fox: { size: 0.14, shape: 2, step: 0.3 },
+};
+
+// Footprints in snow, left where animals really walked. The oldest are used again.
+export function createTracks() {
+  const geometry = new THREE.InstancedBufferGeometry();
+  const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+  geometry.setIndex(square.index);
+  geometry.setAttribute('position', square.getAttribute('position'));
+  const place = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 4), 4); // x, y, z, heading
+  const slope = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 2), 2);
+  const kind = new THREE.InstancedBufferAttribute(new Float32Array(MOST * 3).fill(-999), 3); // time, size, shape
+  for (const attribute of [place, slope, kind]) attribute.setUsage(THREE.DynamicDrawUsage);
+  geometry.setAttribute('place', place);
+  geometry.setAttribute('slope', slope);
+  geometry.setAttribute('kind', kind);
+  geometry.instanceCount = 0;
+  const material = new THREE.ShaderMaterial({
+    uniforms: { now: { value: 0 }, snow: { value: 0 }, shade: { value: new THREE.Color() } },
+    vertexShader: `
+      attribute vec4 place; attribute vec2 slope; attribute vec3 kind;
+      uniform float now;
+      varying vec2 vAt; varying float vLeft; varying float vShape;
+      void main() {
+        vLeft = 1.0 - (now - kind.x) / ${LASTS.toFixed(1)};
+        vShape = kind.z;
+        // Forward is +y in the picture.
+        vAt = vec2(-position.x, position.z) * 2.0;
+        float s = sin(place.w), c = cos(place.w);
+        vec2 at = vec2(position.x * c + position.z * s, position.z * c - position.x * s) * kind.y * 2.0 * step(0.0, vLeft);
+        gl_Position = projectionMatrix * viewMatrix * vec4(place.x + at.x, place.y + dot(at, slope), place.z + at.y, 1.0);
+      }`,
+    fragmentShader: `
+      uniform float snow; uniform vec3 shade;
+      varying vec2 vAt; varying float vLeft; varying float vShape;
+      float oval(vec2 at, vec2 size) { return smoothstep(1.0, 0.65, length((vAt - at) / size)); }
+      void main() {
+        vec2 side = vec2(abs(vAt.x), vAt.y);
+        float mark;
+        // Rabbit: two long hind feet in front of two small ones, one behind the other.
+        if (vShape < 0.5) mark = smoothstep(1.0, 0.65, length((side - vec2(0.42, 0.45)) / vec2(0.2, 0.42))) + oval(vec2(0.08, -0.25), vec2(0.17, 0.2)) + oval(vec2(-0.06, -0.72), vec2(0.17, 0.2));
+        // Deer: left and right hooves, each in two halves.
+        else if (vShape < 1.5) {
+          float foot = vAt.y > 0.0 ? 0.4 : -0.4;
+          vec2 at = vAt - vec2(foot, foot * 1.2);
+          mark = smoothstep(1.0, 0.65, length(vec2(abs(at.x) - 0.12, at.y) / vec2(0.1, 0.34)));
+        }
+        // Fox: neat single paws in a line.
+        else mark = oval(vec2(0.0, -0.2), vec2(0.3, 0.26)) + smoothstep(1.0, 0.65, length((side - vec2(0.17, 0.32)) / vec2(0.13, 0.2))) + smoothstep(1.0, 0.65, length((side - vec2(0.38, 0.08)) / vec2(0.12, 0.18)));
+        float solid = min(1.0, mark) * smoothstep(0.0, 0.5, vLeft) * snow * 0.62;
+        if (solid < 0.02) discard;
+        gl_FragColor = vec4(shade, solid);
+        #include <colorspace_fragment>
+      }`,
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+  });
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 1;
+  let next = 0, buried = 0, last = 0, changed = false;
+
+  function add(world, speciesId, x, y, ground, heading) {
+    const print = PRINTS[speciesId];
+    const h = (dx, dy) => surfaceHeight(world, x + dx, y + dy);
+    const onIce = ground > h(0, 0) + 0.02;
+    place.setXYZW(next, x - world.size / 2, ground + 0.02, y - world.size / 2, heading);
+    slope.setXY(next, onIce ? 0 : (h(0.1, 0) - h(-0.1, 0)) / 0.2, onIce ? 0 : (h(0, 0.1) - h(0, -0.1)) / 0.2);
+    kind.setXYZ(next, material.uniforms.now.value, print.size, print.shape);
+    next = (next + 1) % MOST;
+    geometry.instanceCount = Math.max(geometry.instanceCount, next || MOST);
+    changed = true;
+  }
+
+  return {
+    mesh,
+    add,
+    // Whether there is enough snow to leave a mark.
+    deep: (world) => world.weather.snow > 0.25,
+    update(world, progress, snowing, light) {
+      const time = world.clock.tick + progress;
+      // Fresh snow fills tracks in faster.
+      if (snowing && time > last) buried += (time - last) * 2.5;
+      last = time;
+      material.uniforms.now.value = time + buried;
+      material.uniforms.snow.value = Math.min(1, Math.max(0, (world.weather.snow - 0.15) * 3));
+      material.uniforms.shade.value.set('#6f89a8').multiplyScalar(light);
+      mesh.visible = geometry.instanceCount > 0 && material.uniforms.snow.value > 0;
+      if (!changed) return;
+      changed = false;
+      for (const attribute of [place, slope, kind]) attribute.needsUpdate = true;
+    },
+    clear() { geometry.instanceCount = 0; next = 0; buried = 0; last = 0; },
+  };
+}

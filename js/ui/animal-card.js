@@ -1,5 +1,9 @@
+import { FISH } from '../data/fish.js';
+import { NESTS } from '../data/nests.js';
 import { SPECIES } from '../data/species.js';
+import { isBuilt, nestOf } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
+import { bodyOf } from '../simulation/soil.js';
 
 const $ = (id) => document.getElementById(id);
 const STATES = {
@@ -9,11 +13,24 @@ const STATES = {
   search_water: 'Heading to water',
   eat: 'Eating',
   drink: 'Drinking',
+  eat_snow: 'Eating snow',
   seek_mate: 'Looking for a mate',
   flee: 'Running from a predator',
   hunt: 'Hunting',
   rest: 'Resting',
+  sleep: 'Sleeping',
+  go_home: 'Going home',
+  build: 'Building a home',
+  hide: 'Hiding at home',
+  nurse: 'Being fed by its mother',
+  feed_young: 'Going to feed its young',
+  follow: 'Following its mother',
+  guard: 'Chasing off a rival',
+  shelter: 'Looking for shelter',
   roost: 'Flying to a tree to sleep',
+  swim: 'Swimming',
+  school: 'Swimming with the school',
+  forage: 'Looking for waterweed',
 };
 const CAUSES = {
   hunger: 'Died of hunger',
@@ -21,6 +38,11 @@ const CAUSES = {
   age: 'Died of old age',
   fox: 'Caught by a fox',
   owl: 'Caught by an owl',
+  oxygen: 'Died from too little oxygen',
+  heat: 'Died because the water was too warm',
+  cold: 'Died of cold',
+  hot: 'Died of heat',
+  stranded: 'Stranded when the water drew back',
 };
 
 const inDays = (hours) => {
@@ -28,19 +50,52 @@ const inDays = (hours) => {
   return days === 1 ? '1 day' : `${days} days`;
 };
 
-export function updateAnimalCard(animal) {
-  $('animal-name').textContent = SPECIES[animal.speciesId].name;
-  $('state').textContent = animal.alive ? STATES[animal.state] : CAUSES[animal.cause];
-  const stage = isAdult(animal) ? '' : ', young';
-  const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
-  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}`;
-  // Owls never need to drink.
-  const drinks = SPECIES[animal.speciesId].thirstRate > 0;
-  for (const node of [$('thirst-label'), $('thirst'), $('thirst-value')]) node.hidden = !drinks;
+function showStats(animal, keys) {
   for (const key of ['health', 'energy', 'hunger', 'thirst']) {
+    const shown = keys.includes(key);
+    for (const node of [$(`${key}-label`), $(key), $(`${key}-value`)]) node.hidden = !shown;
+    if (!shown) continue;
     const value = Math.round(animal[key]);
     $(key).setAttribute('aria-valuenow', value);
     $(key).firstElementChild.style.width = `${value}%`;
     $(`${key}-value`).textContent = value;
   }
+}
+
+function updateFishCard(fish) {
+  const species = FISH[fish.speciesId];
+  $('animal-name').textContent = species.name;
+  $('state').textContent = fish.alive ? (fish.state === 'flee' ? 'Swimming for its life' : STATES[fish.state]) : CAUSES[fish.cause];
+  $('about').textContent = fish.alive ? `${fish.age < species.maturity ? 'Young, ' : ''}${inDays(fish.age)} old` : 'Sinking back into the water, where it feeds the weed.';
+  $('animal-stats').hidden = !fish.alive;
+  if (fish.alive) showStats(fish, ['health', 'hunger']);
+}
+
+// Where it lives, and with how many others.
+function homeOf(world, animal) {
+  const nest = nestOf(world, animal);
+  if (!nest) return '';
+  const name = NESTS[animal.speciesId].name.toLowerCase();
+  if (!isBuilt(nest)) return `. Its ${name} is ${Math.round(nest.built * 100)}% built`;
+  const others = world.organisms.filter((o) => o.alive && o.nest === nest.id).length - 1;
+  return others ? `. Shares a ${name} with ${others} other${others === 1 ? '' : 's'}` : `. Lives alone in a ${name}`;
+}
+
+export function updateAnimalCard(animal, world) {
+  if (animal.speciesId in FISH) return updateFishCard(animal);
+  $('animal-name').textContent = SPECIES[animal.speciesId].name;
+  $('state').textContent = animal.alive ? STATES[animal.state] : CAUSES[animal.cause];
+  const stage = isAdult(animal) ? '' : ', young';
+  const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
+  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}`;
+  $('animal-stats').hidden = !animal.alive;
+  if (!animal.alive) {
+    const left = Math.max(1, Math.round((animal.remains / bodyOf(animal)) * 100));
+    $('about').textContent = `Feeding the soil. ${left}% of the body is left.`;
+    return undefined;
+  }
+  // Owls never need to drink.
+  const drinks = SPECIES[animal.speciesId].thirstRate > 0;
+  showStats(animal, ['health', 'energy', 'hunger', ...(drinks ? ['thirst'] : [])]);
+  return undefined;
 }

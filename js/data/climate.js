@@ -10,12 +10,13 @@ export const SEASONS = [
 ];
 
 // light: share of sunlight reaching plants. water: change in ground water.
-// wind: how hard it blows, from 0 to 1. Seen and heard, but harmless.
+// wind: how hard it blows, from 0 to 1. For rain, all three depend on how hard it
+// falls: see rain.js.
 export const WEATHER = {
   sunny: { name: 'Sunny', hours: [12, 40], light: 1, water: -0.0035, warmth: 2, wind: 0.22 },
   cloudy: { name: 'Cloudy', hours: [8, 24], light: 0.65, water: -0.0015, warmth: -1, wind: 0.42 },
-  rain: { name: 'Rain', hours: [6, 18], light: 0.5, water: 0.018, warmth: -3, wind: 0.55 },
-  storm: { name: 'Storm', hours: [3, 8], light: 0.35, water: 0.04, warmth: -4, wind: 1 },
+  rain: { name: 'Rain', hours: [6, 18], light: 0.5, water: 0, warmth: -3, wind: 0.55 },
+  storm: { name: 'Storm', hours: [3, 8], light: 0.35, water: 0, warmth: -4, wind: 1 },
   drought: { name: 'Drought', hours: [48, 96], light: 1, water: -0.011, warmth: 7, wind: 0.15 },
 };
 

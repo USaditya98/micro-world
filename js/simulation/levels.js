@@ -2,6 +2,7 @@ import { createRng } from '../core/rng.js';
 import { BOARD, LEVELS, START_PIECE } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { mainland, pieceAt, terrainChanged } from '../world/grid.js';
+import { stockFish } from './fish.js';
 import { countPopulation, createAnimal } from './organism.js';
 import { seasonOf } from './weather.js';
 
@@ -65,7 +66,7 @@ export function addLand(world, piece) {
   return true;
 }
 
-// Brings in the species that this level unlocks.
+// Brings in the species that this level unlocks, and fish for any new water.
 export function settle(world, piece) {
   const { unlocks, arrivals } = LEVELS[world.levels.number - 1];
   const rng = createRng(world.rngState);
@@ -77,5 +78,6 @@ export function settle(world, piece) {
     const age = maturity + rng.int(0, Math.floor(lifespan * 0.2));
     world.organisms.push(createAnimal(world, rng, unlocks, places[rng.int(0, places.length - 1)], { sex: i % 2 ? 'male' : 'female', age }));
   }
+  stockFish(world, rng, (p) => pieceAt(p.x, p.y) === piece);
   world.rngState = rng.state;
 }

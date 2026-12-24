@@ -2,7 +2,7 @@
 
 A low-poly 3D ecosystem sandbox that runs in the browser.
 
-**Status:** living ecosystem. Rabbits and deer graze, foxes hunt by day and night, and owls hunt after dark, through changing weather and seasons.
+**Status:** living ecosystem. Rabbits and deer graze, foxes hunt by day and night, and owls hunt after dark, through changing weather and seasons. Minnows, carp and perch live in the lakes and streams. Trees sprout, grow, age and die. Animals dig burrows and dens, nest in trees and raise their young. It works on computers, tablets and phones.
 
 ## Play
 
@@ -14,12 +14,17 @@ npm start
 
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
-- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing square to add land on that side and unlock the next animal. **Free play** opens the whole forest at once; choose either with the plus button
-- **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom
+- The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
+- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing square to add land on that side and unlock the next animal. **Free play** opens the whole forest at once
+- **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click a count in the top bar for its graph
-- **Edit world** opens God Mode: place animals and plants, paint the ground, raise or lower land, remove things, and hold the weather. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
-- **Space** plays and pauses. The note button mutes the music, and the speaker button mutes the weather
-- The world saves on pause, every 30 seconds while running, and when the page is hidden. It always reopens paused, and no time passes while it is closed.
+- **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
+- The chart button (**D**) opens the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
+- The layers button (**B**) opens **Blueprint Mode**: 14 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
+- **Edit world** opens God Mode: place animals, fish, grass and four kinds of tree, paint the ground, raise or lower land, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
+- **Space** plays and pauses. The note button mutes the music, and the speaker button mutes nature sounds: wind, rain, thunder, birds and crickets
+- The disk button (**Ctrl+S**) keeps named copies of a world, which you can open or delete later
+- The world saves on pause, every 30 seconds while running, and when the page is hidden. No time passes while it is closed or while the start screen is open.
 
 ## Test
 
@@ -33,16 +38,16 @@ npm test
 |---|---|
 | `js/world` | Seeded world generation, grid, pathfinding, save validation |
 | `js/simulation` | One tick = one simulated hour. No graphics code. |
-| `js/data` | Species values for balancing |
-| `js/ui` | Population graphs and the animal card |
-| `js/audio` | Weather sounds and music, all made in code |
+| `js/data` | Balancing values for species, fish, trees, nests, climate, rain, soil, water and levels, and the heatmap colours |
+| `js/ui` | Menus, cards, graphs, the dashboard and Blueprint Mode |
+| `js/audio` | Music, weather, birds and crickets, all made in code |
 | `js/rendering` | Three.js scene, built entirely from code-made models |
-| `js/storage` | IndexedDB saves, alternating between two slots |
+| `js/storage` | IndexedDB saves: automatic ones alternating between two slots, and named copies |
 | `vendor/three` | Bundled Three.js, so the game works offline |
 
 ## Balance
 
-The numbers live in `js/data/species.js`, `js/data/climate.js` and `js/data/levels.js`. A year is 60 days, 15 per season. Small changes can wipe out a species weeks later, so test over at least 180 simulated days (three years) and many seeds, including seeds you did not tune on. `tests/survival.test.js` is a quick guard, not a full check.
+The numbers live in `js/data/species.js`, `js/data/climate.js`, `js/data/soil.js` and `js/data/levels.js`. A year is 60 days, 15 per season. Small changes can wipe out a species weeks later, so test over at least 180 simulated days (three years) and many seeds, including seeds you did not tune on. `tests/survival.test.js` is a quick guard, not a full check.
 
 If every survivor of a species is the same sex, a mate may wander in from the edge of the map. A species that dies out completely stays gone.
 
@@ -52,6 +57,42 @@ Anything that edits the world should go through `js/world/editor.js`, which keep
 
 When you add a file the game loads, also add it to `FILES` in `service-worker.js`.
 
+## Nutrient cycle
+
+Grass uses up nutrients as it grows. They return as droppings, bodies, withered grass, fallen leaves and dead wood, which decomposers (mushrooms) break down fastest where it is warm and damp. Worn out soil grows grass slowly, so overgrazing leads to hunger later. The numbers are in `js/data/soil.js`.
+
+## Water and fish
+
+Rain raises lakes and streams, and drought lowers them until parts of the bed dry out and can be walked on. Warm, dirty, low or crowded water holds less oxygen, and wind, rain and running water add some. Waterweed feeds minnows and carp, perch hunt minnows, and dead fish feed the weed. The numbers are in `js/data/water.js` and `js/data/fish.js`.
+
+Streams are made with new worlds. Older saves keep their land as it was and only gain fish.
+
+The surface is one shader in `js/rendering/water.js`. Reflections are drawn into a small picture every few frames, and less often on a slow computer.
+
+## Rain
+
+Rain has a strength from drizzle to downpour, and a storm is the hardest. Harder rain brings less light, more wind and more water. It soaks into the ground, runs downhill and gathers as puddles in the low spots, which dry up over about half a day. In heavy rain and storms animals take cover and birds stay in their trees. The numbers are in `js/data/rain.js`, and `js/simulation/runoff.js` moves the water.
+
+Drops, splashes and snow are single meshes whose shaders work out where every drop is, in `js/rendering/precipitation.js`. Wet surfaces and puddles are in `js/rendering/wet.js`.
+
+## Sky, ice and snow
+
+Clouds drift with the wind and gather before rain. The sun and moon stand on the side the light comes from, and the moon goes through its phases once each season. Tilt the view down to see them.
+
+In lasting frost still water freezes, while streams stay open. Thick ice carries animals. They then drink more slowly through holes in it, or eat snow. Fish live on below with less oxygen. The numbers are in `js/data/water.js`. Animals leave footprints in snow, which fade or are buried by fresh snow.
+
+## Forest
+
+Oaks, pines, birches and willows each need different light, water and soil. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
+
+## Homes and families
+
+Rabbits share burrows, foxes dig dens and owls nest in trees. Animals in a burrow or den are out of sight and safe. Mothers feed their young, which stay at the nest at first and then follow her. Foxes and owls drive rivals off their territory, and deer keep to a herd. Bitter cold and great heat harm animals without shelter. The numbers are in `js/data/nests.js`.
+
+## Analysis
+
+`js/simulation/survey.js` works out the heatmaps and `js/simulation/report.js` the dashboard. Both only read the world. `js/simulation/log.js` adds up births, deaths, meals and growth over the last day. It starts empty when a world is opened and is not saved. The simulation has one air temperature, so the temperature map estimates local differences from height, shade, bare ground and water.
+
 ## Not built yet
 
-Decomposition, moving and cloning animals, editing an animal's stats, and export/import of worlds.
+Flowers, insects, animal illness, inherited traits, moving and cloning animals, editing an animal's stats, and exporting or importing worlds as files.

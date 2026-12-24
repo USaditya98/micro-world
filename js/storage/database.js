@@ -4,6 +4,10 @@ import { isValidWorld } from '../world/validate.js';
 const DB_NAME = 'micro-world';
 const STORE = 'saves';
 const SLOTS = ['slot-a', 'slot-b'];
+// Named copies share the store. Each has a small record for the list and a large
+// one for the world, so listing them stays quick.
+const INFO = 'info-';
+const COPY = 'copy-';
 
 let opening = null;
 let revision = 0;
@@ -29,14 +33,27 @@ function openSave(record) {
   }
 }
 
-// Returns the newest save that passes validation, or null when there is none.
+const finished = (request) => new Promise((resolve, reject) => {
+  request.onsuccess = () => resolve(request.result);
+  request.onerror = () => reject(request.error);
+});
+
+// Runs changes in one transaction, so either all of them are stored or none.
+async function write(change) {
+  const db = await open();
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE, 'readwrite');
+    change(tx.objectStore(STORE));
+    tx.oncomplete = resolve;
+    tx.onerror = tx.onabort = () => reject(tx.error);
+  });
+}
+
+// Returns the newest automatic save that passes validation, or null when there is none.
 export async function loadWorld() {
   const db = await open();
-  const records = await new Promise((resolve, reject) => {
-    const request = db.transaction(STORE).objectStore(STORE).getAll();
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
+  const store = db.transaction(STORE).objectStore(STORE);
+  const records = (await Promise.all(SLOTS.map((slot) => finished(store.get(slot))))).filter(Boolean);
   revision = Math.max(0, ...records.map((r) => r.revision || 0));
   records.sort((a, b) => b.revision - a.revision);
   for (const record of records) {
@@ -49,18 +66,40 @@ export async function loadWorld() {
 // Saves alternate between two slots, so a bad write never destroys the only copy.
 export function saveWorld(world) {
   const snapshot = structuredClone(world);
-  const write = async () => {
-    const db = await open();
+  const store = async () => {
     const next = revision + 1;
-    await new Promise((resolve, reject) => {
-      const tx = db.transaction(STORE, 'readwrite');
-      tx.objectStore(STORE).put({ revision: next, savedAt: Date.now(), world: snapshot }, SLOTS[next % 2]);
-      tx.oncomplete = resolve;
-      tx.onerror = tx.onabort = () => reject(tx.error);
-    });
+    await write((saves) => saves.put({ revision: next, savedAt: Date.now(), world: snapshot }, SLOTS[next % 2]));
     revision = next;
   };
-  const result = queue.then(write);
+  const result = queue.then(store);
   queue = result.catch(() => {});
   return result;
 }
+
+// Named copies, newest first.
+export async function listCopies() {
+  const db = await open();
+  const range = IDBKeyRange.bound(INFO, `${INFO}\uffff`);
+  const copies = await finished(db.transaction(STORE).objectStore(STORE).getAll(range));
+  return copies.sort((a, b) => b.savedAt - a.savedAt);
+}
+
+export async function saveCopy(info, world) {
+  const id = crypto.randomUUID();
+  await write((saves) => {
+    saves.put({ ...info, id, savedAt: Date.now() }, INFO + id);
+    saves.put({ world }, COPY + id);
+  });
+}
+
+// Returns null when the copy is missing or damaged.
+export async function loadCopy(id) {
+  const db = await open();
+  const record = await finished(db.transaction(STORE).objectStore(STORE).get(COPY + id));
+  return record ? openSave(record) : null;
+}
+
+export const deleteCopy = (id) => write((saves) => {
+  saves.delete(INFO + id);
+  saves.delete(COPY + id);
+});

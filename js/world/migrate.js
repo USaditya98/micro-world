@@ -1,8 +1,14 @@
 import { createRng } from '../core/rng.js';
+import { RAIN } from '../data/rain.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { populate } from '../simulation/organism.js';
+import { stockFish } from '../simulation/fish.js';
+import { createWater } from '../simulation/water.js';
+import { bodyOf } from '../simulation/soil.js';
 import { createWeather } from '../simulation/weather.js';
+import { createForest, grownTree } from '../simulation/trees.js';
 import { mainland } from './grid.js';
+import { naturalGrass } from './ground.js';
 
 // Upgrades older saves one version at a time. Each step changes the world in place.
 const STEPS = {
@@ -43,6 +49,57 @@ const STEPS = {
   4: (world) => {
     world.levels = null;
     world.version = 5;
+  },
+  // Version 5 had no nutrient cycle. Soil starts at its natural fertility.
+  5: (world) => {
+    for (const cell of world.cells) Object.assign(cell, { nutrients: cell.fertility, litter: 0, fungi: 0 });
+    for (const animal of world.organisms) animal.remains = animal.alive ? 0 : bodyOf(animal);
+    world.version = 6;
+  },
+  // Version 6 had still, empty water. The land keeps its shape, so no stream is
+  // added, but fish and waterweed move in.
+  6: (world) => {
+    const rng = createRng(world.rngState);
+    for (const cell of world.cells) cell.algae = cell.type === 'water' ? 0.35 + rng.next() * 0.5 : 0;
+    Object.assign(world, { water: createWater(), stream: [], fish: [] });
+    stockFish(world, rng);
+    for (const sample of world.history) sample.fish ??= 0;
+    world.rngState = rng.state;
+    world.version = 7;
+  },
+  // Version 7 had trees that never changed. Each keeps its place and turns into a
+  // full-grown tree of some age.
+  7: (world) => {
+    const rng = createRng(world.rngState);
+    world.forest = createForest();
+    for (const cell of world.cells) {
+      if (!cell.tree) continue;
+      const { kind, turn, scale } = cell.tree;
+      cell.tree = { ...grownTree(rng, kind), turn, growth: Math.min(1, 0.55 + (scale - 0.75) * 0.8) };
+      cell.grassMax = Math.max(cell.grassMax, naturalGrass(cell));
+    }
+    world.rngState = rng.state;
+    world.version = 8;
+  },
+  // Version 8 had only one strength of rain, and it left no puddles.
+  8: (world) => {
+    const { weather } = world;
+    const strength = { rain: RAIN.usual, storm: RAIN.storm }[weather.type] ?? 0;
+    Object.assign(weather, { strength, rain: strength, wet: strength });
+    for (const cell of world.cells) Object.assign(cell, { puddle: 0, soak: 0 });
+    world.puddled = false;
+    world.version = 9;
+  },
+  // Animals before version 10 had no homes, and raised their young without care.
+  9: (world) => {
+    world.nests = [];
+    for (const animal of world.organisms) Object.assign(animal, { nest: null, mother: null });
+    world.version = 10;
+  },
+  // Lakes never froze before version 11.
+  10: (world) => {
+    Object.assign(world.water, { ice: 0, frozen: false });
+    world.version = 11;
   },
 };
 

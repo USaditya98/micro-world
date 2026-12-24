@@ -1,17 +1,21 @@
-import { CLIMATE, WEATHER } from '../data/climate.js';
+import { CLIMATE } from '../data/climate.js';
+import { RAIN } from '../data/rain.js';
+import { SOIL } from '../data/soil.js';
 import { GRASS } from '../data/species.js';
 import { isDamp, isLand } from '../world/grid.js';
-import { growingWarmth } from './weather.js';
+import { grassRoom } from './trees.js';
+import { growingWarmth, lightOf } from './weather.js';
 
 export const daylight = (hour) => Math.max(0, Math.sin(((hour - 6) / 12) * Math.PI));
 
-export function growGrass(world) {
+export function growGrass(world, report = () => {}) {
   const { weather, clock, cells } = world;
-  const energy = GRASS.growth * 4 * daylight(clock.hour) * WEATHER[weather.type].light * growingWarmth(weather.temperature);
+  const energy = GRASS.growth * 4 * daylight(clock.hour) * lightOf(weather) * growingWarmth(weather.temperature);
   const beaten = weather.type === 'storm' ? CLIMATE.stormDamage : 0;
   const frost = weather.temperature < 0 ? CLIMATE.frostWitherRate : 0;
   const parched = weather.water < CLIMATE.witherBelow ? CLIMATE.witherRate : 0;
 
+  let totalGrown = 0, totalWithered = 0;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
     if (cell.grassMax === 0 || !isLand(world, i)) continue;
@@ -19,10 +23,29 @@ export function growGrass(world) {
     const damp = isDamp(world, i);
     const water = damp ? Math.max(weather.water, CLIMATE.dampWater) : weather.water;
     const loss = beaten + frost + (damp ? 0 : parched);
-    if (loss > 0) cell.grass -= cell.grass * loss;
-    if (energy === 0 || cell.grass >= cell.grassMax) continue;
-    const moisture = Math.min(1, cell.moisture * water);
-    const room = 1 - cell.grass / cell.grassMax;
-    cell.grass = Math.min(cell.grassMax, cell.grass + energy * moisture * cell.fertility * (cell.grass + GRASS.roots) * (0.25 + room));
+    if (loss > 0) {
+      // Dead grass falls to the ground, where it rots.
+      const withered = cell.grass * loss;
+      cell.grass -= withered;
+      totalWithered += withered;
+      cell.litter += withered * SOIL.uptake;
+    }
+    const most = grassRoom(cell);
+    if (cell.grass > most) {
+      // Shaded out by a tree growing over it.
+      const lost = (cell.grass - most) * 0.02;
+      cell.grass -= lost;
+      cell.litter += lost * SOIL.uptake;
+    }
+    if (energy === 0 || cell.grass >= most) continue;
+    const moisture = Math.min(1, cell.moisture * water + cell.soak * RAIN.holds);
+    const room = 1 - cell.grass / most;
+    const wanted = energy * moisture * cell.nutrients * (cell.grass + GRASS.roots) * (0.25 + room);
+    const grown = Math.min(wanted, most - cell.grass, cell.nutrients / SOIL.uptake);
+    cell.grass += grown;
+    totalGrown += grown;
+    cell.nutrients = Math.max(0, cell.nutrients - grown * SOIL.uptake);
   }
+  report('grown', totalGrown);
+  report('withered', totalWithered);
 }

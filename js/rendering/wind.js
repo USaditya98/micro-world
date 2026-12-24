@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { WEATHER } from '../data/climate.js';
+import { WIND } from '../data/trees.js';
+import { windOf } from '../simulation/weather.js';
 import { landBounds } from '../world/grid.js';
+import { wetPlants } from './wet.js';
 
-export const WIND_DIRECTION = new THREE.Vector2(0.86, 0.51);
+export const WIND_DIRECTION = new THREE.Vector2(WIND.x, WIND.y);
 
 const uniforms = {
   windPhase: { value: 0 },
@@ -12,14 +14,16 @@ const uniforms = {
 
 // Makes instanced plants bend with the wind, more towards the top. The bend is
 // worked out on the graphics card, so it costs the same for one tree or hundreds.
-export function swayInWind(material, flex) {
+// flutter shakes leaves on top of that.
+export function swayInWind(material, flex, flutter = 0) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float windPhase;
         uniform float windStrength;
-        uniform vec2 windDirection;`)
+        uniform vec2 windDirection;
+        varying vec3 vWet;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
           vec3 root = instanceMatrix[3].xyz;
@@ -31,9 +35,13 @@ export function swayInWind(material, flex) {
           vec3 lean = vec3(windDirection.x, 0.0, windDirection.y) * mat3(instanceMatrix);
           float size = length(instanceMatrix[1].xyz);
           transformed += lean * bend / max(size, 0.001);
+          transformed += ${flutter.toFixed(3)} * (0.25 + windStrength) * sin(windPhase * vec3(4.1, 5.3, 4.7) + root.xzx * 5.0 + position.yzx * 6.0);
+          vWet = (instanceMatrix * vec4(position, 1.0)).xyz;
         #endif`);
+    // Shadows stay the same when wet.
+    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
   };
-  material.customProgramCacheKey = () => `wind${flex}`;
+  material.customProgramCacheKey = () => `wind${material.type}${flex}-${flutter}`;
   return material;
 }
 
@@ -72,7 +80,7 @@ export function createWind() {
   }
 
   function update(world, dt, still) {
-    const target = still ? 0 : WEATHER[world.weather.type].wind;
+    const target = still ? 0 : windOf(world.weather);
     strength += (target - strength) * Math.min(1, dt * 0.8);
     uniforms.windStrength.value = strength;
     uniforms.windPhase.value += dt * (1.1 + strength * 2.2);
@@ -95,7 +103,7 @@ export function createWind() {
 
   // Starts at full strength in a newly opened world instead of building up.
   function reset(world, still) {
-    strength = still ? 0 : WEATHER[world.weather.type].wind;
+    strength = still ? 0 : windOf(world.weather);
     for (const streak of streaks) streak.placed = false;
     update(world, 0, still);
   }

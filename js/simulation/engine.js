@@ -1,31 +1,55 @@
-import { HISTORY_EVERY, MAX_EVENTS, MAX_HISTORY, REMAINS_HOURS } from '../config.js';
+import { HISTORY_EVERY, MAX_EVENTS, MAX_HISTORY } from '../config.js';
 import { createRng } from '../core/rng.js';
 import { SPECIES } from '../data/species.js';
+import { isLand } from '../world/grid.js';
 import { updateBehaviour } from './animals.js';
 import { growGrass } from './grass.js';
 import { updateLevels } from './levels.js';
 import { updateNeeds } from './needs.js';
-import { countPopulation } from './organism.js';
+import { isDependent, updateNests } from './nests.js';
+import { updateFish } from './fish.js';
+import { census, countPopulation } from './organism.js';
+import { updateRunoff } from './runoff.js';
+import { decomposeBodies, updateSoil } from './soil.js';
+import { isAlive, updateTrees } from './trees.js';
+import { updateWater } from './water.js';
 import { updateWeather } from './weather.js';
 import { updatePregnancy, welcomeStrays } from './reproduction.js';
 
 // Advances the world by one simulated hour. The order is fixed, and all
 // randomness comes from the world's own stream, so runs can be reproduced.
-export function tick(world) {
+// report is told about births, deaths, meals and growth, and changes nothing.
+export function tick(world, report = () => {}) {
   const rng = createRng(world.rngState);
   const living = world.organisms.filter((o) => o.alive);
   const ctx = {
     world,
     rng,
     living,
+    byId: new Map(living.map((o) => [o.id, o])),
+    young: new Map(),
     predators: living.filter((o) => SPECIES[o.speciesId].diet.prey.length),
     population: countPopulation(world),
     born: [],
-    record: (type, animal, extra) => record(world, type, animal, extra),
+    report,
+    record(type, animal, extra) {
+      record(world, type, animal, extra);
+      report(`${type}:${animal.speciesId}`);
+      if (extra?.cause) report(`cause:${extra.cause}`);
+    },
   };
 
+  for (const o of living) {
+    if (!o.mother) continue;
+    if (!isDependent(o)) { o.mother = null; continue; }
+    if (!ctx.young.has(o.mother)) ctx.young.set(o.mother, []);
+    ctx.young.get(o.mother).push(o);
+  }
+
   updateWeather(world, rng);
-  growGrass(world);
+  updateWater(world, report);
+  updateRunoff(world);
+  growGrass(world, report);
   // Cells crossed during this tick, which the renderer animates between.
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
 
@@ -40,9 +64,12 @@ export function tick(world) {
     updatePregnancy(ctx, animal);
   }
   welcomeStrays(ctx);
+  updateNests(world);
+  updateFish(world, rng, report);
 
-  for (const animal of world.organisms) if (!animal.alive) animal.deadFor += 1;
-  world.organisms = world.organisms.filter((o) => o.deadFor <= REMAINS_HOURS);
+  decomposeBodies(world);
+  updateSoil(world);
+  updateTrees(world, rng, report);
   world.organisms.push(...ctx.born);
 
   world.clock.tick += 1;
@@ -57,7 +84,7 @@ export function tick(world) {
 }
 
 export function recordPopulation(world) {
-  world.history.push({ tick: world.clock.tick, ...countPopulation(world) });
+  world.history.push({ tick: world.clock.tick, ...census(world), trees: world.cells.filter((cell, i) => isAlive(cell.tree) && isLand(world, i)).length });
   if (world.history.length > MAX_HISTORY) world.history.shift();
 }
 
