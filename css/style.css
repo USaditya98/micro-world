@@ -1,0 +1,79 @@
+:root {
+  --panel: #17352d;
+  --raised: #24493f;
+  --line: #3b6256;
+  --text: #f5eedc;
+  --muted: #b5c8b9;
+  --accent: #f2bd4b;
+  --gap: 16px;
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; overflow: hidden; background: #bfe0e2; }
+body { font: 15px/1.4 ui-rounded, "SF Pro Rounded", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--text); }
+#world { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.panel, #message { position: fixed; background: var(--panel); border-radius: 14px; }
+body:not(.ready) .panel { visibility: hidden; }
+h1, h2 { font-size: 17px; font-weight: 700; line-height: 1.2; }
+
+header {
+  top: calc(var(--gap) + env(safe-area-inset-top)); left: calc(var(--gap) + env(safe-area-inset-left));
+  display: flex; align-items: baseline; gap: 14px; padding: 12px 18px;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+#clock { min-width: 7.6em; }
+#status { min-width: 4.2em; color: var(--muted); }
+.running #status { color: var(--accent); }
+#save { min-width: 4.4em; color: var(--muted); }
+
+#rabbit { top: calc(var(--gap) + env(safe-area-inset-top)); right: calc(var(--gap) + env(safe-area-inset-right)); width: 236px; padding: 16px 18px 18px; }
+#state { color: var(--accent); margin: 2px 0 12px; }
+.stats { display: grid; grid-template-columns: auto 1fr 2em; align-items: center; gap: 6px 10px; font-size: 14px; }
+.stats .value { text-align: right; font-variant-numeric: tabular-nums; }
+.meter { height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+.meter i { display: block; height: 100%; width: 0; border-radius: 4px; background: #8fc46a; }
+#hunger i { background: #e88f5c; }
+#follow { width: 100%; margin-top: 14px; }
+
+nav { left: 50%; bottom: calc(var(--gap) + env(safe-area-inset-bottom)); transform: translateX(-50%); display: flex; gap: 10px; padding: 10px; }
+#speeds { display: flex; gap: 4px; }
+
+button {
+  min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: var(--raised); color: var(--text);
+  font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; touch-action: manipulation;
+}
+button:hover { background: var(--line); }
+button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+#speeds button { min-width: 44px; padding: 0 8px; background: transparent; }
+#speeds button:hover { background: var(--raised); }
+#speeds button[aria-pressed="true"] { background: var(--line); }
+#play, .primary { background: var(--accent); color: #2a2108; }
+#play { min-width: 88px; }
+#play:hover, .primary:hover { background: #ffd275; }
+
+dialog { margin: auto; width: min(420px, calc(100vw - 32px)); padding: 24px; border: 0; border-radius: 16px; background: var(--panel); color: var(--text); }
+dialog::backdrop { background: rgb(8 20 17 / 0.6); }
+dialog p { margin: 8px 0 20px; color: var(--muted); }
+.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+#message { inset: auto 16px; top: 40%; margin: auto; max-width: 440px; padding: 20px; }
+
+@media (max-width: 700px) {
+  :root { --gap: 10px; }
+  header { right: var(--gap); justify-content: space-between; gap: 8px; padding: 10px 14px; font-size: 14px; }
+  h1 { font-size: 15px; }
+  #clock, #status, #save { min-width: 0; }
+  #rabbit { top: auto; right: var(--gap); left: var(--gap); bottom: calc(82px + env(safe-area-inset-bottom)); width: auto; padding: 12px 14px; display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; }
+  #state { margin: 0; }
+  .stats { grid-column: 2; grid-row: 1 / span 3; gap: 2px 8px; font-size: 13px; }
+  #follow { margin-top: 6px; padding: 0 12px; font-size: 14px; }
+  nav { left: var(--gap); right: var(--gap); transform: none; justify-content: space-between; gap: 6px; }
+  nav button { padding: 0 11px; }
+  #play { min-width: 74px; }
+  #speeds { gap: 0; }
+  #speeds button { min-width: 40px; padding: 0 4px; }
+}
+@media (max-height: 480px) and (min-width: 701px) {
+  #rabbit { padding: 10px 14px; }
+  #state { margin-bottom: 6px; }
+  #follow { margin-top: 8px; }
+}

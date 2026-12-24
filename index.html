@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>MICRO WORLD</title>
+  <meta name="description" content="A tiny living forest in your browser.">
+  <meta name="theme-color" content="#17352d">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.js" } }</script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <canvas id="world" aria-label="3D view of the forest. Drag to rotate, scroll or pinch to zoom."></canvas>
+  <p id="message" role="alert" hidden></p>
+
+  <header class="panel">
+    <h1 id="name">My Forest</h1>
+    <span id="clock"></span>
+    <span id="status">Paused</span>
+    <span id="save" role="status"></span>
+  </header>
+
+  <section class="panel" id="rabbit" aria-label="Rabbit">
+    <h2>Rabbit</h2>
+    <p id="state"></p>
+    <div class="stats">
+      <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
+      <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
+      <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
+    </div>
+    <button type="button" id="follow" aria-pressed="false">Follow rabbit</button>
+  </section>
+
+  <nav class="panel" aria-label="Simulation controls">
+    <button type="button" id="play">Play</button>
+    <div id="speeds" role="group" aria-label="Speed"></div>
+    <button type="button" id="new">New world</button>
+  </nav>
+
+  <dialog id="confirm" aria-labelledby="confirm-title">
+    <form method="dialog">
+      <h2 id="confirm-title">Create a new world?</h2>
+      <p>This replaces your current forest and rabbit. You can't undo it.</p>
+      <div class="actions">
+        <button value="cancel">Keep this world</button>
+        <button value="create" class="primary">Create new world</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "micro-world",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.js",
+    "test": "node --test tests/simulation.test.js tests/survival.test.js tests/world.test.js"
+  },
+  "devDependencies": {
+    "three": "^0.188.0"
+  }
+}
