@@ -1,6 +1,7 @@
 import { createRng } from '../core/rng.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { populate } from '../simulation/organism.js';
+import { createWeather } from '../simulation/weather.js';
 import { mainland } from './grid.js';
 
 // Upgrades older saves one version at a time. Each step changes the world in place.
@@ -21,6 +22,11 @@ const STEPS = {
     recordPopulation(world);
     world.rngState = rng.state;
     world.version = 2;
+  },
+  // Version 2 had no weather or seasons.
+  2: (world) => {
+    world.weather = createWeather();
+    world.version = 3;
   },
 };
 

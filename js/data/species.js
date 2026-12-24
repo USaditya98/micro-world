@@ -22,8 +22,8 @@ export const SPECIES = {
     hungerRate: 2.5,
     hungryAt: 40,
     fullAt: 8,
-    biteSize: 0.22,
-    hungerPerGrass: 90,
+    biteSize: 0.14,
+    hungerPerGrass: 170,
     thirstRate: 1.8,
     thirstyAt: 45,
 
@@ -35,9 +35,12 @@ export const SPECIES = {
     mateRadius: 12,
     // No breeding with this many of the same species within the radius.
     crowdRadius: 5,
-    crowdLimit: 6,
+    crowdLimit: 5,
+    // Average grass needed on the land around a pair before they breed.
+    pastureRadius: 3,
+    pasture: 0.3,
     gestation: 3 * DAY,
-    litter: [2, 5],
+    litter: [2, 4],
     breedingRest: 4 * DAY,
   },
   fox: {
@@ -73,7 +76,7 @@ export const SPECIES = {
     crowdRadius: 8,
     crowdLimit: 3,
     // Breeds only while there is at least this much prey for each predator.
-    preyPerPredator: 12,
+    preyPerPredator: 13,
     gestation: 6 * DAY,
     litter: [1, 3],
     breedingRest: 15 * DAY,
@@ -86,6 +89,11 @@ export const BODY = {
   thirstDamage: 6,
   healRate: 1,
   drinkPerHour: 45,
+  // Energy regained in an hour of grazing or drinking, and from a kill.
+  pauseEnergy: 6,
+  mealEnergy: 25,
+  // Too cold to raise young below this temperature.
+  breedingWarmth: 5,
   breedingHealth: 70,
   breedingEnergy: 60,
   breedingHunger: 40,
@@ -93,10 +101,10 @@ export const BODY = {
 
 export const GRASS = {
   id: 'grass',
-  growth: 0.045,
+  growth: 0.06,
   // A grazed cell keeps its roots, so it can always recover.
   roots: 0.04,
-  edibleAt: 0.5,
+  edibleAt: 0.3,
   // Rabbits in grass this tall are only noticed from half as far away.
-  coverAt: 0.6,
+  coverAt: 0.45,
 };

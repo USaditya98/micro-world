@@ -15,6 +15,10 @@ export function updateBehaviour(ctx, animal) {
 
   const thirsty = animal.thirst >= species.thirstyAt || (animal.state === 'drink' && animal.thirst > 5);
   const hungry = animal.hunger >= species.hungryAt || (animal.state === 'eat' && animal.hunger > species.fullAt);
+  // Worn out animals catch their breath rather than crawl, unless desperate.
+  const recovering = animal.state === 'rest' && animal.energy < species.tiredAt;
+  if ((animal.energy <= 0 || recovering) && Math.max(animal.hunger, animal.thirst) < 95) return rest(animal, species);
+
   const needs = [];
   // The need already being served gets a head start, so an animal that is both
   // hungry and thirsty finishes one trip instead of dithering between two.
@@ -27,12 +31,15 @@ export function updateBehaviour(ctx, animal) {
   if (seekMate(ctx, animal)) return undefined;
 
   if (animal.energy <= species.tiredAt || (animal.state === 'rest' && animal.energy < species.restedAt)) {
-    animal.state = 'rest';
-    animal.path = [];
-    animal.energy = clamp(animal.energy + species.energyRest);
-    return undefined;
+    return rest(animal, species);
   }
   return wander(world, animal, species, ctx.rng);
+}
+
+function rest(animal, species) {
+  animal.state = 'rest';
+  animal.path = [];
+  animal.energy = clamp(animal.energy + species.energyRest);
 }
 
 function drink(ctx, animal) {
@@ -41,6 +48,7 @@ function drink(ctx, animal) {
     animal.state = 'drink';
     animal.path = [];
     animal.thirst = clamp(animal.thirst - BODY.drinkPerHour);
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
     return true;
   }
   return travel(world, animal, 'search_water', (x, y) => isShore(world, x, y));
@@ -60,6 +68,7 @@ function feed(ctx, animal, species) {
     const bite = Math.min(species.biteSize, here.grass);
     here.grass -= bite;
     animal.hunger = clamp(animal.hunger - bite * species.hungerPerGrass);
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
     return true;
   }
   return animal.hunger >= species.hungryAt && travel(world, animal, 'search_food', edible, species.perception);

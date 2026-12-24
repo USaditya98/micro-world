@@ -1,5 +1,5 @@
 import { BODY, SPECIES } from '../data/species.js';
-import { distance, mainland } from '../world/grid.js';
+import { cellAt, distance, isWalkable, mainland } from '../world/grid.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
 
@@ -21,13 +21,28 @@ function hasEnoughPrey(ctx, species) {
   return prey >= ctx.population[species.id] * species.preyPerPredator;
 }
 
+function hasPasture(ctx, animal, { pasture, pastureRadius }) {
+  if (!pasture) return true;
+  let land = 0, grass = 0;
+  for (let y = animal.y - pastureRadius; y <= animal.y + pastureRadius; y++) {
+    for (let x = animal.x - pastureRadius; x <= animal.x + pastureRadius; x++) {
+      if (!isWalkable(ctx.world, x, y)) continue;
+      land += 1;
+      grass += cellAt(ctx.world, x, y).grass;
+    }
+  }
+  return grass >= land * pasture;
+}
+
 export function canBreed(ctx, animal) {
   const species = SPECIES[animal.speciesId];
   return animal.alive && isAdult(animal) && !animal.pregnant && animal.breedingRest === 0
     && animal.health >= BODY.breedingHealth && animal.energy >= BODY.breedingEnergy
     && animal.hunger < BODY.breedingHunger
+    && ctx.world.weather.temperature >= BODY.breedingWarmth
     && ctx.population[species.id] < species.maxPopulation
     && hasEnoughPrey(ctx, species)
+    && hasPasture(ctx, animal, species)
     && !isCrowded(ctx, animal);
 }
 

@@ -5,6 +5,7 @@ import { updateBehaviour } from './animals.js';
 import { growGrass } from './grass.js';
 import { updateNeeds } from './needs.js';
 import { countPopulation } from './organism.js';
+import { updateWeather } from './weather.js';
 import { updatePregnancy, welcomeStrays } from './reproduction.js';
 
 // Advances the world by one simulated hour. The order is fixed, and all
@@ -22,6 +23,7 @@ export function tick(world) {
     record: (type, animal, extra) => record(world, type, animal, extra),
   };
 
+  updateWeather(world, rng);
   growGrass(world);
   // Cells crossed during this tick, which the renderer animates between.
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];

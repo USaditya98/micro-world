@@ -2,6 +2,7 @@ import { SAVE_VERSION, WATER_LEVEL, WORLD_SIZE } from '../config.js';
 import { createRng } from '../core/rng.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { populate } from '../simulation/organism.js';
+import { createWeather } from '../simulation/weather.js';
 import { mainland } from './grid.js';
 import { createTree, naturalGrass } from './ground.js';
 
@@ -84,6 +85,7 @@ export function generateWorld(seed, name = 'My Forest') {
     rngState: 0,
     speed: 1,
     clock: { tick: 0, day: 1, hour: 8 },
+    weather: createWeather(),
     heights,
     cells,
     organisms: [],

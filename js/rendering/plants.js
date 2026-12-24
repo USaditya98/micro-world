@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { surfaceHeight } from './terrain.js';
+import { SEASON_DAYS, SEASONS } from '../data/climate.js';
+import { dryness, surfaceHeight } from './terrain.js';
 
 // Shapes and materials are shared by every rebuild, so editing stays quick.
 const materials = new Map();
@@ -24,6 +25,39 @@ const TREES = {
   ],
 };
 const ROCK = [[new THREE.DodecahedronGeometry(0.46, 0).scale(1, 0.75, 0.9).translate(0, 0.18, 0), '#9aa09b']];
+
+const GRASS_COLOR = '#6fa544';
+
+// Oak leaves by season, one colour per clump. Pines stay green all year.
+const OAK_LEAVES = {
+  spring: ['#7fb04a', '#90bf58', '#9ccb62'],
+  summer: ['#6f9c3d', '#7fab47', '#8ab651'],
+  autumn: ['#c9772f', '#d99236', '#e0a83f'],
+  winter: ['#8a7658', '#978363', '#a08c6c'],
+};
+const TURN_DAYS = 4;
+const SNOW = new THREE.Color('#eef4f7');
+const STRAW = new THREE.Color('#cdb364');
+const from = new THREE.Color();
+const to = new THREE.Color();
+
+// Recolours plants for the season, drought and snow.
+export function tintPlants(world) {
+  const { clock, weather } = world;
+  const days = clock.day - 1 + clock.hour / 24;
+  const at = Math.floor(days / SEASON_DAYS);
+  const turned = Math.min(1, (days - at * SEASON_DAYS) / TURN_DAYS);
+  const now = OAK_LEAVES[SEASONS[at % SEASONS.length].id];
+  const before = OAK_LEAVES[SEASONS[(at + SEASONS.length - 1) % SEASONS.length].id];
+  TREES.oak.slice(1).forEach(([, key], i) => {
+    // A new world starts in full spring colour, with no winter before it.
+    from.set(at === 0 ? now[i] : before[i]).lerp(to.set(now[i]), turned);
+    material(key).color.copy(from).lerp(SNOW, weather.snow * 0.55);
+  });
+  for (const [, key] of TREES.pine.slice(1)) material(key).color.set(key).lerp(SNOW, weather.snow * 0.55);
+  material(ROCK[0][1]).color.set(ROCK[0][1]).lerp(SNOW, weather.snow * 0.7);
+  material(GRASS_COLOR).color.set(GRASS_COLOR).lerp(STRAW, dryness(weather) * 0.8).lerp(SNOW, weather.snow * 0.6);
+}
 
 // One instanced mesh per part: hundreds of trees cost only a few draw calls.
 function scatter(parts, items) {
@@ -86,7 +120,7 @@ export function createGrass(world) {
     }
   });
 
-  const mesh = new THREE.InstancedMesh(TUFT, material('#6fa544'), tufts.length);
+  const mesh = new THREE.InstancedMesh(TUFT, material(GRASS_COLOR), tufts.length);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
   const dummy = new THREE.Object3D();

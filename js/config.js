@@ -1,4 +1,4 @@
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 export const WORLD_SIZE = 40;
 export const WATER_LEVEL = 0.6;
 

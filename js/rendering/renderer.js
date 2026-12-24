@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
 import { createHerd } from './herd.js';
-import { createGrass, createScenery } from './plants.js';
+import { isSnowing } from '../simulation/weather.js';
+import { createGrass, createScenery, tintPlants } from './plants.js';
+import { createPrecipitation } from './precipitation.js';
 import { createTerrain } from './terrain.js';
 
 // Sky and light at key hours; values in between are blended.
@@ -16,6 +18,13 @@ const SKY = [
   { hour: 20.5, sky: '#2b3b57', sun: '#9fb4dc', power: 0.8, ambient: 0.95 },
   { hour: 24, sky: '#16263d', sun: '#8fb0e6', power: 0.9, ambient: 0.9 },
 ].map((k) => ({ ...k, sky: new THREE.Color(k.sky), sun: new THREE.Color(k.sun) }));
+
+// How much each weather hides the sun, and how hard it rains.
+const GLOOM = { sunny: 0, cloudy: 0.5, rain: 0.68, storm: 0.95, drought: 0 };
+const DOWNPOUR = { rain: 0.5, storm: 1 };
+const HAZE = new THREE.Color('#ecd6a0');
+const CLOUD = new THREE.Color('#93a0a6');
+const FLASH_SECONDS = 0.45;
 
 export function createRenderer(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -58,6 +67,12 @@ export function createRenderer(canvas) {
   );
   brush.frustumCulled = false;
   scene.add(brush);
+  const precipitation = createPrecipitation();
+  scene.add(precipitation.group);
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const sky = { gloom: 0, haze: 0, last: 0, nextFlash: 5, flash: 0 };
+  const cloud = new THREE.Color();
+
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
 
@@ -72,6 +87,7 @@ export function createRenderer(canvas) {
     grass = createGrass(world);
     scenery = createScenery(world);
     scene.add(terrain.group, grass.group, scenery);
+    tintPlants(world);
     groundChanged = false;
   }
 
@@ -84,6 +100,9 @@ export function createRenderer(canvas) {
     }
     herd = createHerd();
     scene.add(herd.group);
+    precipitation.clear();
+    sky.gloom = GLOOM[world.weather.type];
+    sky.haze = world.weather.type === 'drought' ? 1 : 0;
     resetView();
   }
 
@@ -113,10 +132,43 @@ export function createRenderer(canvas) {
     sun.color.lerpColors(a.sun, b.sun, t);
     sun.intensity = a.power + (b.power - a.power) * t;
     ambient.intensity = a.ambient + (b.ambient - a.ambient) * t;
+    applyWeather();
     // By day the sun crosses the sky; by night a fixed moon takes over.
     const day = Math.min(1, Math.max(0, (hour - 5.5) / 14));
     const angle = Math.PI * (0.16 + day * 0.68);
     sun.position.set(Math.cos(angle) * 55, Math.sin(angle) * 55, 22);
+  }
+
+  // Clouds, drought haze and lightning, layered over the time of day.
+  function applyWeather() {
+    const { type } = world.weather;
+    sky.gloom += (GLOOM[type] - sky.gloom) * 0.03;
+    sky.haze += ((type === 'drought' ? 1 : 0) - sky.haze) * 0.03;
+    const { background } = scene;
+    // Cloud takes its brightness from the sky, so nights stay dark.
+    const brightness = Math.max(background.r, background.g, background.b);
+    cloud.copy(CLOUD).multiplyScalar(brightness * 1.25);
+    background.lerp(cloud, sky.gloom * 0.8);
+    cloud.copy(HAZE).multiplyScalar(brightness);
+    background.lerp(cloud, sky.haze * 0.45);
+    sun.intensity *= 1 - sky.gloom * 0.7;
+    ambient.intensity *= 1 - sky.gloom * 0.15;
+    const flash = (sky.flash / FLASH_SECONDS) ** 2;
+    ambient.intensity += flash * 1.6;
+    background.lerp(cloud.set('#e8eefc'), flash * 0.4);
+  }
+
+  function moveWeather(time) {
+    const { weather } = world;
+    const dt = Math.max(0, time - sky.last);
+    sky.last = time;
+    precipitation.update(world, DOWNPOUR[weather.type] ?? 0, isSnowing(weather), dt, time);
+    sky.flash = Math.max(0, sky.flash - dt);
+    if (weather.type !== 'storm' || calm.matches || dt === 0) return;
+    sky.nextFlash -= dt;
+    if (sky.nextFlash > 0) return;
+    sky.flash = FLASH_SECONDS;
+    sky.nextFlash = 5 + Math.random() * 7;
   }
 
   function draw(progress, time, selectedId) {
@@ -136,6 +188,7 @@ export function createRenderer(canvas) {
     target.set(THREE.MathUtils.clamp(target.x, -reach, reach), THREE.MathUtils.clamp(target.y, 0, 5), THREE.MathUtils.clamp(target.z, -reach, reach));
     camera.position.add(shift.subVectors(target, shift));
     controls.update();
+    moveWeather(time);
     light((world.clock.hour + progress) % 24);
     renderer.render(scene, camera);
   }
@@ -213,6 +266,6 @@ export function createRenderer(canvas) {
     showBrush,
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { terrain.update(); grass.update(); },
+    refreshPlants: () => { terrain.update(); grass.update(); tintPlants(world); },
   };
 }

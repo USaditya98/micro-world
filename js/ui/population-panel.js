@@ -1,4 +1,5 @@
 import { SPECIES } from '../data/species.js';
+import { seasonOf } from '../simulation/weather.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const WIDTH = 220, HEIGHT = 48, PAD = 4;
@@ -15,7 +16,8 @@ const shape = (tag, attributes) => {
 };
 const when = (tick) => {
   const hours = tick + 8; // Worlds begin on day 1 at 08:00.
-  return `Day ${Math.floor(hours / 24) + 1}, ${String(hours % 24).padStart(2, '0')}:00`;
+  const day = Math.floor(hours / 24) + 1;
+  return `Day ${day}, ${seasonOf(day).name.toLowerCase()}`;
 };
 
 // One small chart per species. Rabbits far outnumber foxes, so each has its own

@@ -1,4 +1,5 @@
 import { SAVE_VERSION } from '../config.js';
+import { WEATHER } from '../data/climate.js';
 import { SPECIES } from '../data/species.js';
 import { isWalkable } from './grid.js';
 
@@ -23,6 +24,8 @@ export function isValidWorld(w) {
       && w.heights.every(Number.isFinite)
       && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.grass, c.grassMax))
       && finite(w.rngState, w.speed, w.nextId, w.clock.tick, w.clock.day, w.clock.hour)
+      && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
+      && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow)
       && Array.isArray(w.events) && Array.isArray(w.history)
       && w.organisms.every((o) => isValidAnimal(w, o));
   } catch {

@@ -4,10 +4,11 @@ const GROUPS = [
   ['Animals', [['rabbit', 'Rabbit'], ['fox', 'Fox']]],
   ['Plants', [['grass', 'Grass'], ['oak', 'Oak'], ['pine', 'Pine']]],
   ['Ground', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]],
-  ['Shape land', [['raise', 'Raise'], ['lower', 'Lower']]],
-  ['Clear', [['remove', 'Remove']]],
+  ['Shape and clear', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
+// null hands the weather back to the seasons.
+const WEATHERS = [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Rain', 'rain'], ['Storm', 'storm'], ['Drought', 'drought']];
 const HINTS = {
   rabbit: 'Click open land to add a rabbit.',
   fox: 'Click open land to add a fox.',
@@ -34,7 +35,7 @@ const button = (label, onClick) => {
 
 // The editing panel and mouse tools. onEdited runs whenever the world changes,
 // and onStroke once a whole edit is finished.
-export function createGodMode({ panel, canvas, view, onEdited, onStroke, onToggle }) {
+export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeather, onToggle }) {
   let world = null, editor = null;
   let on = false, tool = 'rabbit', radius = 1;
   let pointer = null, painting = false, lastCell = null, lastSculpt = 0;
@@ -68,6 +69,16 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onToggl
     sizes.push([node, value]);
     return node;
   }));
+  const weathers = WEATHERS.map(([text, type]) => {
+    const node = button(text, () => {
+      onWeather(type);
+      onStroke();
+      refresh(type ? `${text} until you choose Natural.` : 'The weather follows the seasons again.');
+    });
+    return [node, type];
+  });
+  row('Weather', weathers.map(([node]) => node));
+  panel.lastElementChild.lastElementChild.className = 'grid';
   const undoButton = button('Undo', () => step('undo'));
   const redoButton = button('Redo', () => step('redo'));
   undoButton.title = 'Ctrl+Z';
@@ -86,6 +97,8 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onToggl
       node.setAttribute('aria-pressed', String(value === radius && !SINGLE_CELL.includes(tool)));
       node.disabled = SINGLE_CELL.includes(tool);
     }
+    const { weather } = world ?? {};
+    for (const [node, type] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null)));
     undoButton.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
     hint.textContent = message ?? HINTS[tool];

@@ -1,15 +1,15 @@
 // Network first, so updates always arrive; the cache takes over when offline.
 const PREFIX = 'micro-world-';
-const CACHE = `${PREFIX}v3`;
+const CACHE = `${PREFIX}v4`;
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'assets/icon-192.png', 'assets/icon-512.png',
   'vendor/three/three.module.js', 'vendor/three/three.core.js', 'vendor/three/OrbitControls.js',
-  'js/app.js', 'js/config.js', 'js/core/rng.js', 'js/data/species.js',
-  'js/rendering/herd.js', 'js/rendering/models.js', 'js/rendering/plants.js', 'js/rendering/renderer.js', 'js/rendering/terrain.js',
+  'js/app.js', 'js/config.js', 'js/core/rng.js', 'js/data/climate.js', 'js/data/species.js',
+  'js/rendering/herd.js', 'js/rendering/models.js', 'js/rendering/plants.js', 'js/rendering/precipitation.js', 'js/rendering/renderer.js', 'js/rendering/terrain.js',
   'js/simulation/animals.js', 'js/simulation/engine.js', 'js/simulation/grass.js',
   'js/simulation/hunting.js', 'js/simulation/movement.js', 'js/simulation/needs.js',
-  'js/simulation/organism.js', 'js/simulation/reproduction.js',
+  'js/simulation/organism.js', 'js/simulation/reproduction.js', 'js/simulation/weather.js',
   'js/storage/database.js',
   'js/ui/animal-card.js', 'js/ui/god-mode.js', 'js/ui/population-panel.js',
   'js/world/editor.js', 'js/world/generator.js', 'js/world/grid.js', 'js/world/ground.js', 'js/world/migrate.js', 'js/world/validate.js',

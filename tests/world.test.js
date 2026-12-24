@@ -50,3 +50,11 @@ test('a version 1 save keeps its forest, clock and rabbit, and gains a populatio
   assert.equal(alive(world, 'fox').length, SPECIES.fox.startCount);
   assert.ok(isValidWorld(run(world, 100)));
 });
+
+test('a version 2 save gains weather and keeps everything else', () => {
+  const old = generateWorld(13);
+  const expected = structuredClone(old);
+  old.version = 2;
+  delete old.weather;
+  assert.deepEqual(migrate(old), expected);
+});

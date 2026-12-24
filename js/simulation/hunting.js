@@ -1,4 +1,4 @@
-import { GRASS, SPECIES } from '../data/species.js';
+import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { cellAt, distance } from '../world/grid.js';
 import { approach, runFrom } from './movement.js';
 import { clamp, die } from './needs.js';
@@ -45,6 +45,7 @@ export function hunt(ctx, predator) {
     die(ctx, prey, predator.speciesId);
     ctx.population[prey.speciesId] -= 1;
     predator.hunger = clamp(predator.hunger - species.hungerPerPrey);
+    predator.energy = clamp(predator.energy + BODY.mealEnergy);
     predator.state = 'eat';
     predator.path = [];
   }

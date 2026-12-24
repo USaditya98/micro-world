@@ -2,6 +2,7 @@ import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
 import { countPopulation } from './simulation/organism.js';
+import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createGodMode } from './ui/god-mode.js';
@@ -104,6 +105,8 @@ function updatePanels() {
   const { day, hour } = world.clock;
   $('name').textContent = world.name;
   $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
+  const { weather } = world;
+  $('weather').textContent = `${seasonOf(day).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
   if (selectedId && !selected()) select(null);
   else updateAnimalCard(selected());
   updatePopulation(world, countPopulation(world));
@@ -167,6 +170,10 @@ function bindControls() {
     view,
     onEdited({ ground }) {
       if (ground) view.groundEdited();
+      updatePanels();
+    },
+    onWeather(type) {
+      forceWeather(world, type);
       updatePanels();
     },
     // Several quick edits share one save.

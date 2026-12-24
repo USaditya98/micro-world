@@ -1,3 +1,5 @@
+import { CLIMATE } from '../data/climate.js';
+
 export const index = (world, x, y) => y * world.size + x;
 export const inside = (world, x, y) => x >= 0 && y >= 0 && x < world.size && y < world.size;
 export const cellAt = (world, x, y) => (inside(world, x, y) ? world.cells[index(world, x, y)] : null);
@@ -11,7 +13,7 @@ export function isWalkable(world, x, y) {
 const ORTHOGONAL = [[1, 0], [0, 1], [-1, 0], [0, -1]];
 const DIAGONAL = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
 
-// Where animals can walk and drink, worked out once per world because terrain
+// Where animals can walk and drink and where soil stays damp, worked out once per world because terrain
 // is fixed. Anything that edits terrain must call terrainChanged afterwards.
 const navigation = new WeakMap();
 export const terrainChanged = (world) => navigation.delete(world.cells);
@@ -35,10 +37,22 @@ function navigationFor(world) {
       shore: open(0, 0) && [...ORTHOGONAL, ...DIAGONAL].some(([dx, dy]) => cellAt(world, x + dx, y + dy)?.type === 'water'),
     };
   });
+  for (const node of nav) node.damp = nearWater(world, node.x, node.y);
   navigation.set(world.cells, nav);
   return nav;
 }
 
+function nearWater(world, x, y) {
+  const reach = CLIMATE.dampRadius;
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      if (Math.hypot(dx, dy) <= reach && cellAt(world, x + dx, y + dy)?.type === 'water') return true;
+    }
+  }
+  return false;
+}
+
+export const isDamp = (world, i) => navigationFor(world)[i].damp;
 export const isShore = (world, x, y) => navigationFor(world)[index(world, x, y)].shore;
 
 export function walkableNeighbours(world, x, y) {

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
-import { index } from '../world/grid.js';
+import { index, isDamp } from '../world/grid.js';
 
 const BASE = -1.6;
 const color = (hex) => new THREE.Color(hex);
@@ -11,6 +11,8 @@ const COLORS = {
   water: color('#b79f6c'),
   grassLow: color('#a9b259'),
   grassHigh: color('#5f9a3f'),
+  straw: color('#cdb364'),
+  snow: color('#eef4f7'),
   topsoil: color('#70492f'),
   bedrock: color('#4e3629'),
 };
@@ -20,6 +22,9 @@ const LAND = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: t
 const WATER = new THREE.MeshStandardMaterial({
   color: '#3f9fb0', transparent: true, opacity: 0.78, roughness: 0.25, metalness: 0.05,
 });
+
+// How parched open grass looks, from 0 to 1.
+export const dryness = ({ water }) => Math.min(1, Math.max(0, (0.5 - water) / 0.4));
 
 // Height of the visible surface at any point, matching the triangles below.
 export function surfaceHeight(world, px, py) {
@@ -93,6 +98,8 @@ export function createTerrain(world) {
   const attribute = surface.geometry.getAttribute('color');
   const c = new THREE.Color();
   const update = () => {
+    const dry = dryness(world.weather);
+    const snow = world.weather.snow * 0.85;
     for (let y = 0; y < n; y++) {
       for (let x = 0; x < n; x++) {
         const i = index(world, x, y);
@@ -101,7 +108,9 @@ export function createTerrain(world) {
         if (cell.grassMax > 0) {
           c.lerp(COLORS.grassLow, Math.min(1, cell.grass * 3));
           c.lerp(COLORS.grassHigh, cell.grass);
+          if (dry > 0 && !isDamp(world, i)) c.lerp(COLORS.straw, dry * 0.75);
         }
+        if (cell.type !== 'water') c.lerp(COLORS.snow, snow);
         // Slight per-tile variation keeps large areas from looking flat.
         const shade = 0.95 + ((x * 7 + y * 13 + x * y) % 11) * 0.009;
         for (let v = 0; v < 6; v++) attribute.setXYZ(i * 6 + v, c.r * shade, c.g * shade, c.b * shade);
