@@ -77,6 +77,10 @@ export const FOREST = {
   regrowth: 0.03,
   // Chance on a stormy day that a weak or old tree is blown over.
   blownDown: 0.05,
+  // Chance in each hour of storm that lightning strikes a tall tree, in a forest with at
+  // least this many of them. With fewer there is less to hit.
+  struck: 0.035,
+  strikeForest: 120,
   weak: 45,
 
   // Disease starts by itself, more often in weak trees, and spreads to trees of

@@ -2,9 +2,13 @@ import * as THREE from 'three';
 import { FISH } from '../data/fish.js';
 import { ball, merge } from './models.js';
 import { surfaceHeight } from './terrain.js';
+import { cellAt, isWet } from '../world/grid.js';
 import { waterUniforms } from './water-light.js';
 
 const CAPACITY = 220;
+// Seconds between leaps, a little less often than this many fish would make them.
+const LEAP_EVERY = [3, 9];
+const LEAP_SECONDS = 0.95;
 const fin = (width, height, length) => new THREE.ConeGeometry(0.5, 1, 4).rotateY(Math.PI / 4).scale(width, height, length);
 const tail = (size) => new THREE.ConeGeometry(0.5, 1, 4).rotateY(Math.PI / 4).rotateX(Math.PI / 2).scale(0.08, size, size * 0.9);
 const eyes = (x, y, z) => [-1, 1].map((s) => [new THREE.IcosahedronGeometry(0.035, 0), '#1b1a1c', s * x, y, z]);
@@ -71,7 +75,7 @@ const hash = (text, salt) => {
   return (Math.imul(h, 2246822519) >>> 0) / 4294967296;
 };
 
-export function createFishView() {
+export function createFishView({ onSplash }) {
   const group = new THREE.Group();
   const kinds = {};
   for (const id of Object.keys(FISH)) {
@@ -88,12 +92,35 @@ export function createFishView() {
   const seen = new Map();
   const dummy = new THREE.Object3D();
   dummy.rotation.order = 'YXZ';
-  let frame = 0, last = 0;
+  let frame = 0, last = 0, nextLeap = 4;
 
-  function update(world, progress, time) {
+  // Now and then a fish jumps clear of the water, most often at dawn and dusk.
+  function leap(world, dt) {
+    nextLeap -= dt;
+    if (nextLeap > 0 || world.water.ice > 0.1) return;
+    const { hour } = world.clock;
+    const busy = (hour >= 5 && hour < 9) || (hour >= 17 && hour < 21);
+    nextLeap = (LEAP_EVERY[0] + Math.random() * (LEAP_EVERY[1] - LEAP_EVERY[0])) * (busy ? 0.6 : 1.3);
+    for (let tries = 0; tries < 12; tries++) {
+      const fish = world.fish[Math.floor(Math.random() * world.fish.length)];
+      const entry = fish?.alive && fish.state !== 'rest' ? seen.get(fish.id) : null;
+      if (!entry || entry.leap) continue;
+      const far = 0.5 + Math.random() * 0.4;
+      const x = entry.position.x + world.size / 2, y = entry.position.z + world.size / 2;
+      const landing = [x + Math.sin(entry.heading) * far, y + Math.cos(entry.heading) * far];
+      // It has to come down in water as deep as where it left.
+      if (surfaceHeight(world, ...landing) > waterUniforms.waterHeight.value - 0.12 || !isWet(world, cellAt(world, Math.floor(landing[0]), Math.floor(landing[1])))) continue;
+      entry.leap = { t: 0, x: entry.position.x, z: entry.position.z, far, high: 0.4 + Math.random() * 0.4, heading: entry.heading };
+      onSplash(entry.position.x, entry.position.z, 0.7);
+      return;
+    }
+  }
+
+  function update(world, progress, time, still) {
     const dt = Math.max(0, Math.min(0.1, time - last));
     last = time;
     frame += 1;
+    if (dt > 0 && !still) leap(world, dt);
     for (const kind of Object.values(kinds)) kind.count = 0;
     for (const fish of world.fish) {
       const kind = kinds[fish.speciesId];
@@ -163,6 +190,22 @@ export function createFishView() {
     dummy.position.copy(entry.position);
     // A dead fish floats on its side.
     dummy.rotation.set(0, entry.heading, fish.alive ? -entry.turn * 0.6 : Math.PI / 2);
+    if (entry.leap) {
+      const { leap } = entry;
+      leap.t += dt / LEAP_SECONDS;
+      const t = Math.min(1, leap.t), out = t * leap.far;
+      const nx = Math.sin(leap.heading), nz = Math.cos(leap.heading);
+      entry.position.set(leap.x + nx * out, surface - 0.08 + 4 * leap.high * t * (1 - t), leap.z + nz * out);
+      dummy.position.copy(entry.position);
+      // Nose up on the way out, nose down on the way in, with a twist.
+      dummy.rotation.set(-(1 - 2 * t) * 1.05, leap.heading, Math.sin(t * Math.PI) * 0.5);
+      if (leap.t >= 1) {
+        onSplash(entry.position.x, entry.position.z, 1);
+        entry.x = entry.position.x + world.size / 2 - 0.5;
+        entry.y = entry.position.z + world.size / 2 - 0.5;
+        entry.leap = null;
+      }
+    }
     dummy.scale.setScalar(size);
     dummy.updateMatrix();
     const n = kind.count++;

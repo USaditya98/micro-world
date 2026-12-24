@@ -93,9 +93,22 @@ In lasting frost still water freezes, while streams stay open. Thick ice carries
 
 ## Forest
 
-Storms tear off branches, which grow back over the following weeks, and can blow over trees that are old or weak. No two trees look quite the same: saplings have few limbs, old trees are stout and thinner on top.
+Storms tear off branches, which grow back over the following weeks, and can blow over trees that are old or weak. Now and then lightning kills a tall tree, more often in a large forest than among a few trees. No two trees look quite the same: saplings have few limbs, old trees are stout and thinner on top.
 
 Oaks and maples want rich soil, willows and alders wet ground, birches light, and pines and larches stand on the heights. Larches turn gold and maples red in autumn. A tree starts as a seed and becomes a sapling, a young, a mature and then an old tree. Trees compete with each other and with grass. Drought, shade, poor soil and disease weaken them, and dead ones rot back into the soil. The numbers are in `js/data/trees.js`. Each tree is worked out once a day, spread over the hours.
+
+## Small details
+
+These are drawn only, and the simulation does not know about them:
+
+- `js/rendering/contact.js` shades the ground under trees, beside stones and in hollows, and keeps the map of grass that animals press down
+- `js/rendering/tracks.js` leaves footprints in snow, mud and wet sand
+- `js/rendering/particles.js` draws pollen, dust, smoke from struck trees and splashes
+- `js/rendering/songbirds.js` lets small birds fly from branch to branch
+- Fish jump, leaves land on the water and drift with the wind and the current, and one gust moves trees, grass and waves
+- `js/rendering/herd.js` eases animals along their route, tilts them with the slope and blends their poses, so that they never snap from one into another
+
+Most of them are left out for people who ask their device for less motion.
 
 ## Homes and families
 

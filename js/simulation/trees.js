@@ -1,3 +1,4 @@
+import { createRng } from '../core/rng.js';
 import { CLIMATE, SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
@@ -232,6 +233,24 @@ function shed(world, cell, tree) {
   if (evergreen || seasonOf(world.clock.day).id === 'autumn') cell.litter += leafFall * 24 * tree.growth * (tree.health / 100);
 }
 
+// Lightning strikes one of the tallest trees now and then. The choice comes from the hour
+// itself, so that it changes nothing else that is left to chance.
+function strike(world, report) {
+  const { clock, cells, seed } = world;
+  const chance = createRng(((seed ?? 0) * 31 + clock.day * 24 + clock.hour) >>> 0);
+  chance.next();
+  const roll = chance.next();
+  if (roll >= FOREST.struck) return;
+  let tallest = null, most = 0, standing = 0;
+  cells.forEach((cell, i) => {
+    if (!isAlive(cell.tree) || cell.tree.growth < FOREST.mature || !isLand(world, i)) return;
+    standing += 1;
+    const reach = (cell.elevation + heightOf(cell.tree)) * (0.6 + 0.4 * chance.next());
+    if (reach > most) { most = reach; tallest = cell.tree; }
+  });
+  if (tallest && roll < FOREST.struck * Math.min(1, standing / FOREST.strikeForest)) die(world, tallest, 'lightning', report);
+}
+
 // Every tree lives through one day at a time. The days are spread over the hours,
 // so a large forest costs little in any single hour.
 export function updateTrees(world, rng, report = () => {}) {
@@ -241,6 +260,7 @@ export function updateTrees(world, rng, report = () => {}) {
   forest.light += (daylight(clock.hour) * lightOf(weather) * Math.PI - forest.light) / 24;
   forest.storm = clamp(forest.storm * (23 / 24) + (weather.type === 'storm' ? 1 : 0), 0, 24);
 
+  if (weather.type === 'storm' && weather.rain > 0.5) strike(world, report);
   const season = seasonOf(clock.day).id;
   let cover = null;
   let standing = null;

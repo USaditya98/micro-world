@@ -1,9 +1,12 @@
 import * as THREE from 'three';
+import { cellAt, index, isDamp } from '../world/grid.js';
 import { surfaceHeight } from './terrain.js';
 
 const MOST = 3000;
 // Tracks fill in after this many hours, and sooner while it snows.
 const LASTS = 40;
+// Prints in mud and wet sand dry out sooner.
+const MUD_LASTS = 16;
 // One set of prints for each kind: size, shape number, and distance between sets.
 export const PRINTS = {
   rabbit: { size: 0.17, shape: 0, step: 0.42 },
@@ -14,7 +17,7 @@ export const PRINTS = {
   wolf: { size: 0.19, shape: 2, step: 0.36 },
 };
 
-// Footprints in snow, left where animals really walked. The oldest are used again.
+// Footprints in snow, mud and wet sand, left where animals really walked. The oldest are used again.
 export function createTracks() {
   const geometry = new THREE.InstancedBufferGeometry();
   const square = new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
@@ -29,14 +32,16 @@ export function createTracks() {
   geometry.setAttribute('kind', kind);
   geometry.instanceCount = 0;
   const material = new THREE.ShaderMaterial({
-    uniforms: { now: { value: 0 }, snow: { value: 0 }, shade: { value: new THREE.Color() } },
+    uniforms: { now: { value: 0 }, buried: { value: 0 }, snow: { value: 0 }, shade: { value: new THREE.Color() }, mud: { value: new THREE.Color() } },
     vertexShader: `
       attribute vec4 place; attribute vec2 slope; attribute vec3 kind;
-      uniform float now;
-      varying vec2 vAt; varying float vLeft; varying float vShape;
+      uniform float now; uniform float buried;
+      varying vec2 vAt; varying float vLeft; varying float vShape; varying float vMud;
       void main() {
-        vLeft = 1.0 - (now - kind.x) / ${LASTS.toFixed(1)};
-        vShape = kind.z;
+        // Shapes from 10 on are pressed into mud, which new snow does not fill.
+        vMud = step(9.5, kind.z);
+        vLeft = 1.0 - (now - buried * vMud - kind.x) / mix(${LASTS.toFixed(1)}, ${MUD_LASTS.toFixed(1)}, vMud);
+        vShape = kind.z - 10.0 * vMud;
         // Forward is +y in the picture.
         vAt = vec2(-position.x, position.z) * 2.0;
         float s = sin(place.w), c = cos(place.w);
@@ -44,8 +49,8 @@ export function createTracks() {
         gl_Position = projectionMatrix * viewMatrix * vec4(place.x + at.x, place.y + dot(at, slope), place.z + at.y, 1.0);
       }`,
     fragmentShader: `
-      uniform float snow; uniform vec3 shade;
-      varying vec2 vAt; varying float vLeft; varying float vShape;
+      uniform float snow; uniform vec3 shade; uniform vec3 mud;
+      varying vec2 vAt; varying float vLeft; varying float vShape; varying float vMud;
       float oval(vec2 at, vec2 size) { return smoothstep(1.0, 0.65, length((vAt - at) / size)); }
       void main() {
         vec2 side = vec2(abs(vAt.x), vAt.y);
@@ -60,9 +65,9 @@ export function createTracks() {
         }
         // Fox: neat single paws in a line.
         else mark = oval(vec2(0.0, -0.2), vec2(0.3, 0.26)) + smoothstep(1.0, 0.65, length((side - vec2(0.17, 0.32)) / vec2(0.13, 0.2))) + smoothstep(1.0, 0.65, length((side - vec2(0.38, 0.08)) / vec2(0.12, 0.18)));
-        float solid = min(1.0, mark) * smoothstep(0.0, 0.5, vLeft) * snow * 0.62;
+        float solid = min(1.0, mark) * smoothstep(0.0, 0.5, vLeft) * mix(snow * 0.62, (1.0 - snow) * 0.5, vMud);
         if (solid < 0.02) discard;
-        gl_FragColor = vec4(shade, solid);
+        gl_FragColor = vec4(mix(shade, mud, vMud), solid);
         #include <colorspace_fragment>
       }`,
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
@@ -73,31 +78,42 @@ export function createTracks() {
   let next = 0, buried = 0, last = 0, changed = false;
 
   function add(world, speciesId, x, y, ground, heading) {
+    const muddy = !deep(world);
     const print = PRINTS[speciesId];
     const h = (dx, dy) => surfaceHeight(world, x + dx, y + dy);
     const onIce = ground > h(0, 0) + 0.02;
     place.setXYZW(next, x - world.size / 2, ground + 0.02, y - world.size / 2, heading);
     slope.setXY(next, onIce ? 0 : (h(0.1, 0) - h(-0.1, 0)) / 0.2, onIce ? 0 : (h(0, 0.1) - h(0, -0.1)) / 0.2);
-    kind.setXYZ(next, material.uniforms.now.value, print.size, print.shape);
+    kind.setXYZ(next, material.uniforms.now.value - (muddy ? buried : 0), print.size, print.shape + (muddy ? 10 : 0));
     next = (next + 1) % MOST;
     geometry.instanceCount = Math.max(geometry.instanceCount, next || MOST);
     changed = true;
   }
 
+  // Whether there is enough snow to leave a mark.
+  const deep = ({ weather }) => weather.snow > 0.25;
+  // Bare wet soil and damp sand take prints too.
+  function soft(world, x, y) {
+    const cell = cellAt(world, x, y);
+    if (cell?.type === 'sand') return isDamp(world, index(world, x, y)) || world.weather.wet > 0.4;
+    return cell?.type === 'soil' && cell.grass < 0.4 && (world.weather.wet > 0.35 || cell.soak > 0.12 || cell.puddle > 0.05);
+  }
+
   return {
     mesh,
     add,
-    // Whether there is enough snow to leave a mark.
-    deep: (world) => world.weather.snow > 0.25,
+    marks: (world, x, y) => deep(world) || (world.weather.snow < 0.1 && soft(world, Math.floor(x), Math.floor(y))),
     update(world, progress, snowing, light) {
       const time = world.clock.tick + progress;
       // Fresh snow fills tracks in faster.
       if (snowing && time > last) buried += (time - last) * 2.5;
       last = time;
       material.uniforms.now.value = time + buried;
+      material.uniforms.buried.value = buried;
+      material.uniforms.mud.value.set('#4a3524').multiplyScalar(light);
       material.uniforms.snow.value = Math.min(1, Math.max(0, (world.weather.snow - 0.15) * 3));
       material.uniforms.shade.value.set('#6f89a8').multiplyScalar(light);
-      mesh.visible = geometry.instanceCount > 0 && material.uniforms.snow.value > 0;
+      mesh.visible = geometry.instanceCount > 0;
       if (!changed) return;
       changed = false;
       for (const attribute of [place, slope, kind]) attribute.needsUpdate = true;

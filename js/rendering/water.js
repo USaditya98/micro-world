@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
 import { cellAt, inside, isWet, streamNear } from '../world/grid.js';
 import { waterUniforms } from './water-light.js';
-import { WIND_DIRECTION } from './wind.js';
+import { WIND_DIRECTION, windUniforms } from './wind.js';
 
 // The surface sits a little above the level that decides which cells are wet,
 // so that fords and beaches get a thin film of water.
@@ -21,6 +21,9 @@ const VERTEX = `
   uniform float chop;
   uniform float ice;
   uniform vec2 windDirection;
+  uniform float windPhase;
+  uniform float windStrength;
+  varying float vGust;
   uniform mat4 mirrorMatrix;
   varying vec3 vSpot;
   varying float vBed;
@@ -40,7 +43,9 @@ const VERTEX = `
     float deep = clamp((waterHeight - bed) / 0.35, 0.0, 1.0);
     // Ice lies flat.
     wave *= 1.0 - ice * (1.0 - smoothstep(0.02, 0.2, length(flow)));
-    float top = waterHeight + wave * chop * (0.2 + 0.8 * deep);
+    // The same gusts that bend the trees ruffle the water.
+    vGust = 0.5 + 0.5 * sin(windPhase - dot(p, windDirection) * 0.35);
+    float top = waterHeight + wave * chop * (0.65 + 0.7 * vGust) * (0.2 + 0.8 * deep);
     vec3 at = position;
     at.y = part < 0.5 ? top : part < 1.5 ? max(bed, top) : bed;
     vSpot = (modelMatrix * vec4(at, 1.0)).xyz;
@@ -63,6 +68,8 @@ const FRAGMENT = `
   uniform float rain;
   uniform float murk;
   uniform float reflecting;
+  uniform float windStrength;
+  varying float vGust;
   uniform vec3 daylight;
   uniform vec3 sky;
   uniform vec3 sunDirection;
@@ -101,7 +108,8 @@ const FRAGMENT = `
       vec3 normal = normalize(cross(dFdx(vSpot), dFdy(vSpot)));
       if (normal.y < 0.0) normal = -normal;
       // Fine shimmer on top of the flat facets.
-      float busy = 0.018 + chop * 0.9;
+      float ruffled = windStrength * smoothstep(0.35, 0.95, vGust * 0.75 + noise(p * 0.55 - waterTime * 0.12) * 0.45);
+      float busy = 0.018 + chop * 0.9 + 0.05 * ruffled;
       normal.xz += busy * vec2(sin(p.x * 8.0 + waterTime * 2.0 + 2.0 * sin(p.y * 5.0)), sin(p.y * 7.0 - waterTime * 1.7 + 2.0 * sin(p.x * 6.0)));
 
       float rings = 0.0;
@@ -122,6 +130,7 @@ const FRAGMENT = `
       color = mix(shallowColor, deepColor, smoothstep(0.02, 0.6, depth)) * daylight;
       alpha = mix(0.3, 0.76, smoothstep(0.0, 0.45, depth)) + murk * 0.15;
 
+      color *= 1.0 - 0.2 * ruffled;
       // Facets turned towards the sun are lighter, which shows the waves.
       color *= 1.0 + clamp((dot(normal, sunDirection) - sunDirection.y) * 1.6, -0.35, 0.45);
 
@@ -238,7 +247,7 @@ export function createWaterView() {
   const uniforms = {
     ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
     ...waterUniforms,
-    windDirection: { value: WIND_DIRECTION },
+    ...windUniforms,
     chop: { value: 0 },
     ice: { value: 0 },
     snowy: { value: 0 },
@@ -419,5 +428,5 @@ export function createWaterView() {
     uniforms.reflecting.value = 1;
   }
 
-  return { group, daylight: uniforms.daylight, sky: uniforms.sky, surface: mesh, build, update, reflect, reset: () => { settled = false; } };
+  return { group, daylight: uniforms.daylight, sky: uniforms.sky, surface: mesh, build, update, reflect, ripple: (x, z, strength) => ripples.add(x, z, strength), reset: () => { settled = false; } };
 }

@@ -18,13 +18,16 @@ export function createLightning() {
   mesh.visible = false;
   let left = 0;
   let next = 5;
+  // A tree that was struck, where the next bolt comes down.
+  let aimed = null;
   const across = new THREE.Vector3();
 
   function shape(camera, middle, radius) {
     // Behind the land as seen now, a little to one side.
     const facing = Math.atan2(middle.z - camera.position.z, middle.x - camera.position.x) + (Math.random() - 0.5) * 1.1;
     const away = radius * (1.15 + Math.random() * 0.9);
-    const x = middle.x + Math.cos(facing) * away, z = middle.z + Math.sin(facing) * away;
+    const x = aimed?.x ?? middle.x + Math.cos(facing) * away, z = aimed?.z ?? middle.z + Math.sin(facing) * away;
+    const foot = aimed?.y ?? -4;
     across.set(-Math.sin(facing), 0, Math.cos(facing));
     let v = 0;
     const strip = (from, joints, step, lean, width) => {
@@ -33,6 +36,8 @@ export function createLightning() {
         const last = path[i - 1];
         path.push([last[0] + (Math.random() - 0.5) * 2.4 + lean, last[1] - step]);
       }
+      if (aimed && joints === JOINTS) path.forEach((at, i) => { if (i < joints) at[0] -= (path[joints][0] * i) / joints; });
+      if (aimed && joints === JOINTS) path[joints][0] = 0;
       for (let i = 0; i < JOINTS; i++) {
         const [a, b] = [path[Math.min(i, joints)], path[Math.min(i + 1, joints)]];
         const w = width * (1 - i / JOINTS * 0.6);
@@ -42,7 +47,7 @@ export function createLightning() {
       }
       return path;
     };
-    const main = strip([0, SKY], JOINTS, (SKY + 4) / JOINTS, 0, 0.13);
+    const main = strip([0, SKY], JOINTS, (SKY - foot) / JOINTS, 0, 0.13);
     for (let k = 0; k < FORKS; k++) strip(main[3 + k * 3], 5, 1.7, k % 2 ? 1.1 : -1.1, 0.06);
     position.needsUpdate = true;
   }
@@ -53,9 +58,9 @@ export function createLightning() {
     left = Math.max(0, left - dt);
     if (stormy && dt > 0) {
       next -= dt;
-      if (next <= 0) {
+      if (next <= 0 || aimed) {
         next = 6 + Math.random() * 13;
-        const distance = Math.random();
+        const distance = aimed ? 0 : Math.random();
         strike(distance);
         if (!still) {
           left = SECONDS;
@@ -63,6 +68,7 @@ export function createLightning() {
           mesh.visible = distance < 0.65;
           if (mesh.visible) shape(camera, middle, radius);
         }
+        aimed = null;
       }
     }
     if (!left) { mesh.visible = false; return 0; }
@@ -73,5 +79,5 @@ export function createLightning() {
     return glow;
   }
 
-  return { mesh, update };
+  return { mesh, update, hit: (place) => { aimed = place; } };
 }

@@ -2,11 +2,13 @@ import * as THREE from 'three';
 import { WIND } from '../data/trees.js';
 import { windOf } from '../simulation/weather.js';
 import { landBounds } from '../world/grid.js';
+import { contactUniforms } from './contact.js';
 import { wetPlants, wetUniforms } from './wet.js';
 
 export const WIND_DIRECTION = new THREE.Vector2(WIND.x, WIND.y);
 
-const uniforms = {
+// Shared with the water, so that one gust moves the trees, the grass and the waves.
+export const windUniforms = {
   windPhase: { value: 0 },
   windStrength: { value: 0 },
   windDirection: { value: WIND_DIRECTION },
@@ -14,15 +16,16 @@ const uniforms = {
 
 // Makes instanced plants bend with the wind, more towards the top. The bend is
 // worked out on the graphics card, so it costs the same for one tree or hundreds.
-// flutter shakes leaves on top of that.
-export function swayInWind(material, flex, flutter = 0) {
+// flutter shakes leaves on top of that. Low plants also give way to animals.
+export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+    Object.assign(shader.uniforms, windUniforms, contactUniforms, { landSize: wetUniforms.landSize });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float windPhase;
         uniform float windStrength;
         uniform vec2 windDirection;
+        ${low ? 'uniform sampler2D treadMap;\nuniform float landSize;\nvarying float vTall;' : ''}
         varying vec3 vWet;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
@@ -36,12 +39,23 @@ export function swayInWind(material, flex, flutter = 0) {
           float size = length(instanceMatrix[1].xyz);
           transformed += lean * bend / max(size, 0.001);
           transformed += ${flutter.toFixed(3)} * (0.25 + windStrength) * sin(windPhase * vec3(4.1, 5.3, 4.7) + root.xzx * 5.0 + position.yzx * 6.0);
+          ${low ? `vTall = clamp(position.y * 4.5, 0.0, 1.0);
+          vec3 trod = texture2D(treadMap, root.xz / landSize + 0.5).xyz;
+          vec2 aside = (trod.xy * 2.0 - 1.0) * trod.z;
+          transformed.y *= 1.0 - 0.6 * trod.z;
+          transformed += vec3(aside.x, 0.0, aside.y) * mat3(instanceMatrix) / max(size, 0.001) * position.y * 1.3;` : ''}
           vWet = (instanceMatrix * vec4(position, 1.0)).xyz;
         #endif`);
     // Shadows stay the same when wet.
     if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
+    // Less light gets down between the blades.
+    if (low) {
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vTall;\nuniform sampler2D shadeMap;')
+        .replace('#include <roughnessmap_fragment>', 'diffuseColor.rgb *= mix(0.66, 1.06, vTall) * (1.0 - 0.8 * texture2D(shadeMap, vWet.xz / landSize + 0.5).r);\n#include <roughnessmap_fragment>');
+    }
   };
-  material.customProgramCacheKey = () => `wind${material.type}${flex}-${flutter}`;
+  material.customProgramCacheKey = () => `wind${material.type}${flex}-${flutter}-${low}`;
   return material;
 }
 
@@ -51,7 +65,7 @@ export function swayInWind(material, flex, flutter = 0) {
 // many of its limbs it has, how thick its wood is, and a number of its own.
 export function moveTree(material, { leafy }) {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms, { wetness: wetUniforms.wetness, raining: wetUniforms.raining });
+    Object.assign(shader.uniforms, windUniforms, { wetness: wetUniforms.wetness, raining: wetUniforms.raining });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 core;
@@ -98,6 +112,13 @@ export function moveTree(material, { leafy }) {
   return material;
 }
 
+// How far the wind pushes something this high in a tree, as the graphics card does it.
+export function pushedBy(x, z, up, girth, phase) {
+  const strength = windUniforms.windStrength.value, at = windUniforms.windPhase.value;
+  const gust = 0.55 + 0.45 * Math.sin(at - (x * WIND.x + z * WIND.y) * 0.35) + 0.2 * Math.sin(at * 1.9 + phase);
+  return (0.045 * strength * (0.3 + 0.7 * strength) * gust * up * up) / girth;
+}
+
 const STREAKS = 16;
 const LENGTH = 7;
 const SEGMENTS = 14;
@@ -135,8 +156,8 @@ export function createWind() {
   function update(world, dt, still) {
     const target = still ? 0 : windOf(world.weather);
     strength += (target - strength) * Math.min(1, dt * 0.8);
-    uniforms.windStrength.value = strength;
-    uniforms.windPhase.value += dt * (1.1 + strength * 2.2);
+    windUniforms.windStrength.value = strength;
+    windUniforms.windPhase.value += dt * (1.1 + strength * 2.2);
     const speed = 3 + strength * 11;
     // A light breeze shows a few faint streaks, a storm shows them all.
     const count = Math.round(STREAKS * strength);

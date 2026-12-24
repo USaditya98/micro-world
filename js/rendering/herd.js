@@ -19,12 +19,15 @@ const hash = (text) => {
 };
 
 const FLYING_HEIGHT = 4.6;
+// How quickly animals follow their route, change what they do, and turn, per second.
+const FOLLOWS = 7, CHANGES = 6, TURNS = 9;
 // States that look like another one.
 const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt', swim: 'idle' };
 
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
-export function createHerd(tracks) {
+// onRun is told where a running animal's feet come down.
+export function createHerd(tracks, { onRun }) {
   const group = new THREE.Group();
   const kinds = {};
   for (const id of Object.keys(SPECIES)) {
@@ -41,19 +44,22 @@ export function createHerd(tracks) {
       group.add(mesh);
       parts.push({ node, mesh });
     });
+    model.root.rotation.order = 'YXZ';
     kinds[id] = { model, parts, capacity, count: 0 };
   }
 
   const seen = new Map();
-  let frame = 0;
+  let frame = 0, last = 0;
 
   // progress runs 0..1 across the last tick; time is seconds of running simulation.
   function update(world, progress, time) {
     frame += 1;
+    const dt = Math.max(0, Math.min(0.1, time - last));
+    last = time;
     for (const kind of Object.values(kinds)) kind.count = 0;
     for (const animal of world.organisms) {
       const kind = kinds[animal.speciesId];
-      if (kind.count < kind.capacity) place(world, animal, kind, progress, time);
+      if (kind.count < kind.capacity) place(world, animal, kind, progress, time, dt);
     }
     for (const kind of Object.values(kinds)) {
       for (const { mesh } of kind.parts) {
@@ -64,12 +70,12 @@ export function createHerd(tracks) {
     for (const [id, entry] of seen) if (entry.frame !== frame) seen.delete(id);
   }
 
-  function place(world, animal, kind, progress, time) {
+  function place(world, animal, kind, progress, time, dt) {
     let entry = seen.get(animal.id);
     if (!entry) {
       const h = hash(animal.id);
       // A small personal offset keeps animals sharing a cell apart.
-      entry = { heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3(), lift: null };
+      entry = { heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3(), lift: null, x: null, y: null, gait: h, pace: 0, pitch: 0, roll: 0, tread: 0, does: null };
       seen.set(animal.id, entry);
     }
     entry.frame = frame;
@@ -80,16 +86,31 @@ export function createHerd(tracks) {
     const i = Math.min(Math.floor(along), Math.max(0, legs - 1));
     const stride = along - i;
     const a = trail[i], b = trail[Math.min(i + 1, legs)];
-    const x = a.x + (b.x - a.x) * stride + 0.5 + entry.dx;
-    const y = a.y + (b.y - a.y) * stride + 0.5 + entry.dy;
+    const goalX = a.x + (b.x - a.x) * stride + 0.5 + entry.dx;
+    const goalY = a.y + (b.y - a.y) * stride + 0.5 + entry.dy;
     const moving = legs > 0;
-    if (moving) {
-      const turn = Math.atan2(b.x - a.x, b.y - a.y) - entry.heading;
-      entry.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * 0.25;
+    const quick = Math.max(1, world.speed * 0.8);
+    // Follows its route a little behind, which rounds the corners and lets it speed up
+    // and slow down. Anything that was moved far away is simply there.
+    const fresh = entry.x === null || Math.hypot(goalX - entry.x, goalY - entry.y) > 4;
+    const pull = fresh ? 1 : 1 - Math.exp(-dt * FOLLOWS * quick);
+    const dx = fresh ? 0 : (goalX - entry.x) * pull, dy = fresh ? 0 : (goalY - entry.y) * pull;
+    if (fresh) { entry.x = goalX; entry.y = goalY; } else { entry.x += dx; entry.y += dy; }
+    const { x, y } = entry;
+    const went = Math.hypot(dx, dy);
+    let turned = 0;
+    if (dt > 0) {
+      entry.pace += (went / dt / quick - entry.pace) * Math.min(1, dt * 12);
+      if (animal.alive && entry.pace > 0.12 && went > 0) {
+        const turn = Math.atan2(dx, dy) - entry.heading;
+        turned = Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * TURNS * quick));
+        entry.heading += turned;
+      }
     }
 
     // Out of sight below ground.
     if (!moving && animal.alive && isInside(world, animal)) {
+      entry.tread = 0;
       entry.position.set(x - world.size / 2, surfaceHeight(world, x, y), y - world.size / 2);
       entry.markerAt = 0.7;
       return;
@@ -101,17 +122,19 @@ export function createHerd(tracks) {
     let ground = surfaceHeight(world, x, y);
     // Standing on the ice rather than the lake bed.
     if (world.water.frozen && isIce(world, Math.floor(x), Math.floor(y))) ground = Math.max(ground, waterUniforms.waterHeight.value);
-    if (moving && animal.alive && PRINTS[animal.speciesId] && tracks.deep(world)) {
+    const running = moving && (animal.state === 'flee' || animal.state === 'hunt');
+    if (went > 0 && animal.alive && PRINTS[animal.speciesId]) {
       const { print } = entry;
       if (!print || Math.hypot(print.x - x, print.y - y) >= PRINTS[animal.speciesId].step) {
-        tracks.add(world, animal.speciesId, x, y, ground, entry.heading);
+        if (tracks.marks(world, x, y)) tracks.add(world, animal.speciesId, x, y, ground, entry.heading);
         entry.print = { x, y };
+        if (running) onRun(world, x, y, entry.position);
       }
     }
-    let flying = false;
+    let flying = false, afloat = false;
     if (SPECIES[animal.speciesId].swims) {
       const cell = cellAt(world, animal.x, animal.y);
-      const afloat = isWet(world, cell) || animal.state === 'swim';
+      afloat = isWet(world, cell) || animal.state === 'swim';
       flying = animal.alive && moving && animal.state !== 'swim';
       if (afloat && !flying) ground = Math.max(ground, (cell?.river ?? waterUniforms.waterHeight.value) - (world.water.frozen ? 0 : 0.06));
       const lift = flying ? FLYING_HEIGHT * 0.45 : 0;
@@ -130,18 +153,42 @@ export function createHerd(tracks) {
     entry.position.set(x - world.size / 2, ground, y - world.size / 2);
     entry.markerAt = model.markerAt;
     root.position.copy(entry.position);
-    root.position.y += moving ? Math.sin(Math.PI * stride) * model.hop : 0;
+    // How far it is into each thing it does. Changes take a moment.
+    const state = LOOKS[animal.state] ?? animal.state;
+    const still = state === 'eat' || state === 'drink';
+    const walks = Math.min(1, Math.max(0, (entry.pace - 0.1) / 0.6));
+    const now = { walk: walks, run: running ? 1 : 0, fly: flying ? 1 : 0, rest: state === 'rest' && !moving ? 1 : 0, down: still && !moving ? 1 : 0, eat: state === 'eat' && !moving ? 1 : 0, stalk: state === 'hunt' ? 1 : 0 };
+    if (!animal.alive) for (const key of Object.keys(now)) now[key] = 0;
+    entry.does ??= now;
+    const change = 1 - Math.exp(-dt * CHANGES * quick);
+    for (const key of Object.keys(now)) entry.does[key] += (now[key] - entry.does[key]) * change;
+    const { does } = entry;
+    entry.gait += went * model.cadence * (1 - does.run * 0.25);
+    root.position.y += Math.sin(Math.PI * (entry.gait % 1)) * model.hop * (1 + does.run * 0.8) * does.walk * (1 - does.fly) * (afloat ? 0 : 1);
+    // Walkers stand along the slope, and lean into a turn.
+    let pitch = 0;
+    if (!flying && !afloat && animal.alive && !entry.lift) {
+      const ex = Math.sin(entry.heading) * 0.3, ey = Math.cos(entry.heading) * 0.3;
+      pitch = -Math.atan((surfaceHeight(world, x + ex, y + ey) - surfaceHeight(world, x - ex, y - ey)) / 0.6) * 0.8;
+      pitch = Math.max(-0.6, Math.min(0.6, pitch));
+    }
+    if (dt > 0) {
+      entry.pitch += (pitch - entry.pitch) * (1 - Math.exp(-dt * 10 * quick));
+      const lean = Math.max(-1, Math.min(1, turned / dt / quick / 6)) * (0.05 + 0.13 * does.run + 0.5 * does.fly);
+      entry.roll += (-lean - entry.roll) * (1 - Math.exp(-dt * 6));
+    }
+    entry.tread = flying || afloat || entry.lift > 0.3 ? 0 : 0.14 + model.size * 0.24;
     // Bodies shrink into the ground as they fall apart.
     const left = animal.alive ? 1 : 0.45 + 0.55 * Math.min(1, animal.remains / bodyOf(animal));
     if (!animal.alive) root.position.y += 0.12 * model.size * left;
-    root.rotation.set(0, entry.heading, animal.alive ? 0 : Math.PI / 2);
+    root.rotation.set(animal.alive ? entry.pitch : 0, entry.heading, animal.alive ? entry.roll : Math.PI / 2);
     root.scale.setScalar(model.size * (0.45 + 0.55 * grown) * left);
-    model.pose({ state: LOOKS[animal.state] ?? animal.state, moving, stride, flying, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
+    model.pose({ ...does, gait: entry.gait, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
     root.updateMatrixWorld(true);
     for (const { node, mesh } of kind.parts) mesh.setMatrixAt(kind.count, node.matrixWorld);
     kind.count += 1;
   }
 
   return { group, update, positionOf: (id) => seen.get(id)?.position ?? null,
-    markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries() };
+    markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries(), walkers: () => seen.values() };
 }

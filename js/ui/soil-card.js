@@ -100,7 +100,7 @@ const RIVER_CARD = {
 
 const STAGES = { seed: 'seed', sapling: 'sapling', young: 'young tree', mature: 'mature tree', old: 'old tree' };
 const LACKS = { light: 'Taller trees around it take its light.', water: 'It is short of water.', soil: 'The soil here is too poor for it.' };
-const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', trampled: 'It was trampled by passing animals.', storm: 'A storm blew it over.' };
+const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', trampled: 'It was trampled by passing animals.', storm: 'A storm blew it over.', lightning: 'It was struck by lightning.' };
 
 const TREE_CARD = {
   gather(world, place) {

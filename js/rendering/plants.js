@@ -11,7 +11,7 @@ const materials = new Map();
 const material = (color, flex = 0) => {
   if (!materials.has(color)) {
     const made = new THREE.MeshStandardMaterial({ color, flatShading: true, roughness: 1 });
-    materials.set(color, flex ? swayInWind(made, flex) : wetStone(made));
+    materials.set(color, flex ? swayInWind(made, flex, { low: true }) : wetStone(made));
   }
   return materials.get(color);
 };
@@ -64,6 +64,7 @@ export function createRocks(world) {
     mesh.userData.cells = rocks.map((rock) => rock.cell);
     group.add(mesh);
   }
+  group.userData.shades = rocks.map((rock) => [rock.x, rock.z, 0.85 * rock.scale, 0.5]);
   return group;
 }
 

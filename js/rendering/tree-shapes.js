@@ -129,6 +129,9 @@ function build(kind, variant, detail) {
   };
 
   let perch = height * 0.9;
+  // Where small birds can sit: a place, how far above it the leaves reach, and when the
+  // limb appears.
+  const branches = [];
   if (form.tiers) {
     const tiers = Math.max(5, Math.round(form.tiers * (detail > 0.7 ? 1 : 0.75)));
     const points = detail > 0.7 ? 16 : 12;
@@ -148,6 +151,7 @@ function build(kind, variant, detail) {
       });
       rim.forEach((a, k) => {
         const b = rim[(k + 1) % points];
+        if (k % 5 === 0 && i > 0) branches.push({ at: a[0].clone().lerp(peak[0], 0.18), rise: 0.03, order });
         leaves.face([a, peak, b], tone(0.35 + (k % 4 < 2 ? 0.16 : -0.1)));
         leaves.face([a, b, under], tone(-1.3));
       });
@@ -179,6 +183,7 @@ function build(kind, variant, detail) {
       const base = middle(Math.max(from * 0.72, y - wide * form.limbs - 0.2));
       const own = size * vary(0.24) * (0.82 + 0.28 * form.form(t));
       clump(leaves, rng, core, own, form.squash * vary(0.12), [base, order, 0.7 + wide * 0.4], toneOf(order, y, 0), sprigs);
+      branches.push({ at: core.clone(), rise: own * form.squash * 0.92, order });
       const bend = at((base.x + core.x) / 2, (base.y * 0.62 + core.y * 0.38), (base.z + core.z) / 2);
       const girth = thick(base.y) * 0.62 + 0.012;
       limb(wood, [[base, girth, 0], [bend, girth * 0.72, 0.3], [core, girth * 0.28, 0.7]], 4, { base, order: order * 0.85, shade: bark });
@@ -198,10 +203,29 @@ function build(kind, variant, detail) {
       limb(leaves, hang, 3, { base, order, shade: (r, k) => tone(0.5 - r * 0.28 + (k % 2) * 0.12) });
     }
   }
-  return { wood: wood.geometry(), leaves: leaves.geometry(), perch, reach, conifer: Boolean(form.tiers) };
+  const foliage = leaves.geometry();
+  return { wood: wood.geometry(), leaves: foliage, perch, reach, branches: form.tiers ? branches : exposed(branches, foliage), conifer: Boolean(form.tiers) };
 }
 
 // detail 1 is for computers. Phones get fewer, larger clumps.
+// Sets each branch's rise to where the leaves above it end, and leaves out those that
+// are buried under other clumps.
+function exposed(branches, foliage) {
+  const { array } = foliage.getAttribute('position');
+  return branches.flatMap((branch) => {
+    const { x, y, z } = branch.at;
+    let top = -Infinity;
+    for (let i = 0; i < array.length; i += 9) {
+      const [ax, ay, az, bx, by, bz, cx, cy, cz] = array.subarray(i, i + 9);
+      const area = (bz - cz) * (ax - cx) + (cx - bx) * (az - cz);
+      if (Math.abs(area) < 1e-9) continue;
+      const u = ((bz - cz) * (x - cx) + (cx - bx) * (z - cz)) / area, v = ((cz - az) * (x - cx) + (ax - cx) * (z - cz)) / area;
+      if (u >= 0 && v >= 0 && u + v <= 1) top = Math.max(top, ay * u + by * v + cy * (1 - u - v));
+    }
+    return top > y && top - y < branch.rise * 1.6 ? [{ ...branch, rise: top - y }] : [];
+  });
+}
+
 export function treeShapes(detail = 1) {
   return Object.fromEntries(Object.keys(KINDS).map((kind) => [kind, Array.from({ length: VARIANTS }, (_, v) => build(kind, v, detail))]));
 }

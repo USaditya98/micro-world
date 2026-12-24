@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LAND } from '../data/land.js';
 import { seasonOf } from '../simulation/weather.js';
 import { cellAt, index, inside, isDamp } from '../world/grid.js';
+import { contactUniforms } from './contact.js';
 import { lightUnderwater } from './water-light.js';
 
 // The underside of the land.
@@ -39,6 +40,7 @@ function blended(material) {
   material.userData.size = { value: 1 };
   material.onBeforeCompile = (shader) => {
     wet(shader);
+    shader.uniforms.shadeMap = contactUniforms.shadeMap;
     shader.uniforms.groundMap = material.userData.map;
     shader.uniforms.groundSize = material.userData.size;
     shader.vertexShader = shader.vertexShader
@@ -47,6 +49,7 @@ function blended(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler2D groundMap;
+        uniform sampler2D shadeMap;
         uniform float groundSize;
         varying vec3 vSoft;
         float groundHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
@@ -66,6 +69,7 @@ function blended(material) {
           at = floor(at) + smoothstep(0.24, 0.76, part) + 0.5;
           diffuseColor.rgb = texture2D(groundMap, at / groundSize).rgb;
           diffuseColor.rgb *= 0.94 + 0.08 * groundNoise(spot * 0.45 + 11.0) + 0.05 * groundNoise(spot * 5.0) + 0.04 * groundNoise(spot * 17.0);
+          diffuseColor.rgb *= 1.0 - texture2D(shadeMap, spot / groundSize).r * vec3(1.0, 0.96, 0.88);
         }`)
       // Gentle ground is rounded, and only steep rock keeps its facets.
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>

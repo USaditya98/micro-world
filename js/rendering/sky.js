@@ -93,7 +93,7 @@ export function createSky({ detail }) {
     towards.copy(sunWay);
     towards.y = Math.max(0, towards.y) * 0.075 - 0.015;
     towards.normalize();
-    for (const [body, shown] of [[sunDisc, (1 - night) * Math.max(0, 1 - gloom * 1.1)], [moon, night * Math.max(0, 1 - gloom)]]) {
+    for (const [body, shown] of [[sunDisc, Math.max(0, 1 - night * 2) * Math.max(0, 1 - gloom * 1.1)], [moon, Math.max(0, night * 2 - 1) * Math.max(0, 1 - gloom)]]) {
       body.position.copy(towards).multiplyScalar(FAR * 0.95);
       body.quaternion.copy(camera.quaternion);
       body.material.uniforms.shown.value = shown;

@@ -30,10 +30,31 @@ function bone(parent, x, y, z, parts) {
   return node;
 }
 
+// Between a and b.
+const mix = (a, b, t) => a + (b - a) * t;
+const TURN = Math.PI * 2;
+
+// Now and then an animal that has nothing to do looks to one side.
+const glance = (time) => Math.sin(time * 0.43) * THREE.MathUtils.smoothstep(Math.sin(time * 0.31 + 1), 0.1, 0.6);
+
+// Four legs, front pair first. They trot in diagonal pairs, and gallop with front and
+// hind legs together. A leg is drawn up while it swings forward.
+function stepLegs(legs, { walk, run, rest, gait }, reach, folded) {
+  legs.forEach((leg, i) => {
+    const front = i < 2, right = i % 2;
+    const trot = front === Boolean(right) ? Math.PI : 0;
+    const gallop = (front ? 0 : Math.PI * 0.85) + right * 0.55;
+    const at = TURN * gait + mix(trot, gallop, run);
+    leg.rotation.x = mix(Math.sin(at) * reach * (1 + run * 0.45) * walk, front ? -folded : folded, rest);
+    leg.scale.y = 1 - 0.24 * walk * (1 - rest) * Math.max(0, -Math.cos(at));
+  });
+}
+
 // size keeps the animals in proportion to each other and to the trees. Small ones
 // are a little larger than life, so they can still be seen.
 // Models face +Z with the ground at y = 0. Each returns its movable bones and a
-// pose function; the herd copies the posed rig once per animal.
+// pose function. That is told how far the animal is into each thing it can do, from 0
+// to 1: walk, run, fly, rest, down (head lowered) and stalk. gait counts its strides; the herd copies the posed rig once per animal.
 function rabbit() {
   const FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DARK = '#2b211c';
   const root = new THREE.Object3D();
@@ -67,15 +88,18 @@ function rabbit() {
     size: 0.55,
     markerAt: 0.95,
     hop: 0.14,
-    pose({ state, moving, stride, time }) {
-      const resting = state === 'rest';
-      const down = state === 'eat' || state === 'drink';
-      body.rotation.x = moving ? Math.cos(Math.PI * stride) * -0.22 : 0;
-      body.scale.y = resting ? 0.78 + Math.sin(time * 2) * 0.015 : 1;
-      head.rotation.x = down ? 0.65 + Math.sin(time * 14) * 0.07 : 0;
-      head.position.y = down ? 0.3 : 0.46;
+    cadence: 1.3,
+    pose({ walk, rest, down, gait, time }) {
+      const hop = gait % 1;
+      body.rotation.x = Math.cos(Math.PI * hop) * -0.24 * walk;
+      // Stretched in the air, and gathered on landing.
+      body.scale.z = 1 + (Math.sin(Math.PI * hop) * 0.2 - 0.06) * walk;
+      body.scale.y = mix(1 + Math.sin(time * 4) * 0.012 * (1 - walk), 0.78 + Math.sin(time * 2) * 0.015, rest);
+      head.rotation.x = down * (0.65 + Math.sin(time * 14) * 0.07);
+      head.rotation.y = glance(time) * 0.6 * (1 - walk) * (1 - down) * (1 - rest);
+      head.position.y = mix(0.46, 0.3, down);
       const twitch = Math.max(0, Math.sin(time * 1.7) - 0.93) * 4;
-      ears.forEach((ear, i) => { ear.rotation.x = (resting || moving ? -1 : -0.2) - (i ? twitch : 0); });
+      ears.forEach((ear, i) => { ear.rotation.x = mix(-0.2, -1, Math.max(rest, walk)) - (i ? twitch : 0); });
     },
   };
 }
@@ -113,20 +137,21 @@ function canine({ COAT, PALE, DARK, LEG, size, markerAt, longer, brush }) {
     size,
     markerAt,
     hop: 0.04,
-    pose({ state, moving, stride, time }) {
-      const resting = state === 'rest';
-      const down = state === 'eat' || state === 'drink';
-      const stalking = state === 'hunt';
-      body.position.y = resting ? 0.2 : stalking ? stand - 0.04 : stand;
-      body.rotation.x = down ? 0.16 : 0;
-      head.rotation.x = down ? 0.6 + Math.sin(time * 10) * 0.08 : resting ? 0.35 : 0;
-      head.position.y = down ? 0.02 : resting ? 0.08 : stalking ? 0.12 : 0.2;
-      tail.rotation.x = resting ? 0 : moving ? 0.12 : -0.45;
-      tail.rotation.y = resting ? 1.1 : Math.sin(time * 2.2) * 0.22;
-      legs.forEach((leg, i) => {
-        const swing = Math.sin(Math.PI * 2 * stride + (i === 0 || i === 3 ? 0 : Math.PI));
-        leg.rotation.x = resting ? (i < 2 ? -1.45 : 1.45) : moving ? swing * 0.65 : 0;
-      });
+    cadence: 1.25 / longer,
+    pose({ walk, run, rest, down, stalk, gait, time }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest);
+      const beat = Math.sin(TURN * gait);
+      body.position.y = mix(stand - 0.04 * stalk, 0.2, rest);
+      body.rotation.x = 0.16 * down + beat * mix(0.02, 0.13, run) * walk;
+      body.scale.y = 1 + Math.sin(time * 2) * 0.018 * (1 - walk);
+      body.scale.z = 1 + Math.cos(TURN * gait) * 0.07 * run * walk;
+      head.rotation.x = mix(down * (0.6 + Math.sin(time * 10) * 0.08) - beat * 0.09 * run * walk, 0.35, rest);
+      head.rotation.y = glance(time) * 0.75 * calm;
+      head.position.y = mix(mix(mix(0.2, 0.12, stalk), 0.02, down), 0.08, rest);
+      // Held out behind when moving.
+      tail.rotation.x = mix(mix(-0.45, 0.12, walk), 0, rest);
+      tail.rotation.y = mix(Math.sin(time * 2.2) * 0.22 + Math.sin(TURN * gait) * 0.12 * walk, 1.1, rest);
+      stepLegs(legs, { walk, run, rest, gait }, 0.65, 1.45);
     },
   };
 }
@@ -168,18 +193,20 @@ function deer() {
     size: 0.95,
     markerAt: 1.95,
     hop: 0.07,
-    pose({ state, moving, stride, time, antlered }) {
-      const resting = state === 'rest';
-      const down = state === 'eat' || state === 'drink';
+    cadence: 1,
+    pose({ walk, run, rest, down, gait, time, antlered }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest);
+      const beat = Math.sin(TURN * gait);
       // Nothing can be scaled to exactly zero.
       antlers.scale.setScalar(antlered ? 1 : 0.0001);
-      body.position.y = resting ? 0.27 : 0.78;
-      body.rotation.x = down ? 0.12 : 0;
-      neck.rotation.x = down ? 1.75 + Math.sin(time * 6) * 0.06 : moving ? 0.25 : Math.sin(time * 0.8) * 0.05;
-      legs.forEach((leg, i) => {
-        const swing = Math.sin(Math.PI * 2 * stride + (i === 0 || i === 3 ? 0 : Math.PI));
-        leg.rotation.x = resting ? (i < 2 ? -1.5 : 1.5) : moving ? swing * 0.55 : down ? -0.12 : 0;
-      });
+      body.position.y = mix(0.78, 0.27, rest);
+      body.rotation.x = 0.12 * down + beat * mix(0.015, 0.12, run) * walk;
+      body.scale.y = 1 + Math.sin(time * 1.6) * 0.014 * (1 - walk);
+      // The head nods with every step, and stays level when the body rocks.
+      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.05 + walk * (0.25 + Math.sin(TURN * 2 * gait) * 0.05 - beat * 0.1 * run), 1.75 + Math.sin(time * 6) * 0.06, down);
+      neck.rotation.y = glance(time) * 0.7 * calm + Math.sin(time * 0.6) * 0.18 * down;
+      stepLegs(legs, { walk, run, rest, gait }, 0.55, 1.5);
+      if (down > 0) for (const leg of legs) leg.rotation.x -= 0.12 * down * (1 - rest) * (1 - walk);
     },
   };
 }
@@ -211,16 +238,20 @@ function owl() {
     size: 0.62,
     markerAt: 0.95,
     hop: 0,
-    pose({ state, flying, time }) {
-      const flap = Math.sin(time * 9) * 0.55;
-      body.rotation.x = flying ? 0.95 : 0;
-      head.rotation.x = flying ? -0.85 : state === 'eat' ? 0.7 + Math.sin(time * 9) * 0.15 : state === 'rest' ? 0.3 : 0;
-      head.rotation.y = flying || state === 'rest' ? 0 : Math.sin(time * 0.9) * 0.9;
+    cadence: 1,
+    pose({ fly, rest, eat, time }) {
+      // A few beats, then a glide.
+      const glide = THREE.MathUtils.smoothstep(Math.sin(time * 0.9), 0.35, 0.75);
+      const flap = mix(Math.sin(time * 9) * 0.6, 0.14 + Math.sin(time * 2.3) * 0.04, glide);
+      body.rotation.x = 0.95 * fly;
+      body.scale.y = 1 + Math.sin(time * 1.5) * 0.014 * (1 - fly);
+      head.rotation.x = mix(mix(0.7 * eat + eat * Math.sin(time * 9) * 0.15, 0.3, rest), -0.85, fly);
+      head.rotation.y = Math.sin(time * 0.9) * 0.9 * (1 - fly) * (1 - rest);
       wings.forEach((wing, i) => {
         const s = i ? 1 : -1;
-        wing.rotation.z = flying ? s * flap : -s * 1.45;
-        wing.rotation.x = flying ? -0.95 : 0;
-        wing.scale.x = flying ? 1.35 : 0.72;
+        wing.rotation.z = mix(-s * 1.45, s * flap, fly);
+        wing.rotation.x = -0.95 * fly;
+        wing.scale.x = mix(0.72, 1.35, fly);
       });
     },
   };
@@ -248,13 +279,17 @@ function squirrel() {
     [ball(0.09, 0.7, 0.8, 0.9), PALE, 0, 0.46, 0.04],
   ]);
   return {
-    root, size: 0.62, markerAt: 0.85, hop: 0.16,
-    pose({ state, moving, stride, time }) {
-      const eating = state === 'eat';
+    root, size: 0.62, markerAt: 0.85, hop: 0.16, cadence: 1.5,
+    pose({ walk, rest, eat, gait, time }) {
+      const hop = gait % 1;
       // Sits up to eat, with the nut in its paws.
-      body.rotation.x = eating ? -0.75 : moving ? Math.cos(Math.PI * stride) * -0.25 : 0;
-      head.rotation.x = eating ? 0.75 + Math.sin(time * 16) * 0.06 : state === 'rest' ? 0.4 : 0;
-      tail.rotation.x = moving ? -1.05 : state === 'rest' ? 0.45 : Math.sin(time * 2.4) * 0.12;
+      body.rotation.x = -0.75 * eat - Math.cos(Math.PI * hop) * 0.28 * walk;
+      body.scale.z = 1 + (Math.sin(Math.PI * hop) * 0.22 - 0.06) * walk;
+      body.scale.y = 1 + Math.sin(time * 3.4) * 0.016 * (1 - walk);
+      head.rotation.x = mix(eat * (0.75 + Math.sin(time * 16) * 0.06), 0.4, rest);
+      head.rotation.y = glance(time * 1.6) * 0.8 * (1 - walk) * (1 - rest) * (1 - eat);
+      // The tail streams behind, and follows each hop a little late.
+      tail.rotation.x = mix(mix(Math.sin(time * 2.4) * 0.12, 0.45, rest), -1.05 + Math.cos(Math.PI * hop - 0.8) * 0.22, walk);
     },
   };
 }
@@ -276,16 +311,18 @@ function duck() {
   ]);
   const wings = [-1, 1].map((s) => bone(body, s * 0.13, 0.06, 0, [[ball(0.19, 1.1, 0.2, 0.75), '#7b7061', s * 0.16, 0, -0.02], [ball(0.1, 1, 0.24, 0.5), '#3a63a8', s * 0.24, 0.005, -0.08]]));
   return {
-    root, size: 0.75, markerAt: 0.8, hop: 0,
-    pose({ state, flying, time }) {
-      const dipping = state === 'eat';
-      body.rotation.x = dipping ? 0.45 + Math.sin(time * 1.6) * 0.3 : flying ? -0.1 : 0;
-      body.position.y = 0.13 + (flying ? 0 : Math.sin(time * 1.7) * 0.012);
-      head.rotation.x = dipping ? 1 : flying ? 0.9 : state === 'rest' ? 0.35 : Math.sin(time * 1.1) * 0.07;
+    root, size: 0.75, markerAt: 0.8, hop: 0, cadence: 2.2,
+    pose({ fly, rest, eat, walk, gait, time }) {
+      body.rotation.x = mix(eat * (0.45 + Math.sin(time * 1.6) * 0.3), -0.1, fly);
+      // Waddles on land.
+      body.rotation.z = Math.sin(TURN * gait) * 0.13 * walk * (1 - fly);
+      body.position.y = 0.13 + Math.sin(time * 1.7) * 0.012 * (1 - fly);
+      head.rotation.x = mix(mix(eat + (1 - eat) * Math.sin(time * 1.1) * 0.07, 0.35, rest), 0.9, fly);
+      head.rotation.y = glance(time) * 0.8 * (1 - fly) * (1 - eat) * (1 - rest);
       wings.forEach((wing, i) => {
         const s = i ? 1 : -1;
-        wing.rotation.z = flying ? s * Math.sin(time * 17) * 0.75 : -s * 1.35;
-        wing.scale.x = flying ? 1.5 : 0.75;
+        wing.rotation.z = mix(-s * 1.35, s * Math.sin(time * 17) * 0.75, fly);
+        wing.scale.x = mix(0.75, 1.5, fly);
       });
     },
   };
@@ -318,17 +355,16 @@ function goat() {
     [new THREE.CylinderGeometry(0.044, 0.05, 0.07, 5), DARK, 0, -0.445, 0],
   ]));
   return {
-    root, size: 0.9, markerAt: 1.55, hop: 0.12,
-    pose({ state, moving, stride, time }) {
-      const resting = state === 'rest';
-      const down = state === 'eat' || state === 'drink';
-      body.position.y = resting ? 0.27 : 0.62;
-      body.rotation.x = down ? 0.12 : 0;
-      neck.rotation.x = down ? 1.35 + Math.sin(time * 6) * 0.06 : moving ? 0.2 : Math.sin(time * 0.8) * 0.05;
-      legs.forEach((leg, i) => {
-        const swing = Math.sin(Math.PI * 2 * stride + (i === 0 || i === 3 ? 0 : Math.PI));
-        leg.rotation.x = resting ? (i < 2 ? -1.5 : 1.5) : moving ? swing * 0.55 : 0;
-      });
+    root, size: 0.9, markerAt: 1.55, hop: 0.12, cadence: 1.1,
+    pose({ walk, run, rest, down, gait, time }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest);
+      const beat = Math.sin(TURN * gait);
+      body.position.y = mix(0.62, 0.27, rest);
+      body.rotation.x = 0.12 * down + beat * mix(0.02, 0.14, run) * walk;
+      body.scale.y = 1 + Math.sin(time * 1.7) * 0.014 * (1 - walk);
+      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.05 + walk * (0.2 + Math.sin(TURN * 2 * gait) * 0.05 - beat * 0.1 * run), 1.35 + Math.sin(time * 6) * 0.06, down);
+      neck.rotation.y = glance(time) * 0.7 * calm + Math.sin(time * 0.7) * 0.16 * down;
+      stepLegs(legs, { walk, run, rest, gait }, 0.55, 1.5);
     },
   };
 }

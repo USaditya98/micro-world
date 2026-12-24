@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
 import { leafage, stageOf } from '../simulation/trees.js';
-import { isLand } from '../world/grid.js';
+import { cellAt, isLand, isWet, streamNear } from '../world/grid.js';
 import { surfaceHeight } from './terrain.js';
 import { treeShapes, VARIANTS } from './tree-shapes.js';
-import { moveTree } from './wind.js';
+import { waterUniforms } from './water-light.js';
+import { moveTree, pushedBy } from './wind.js';
 
 // Draws the forest as the simulation describes it: size from growth, leaves from
 // the season and health, and colour from kind, thirst, disease and decay.
@@ -53,6 +54,7 @@ const SNOW = new THREE.Color('#eef4f7');
 const PARCHED = new THREE.Color('#b08d4a');
 const SICKLY = new THREE.Color('#8f8a45');
 const DEADWOOD = new THREE.Color('#8b8378');
+const CHARRED = new THREE.Color('#231f1e');
 const ROTTEN = new THREE.Color('#5a4636');
 
 // Colours of each kind today, before a tree's own health is counted.
@@ -137,8 +139,8 @@ export function createTrees(world) {
     };
   }
 
-  function draw(view, sort, k) {
-    const { wood, leaves, look } = sort;
+  // Where a tree stands, how it leans, and how large it is.
+  function stand(view) {
     const { tree } = view;
     dummy.position.set(view.x, view.h, view.z);
     dummy.quaternion.setFromAxisAngle(axis.set(0, 1, 0), tree.turn);
@@ -148,6 +150,12 @@ export function createTrees(world) {
     const wide = view.size * (0.72 + 0.28 * tree.growth) * (0.88 + 0.26 * hash(tree.turn * 4.9));
     dummy.scale.set(wide, view.size * tallness(tree), wide);
     dummy.updateMatrix();
+  }
+
+  function draw(view, sort, k) {
+    const { wood, leaves, look } = sort;
+    const { tree } = view;
+    stand(view);
     wood.setMatrixAt(k, dummy.matrix);
     leaves.setMatrixAt(k, dummy.matrix);
     look.setXYZW(k, view.leaves, view.limbs, view.girth, tree.turn * 4);
@@ -190,7 +198,8 @@ export function createTrees(world) {
         const { tree } = view;
         draw(view, sort, k);
         color.copy(bark);
-        if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
+        if (tree.cause === 'lightning') color.lerp(CHARRED, 0.85);
+        else if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
         sort.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
         const dry = Math.min(1, Math.max(0, (70 - tree.health) / 50));
         const own = hash(tree.turn * 6.1) * 2, first = Math.min(1, Math.floor(own));
@@ -235,6 +244,41 @@ export function createTrees(world) {
     animate,
     // True when more trees have grown than there was room for, and a rebuild is due.
     get full() { return full; },
+    // Everything standing, with how wide and how dark it shades the ground.
+    shades: () => [...views.values()].filter((view) => view.goal.size > 0.12 && !view.goal.fallen).flatMap((view) => {
+      const { shape } = sortOf(view.tree);
+      return [[view.x, view.z, Math.max(0.5, shape.reach * view.goal.size * 1.25), 0.12 + 0.22 * view.goal.leaves], [view.x, view.z, 0.25 + 0.3 * view.goal.size, 0.4]];
+    }),
+    // Trees that lightning struck within the last day.
+    smouldering: () => [...views.values()].filter(({ tree }) => tree.cause === 'lightning' && tree.dead <= 25).map((view) => ({ tree: view.tree, x: view.x, y: view.h, z: view.z, height: sortOf(view.tree).shape.perch * view.size })),
+    // A branch to sit on, near some place if there is one.
+    branch(near, reach) {
+      let found = null;
+      for (let tries = 0; tries < 30; tries++) {
+        const sort = sorts[Math.floor(Math.random() * sorts.length)];
+        const view = sort.trees[Math.floor(Math.random() * sort.trees.length)];
+        if (!view || view.tree.growth < 0.45 || view.goal.fallen) continue;
+        const limb = sort.shape.branches[Math.floor(Math.random() * sort.shape.branches.length)];
+        if (limb.order > view.limbs * 0.95) continue;
+        found = { tree: view.tree, limb };
+        if (Math.hypot(view.x - near.x, view.z - near.z) < reach) break;
+      }
+      return found;
+    },
+    // Puts the branch's place now into out, swaying with the tree, or says it is gone.
+    branchAt({ tree, limb }, out) {
+      const view = views.get(tree);
+      if (!view || view.goal.fallen || limb.order > view.limbs) return false;
+      stand(view);
+      const up = limb.at.y * dummy.scale.y;
+      out.copy(limb.at);
+      out.y += limb.rise * Math.max(view.leaves, 0.04) - 0.02;
+      out.applyMatrix4(dummy.matrix);
+      const push = pushedBy(view.x, view.z, limb.at.y, view.girth, tree.turn * 4) * (up > 0 ? 1 : 0);
+      out.x += WIND.x * push;
+      out.z += WIND.y * push;
+      return true;
+    },
     // A leafy tree picked at random, for leaves to fall from.
     leafyTree() {
       const { trees, shape } = sorts[Math.floor(Math.random() * sorts.length)];
@@ -247,17 +291,61 @@ export function createTrees(world) {
 }
 
 const LEAF_COUNT = 170;
+// Leaves lying on the water, and how many seconds they stay up.
+const AFLOAT = 150;
+const FLOATS = 55;
 // How many leaves are in the air while each kind of weather blows.
 const TORN = { storm: 0.55, rain: 0.06 };
 
 // Leaves drifting down from the trees that are losing them.
 export function createFallingLeaves() {
-  const mesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.13, 0.09), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), LEAF_COUNT);
-  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(LEAF_COUNT * 3).fill(1), 3);
+  const mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.085, 4).scale(1, 0.58, 1), new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 }), LEAF_COUNT + AFLOAT);
+  mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((LEAF_COUNT + AFLOAT) * 3).fill(1), 3);
   mesh.frustumCulled = false;
   const leaves = Array.from({ length: LEAF_COUNT }, (_, i) => ({ live: false, phase: i * 2.4, x: 0, y: 0, z: 0, floor: 0 }));
+  const afloat = Array.from({ length: AFLOAT }, () => ({ left: 0 }));
   const dummy = new THREE.Object3D();
-  let owed = 0;
+  let owed = 0, oldest = 0;
+
+  // The height of the water at a place, or nothing where the land is dry.
+  function waterAt(world, x, y) {
+    const cell = cellAt(world, Math.floor(x), Math.floor(y));
+    if (!isWet(world, cell)) return null;
+    const top = cell.river ?? waterUniforms.waterHeight.value;
+    return top > surfaceHeight(world, x, y) + 0.02 ? top : null;
+  }
+
+  // Leaves on the water turn slowly, and go where the wind and the current take them.
+  function float(world, dt, wind, count) {
+    const half = world.size / 2;
+    // High enough to clear the waves.
+    const clear = 0.03 + wind * wind * 0.1;
+    for (const leaf of afloat) {
+      if (leaf.left <= 0) continue;
+      leaf.left -= dt;
+      const px = leaf.x + half, py = leaf.z + half;
+      const cell = cellAt(world, Math.floor(px), Math.floor(py));
+      const flow = (cell?.river !== undefined && streamNear({ stream: world.river }, px - 0.5, py - 0.5, 2.2)) || streamNear(world, px - 0.5, py - 0.5) || null;
+      const speed = cell?.river !== undefined ? 0.75 : 0.3;
+      const vx = WIND.x * wind * 0.22 + (flow ? flow.x * speed : 0) + Math.sin(leaf.phase * 0.7) * 0.03;
+      const vz = WIND.y * wind * 0.22 + (flow ? flow.y * speed : 0) + Math.cos(leaf.phase * 0.6) * 0.03;
+      const next = waterAt(world, px + vx * dt * 4, py + vz * dt * 4);
+      // At the bank they come to rest.
+      if (next !== null) { leaf.x += vx * dt; leaf.z += vz * dt; leaf.top = next; }
+      leaf.phase += dt;
+      const size = Math.min(1, leaf.left / 4) * Math.min(1, (leaf.life - leaf.left) * 4 + 0.3) * 1.25;
+      const bob = waterUniforms.waterTime.value * 1.5 + leaf.x * 1.5;
+      dummy.position.set(leaf.x, leaf.top + clear + Math.sin(bob) * 0.008, leaf.z);
+      dummy.rotation.set(-Math.PI / 2 + Math.sin(bob) * 0.08, 0, leaf.turn + leaf.phase * 0.12);
+      dummy.scale.setScalar(size);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(count, dummy.matrix);
+      mesh.setColorAt(count, leaf.colour);
+      count += 1;
+    }
+    dummy.scale.setScalar(1);
+    return count;
+  }
 
   function update(world, trees, dt, wind) {
     // In autumn the rate follows how fast the trees are really shedding.
@@ -270,7 +358,10 @@ export function createFallingLeaves() {
       if (!leaf.live) {
         if (owed < 1) continue;
         owed -= 1;
-        const from = trees.leafyTree();
+        // Half of them come from trees beside water, where they have somewhere to float.
+        let from = trees.leafyTree();
+        const near = (tree) => tree && waterAt(world, tree.x + world.size / 2 + (Math.random() - 0.3) * 5, tree.z + world.size / 2 + (Math.random() - 0.5) * 5) !== null;
+        if (Math.random() < 0.5) for (let tries = 0; tries < 8 && !near(from); tries++) from = trees.leafyTree() ?? from;
         if (!from || (!shedding && TREES[from.kind].evergreen)) continue;
         Object.assign(leaf, { live: true, x: from.x + (Math.random() - 0.5) * 2 * from.reach, y: from.y + from.height * (0.5 + Math.random() * 0.45), z: from.z + (Math.random() - 0.5) * 2 * from.reach, floor: from.y - 0.4, colour: from.colour });
       }
@@ -280,7 +371,16 @@ export function createFallingLeaves() {
       leaf.z += dt * (WIND.y * wind * 3.2 + Math.cos(leaf.phase * 0.7) * 0.5);
       const half = world.size / 2;
       const over = Math.abs(leaf.x) < half && Math.abs(leaf.z) < half;
-      if (leaf.y < (over ? surfaceHeight(world, leaf.x + half, leaf.z + half) + 0.03 : leaf.floor)) { leaf.live = false; continue; }
+      const wet = over && !world.water.frozen && leaf.y < 6 ? waterAt(world, leaf.x + half, leaf.z + half) : null;
+      if (leaf.y < (wet ?? (over ? surfaceHeight(world, leaf.x + half, leaf.z + half) : leaf.floor - 0.03)) + 0.03) {
+        leaf.live = false;
+        if (wet !== null) {
+          const life = FLOATS * (0.6 + Math.random() * 0.6);
+          Object.assign(afloat[oldest], { left: life, life, x: leaf.x, z: leaf.z, top: wet, turn: leaf.phase, phase: Math.random() * 40, colour: leaf.colour });
+          oldest = (oldest + 1) % AFLOAT;
+        }
+        continue;
+      }
       dummy.position.set(leaf.x, leaf.y, leaf.z);
       dummy.rotation.set(leaf.phase, leaf.phase * 0.6, Math.sin(leaf.phase));
       dummy.updateMatrix();
@@ -288,12 +388,13 @@ export function createFallingLeaves() {
       mesh.setColorAt(count, leaf.colour);
       count += 1;
     }
+    if (!world.water.frozen) count = float(world, dt, wind, count);
     mesh.count = count;
     mesh.visible = count > 0;
     mesh.instanceMatrix.needsUpdate = true;
     mesh.instanceColor.needsUpdate = true;
   }
-  return { mesh, update, clear: () => { for (const leaf of leaves) leaf.live = false; } };
+  return { mesh, update, clear: () => { for (const leaf of leaves) leaf.live = false; for (const leaf of afloat) leaf.left = 0; } };
 }
 
 const DRIPS = 110;
