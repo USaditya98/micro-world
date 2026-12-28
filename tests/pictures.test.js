@@ -13,8 +13,8 @@ test('every species has a picture', () => {
 test('every hour, season and weather has a picture', () => {
   for (let day = 1; day <= 15; day++) for (let hour = 0; hour < 24; hour++) assert.ok(timePicture({ day, hour }));
   assert.equal(timePicture({ day: 1, hour: 12 }), '☀️');
-  assert.equal(timePicture({ day: 15, hour: 0 }), '🌕');
-  assert.equal(timePicture({ day: 7, hour: 23 }), '🌑');
+  assert.match(timePicture({ day: 15, hour: 0 }), /<svg/);
+  assert.notEqual(timePicture({ day: 3, hour: 22 }), timePicture({ day: 9, hour: 22 }));
   for (const { name, chances } of [...SEASONS, ...Object.values(BIOMES).flatMap((b) => b.seasons)]) {
     for (const type of ['sunny', ...Object.keys(chances)]) assert.ok(weatherPicture(name, type, type), `${name}, ${type}`);
   }

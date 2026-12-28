@@ -169,7 +169,7 @@ function updatePanels() {
   // The words give way when the bar is full. The temperature always stays.
   const [picture, words, warmth] = $('weather').children;
   const season = seasonOf(day, world).name, sky = weatherName(weather);
-  $('time-picture').textContent = timePicture(world.clock);
+  $('time-picture').innerHTML = timePicture(world.clock);
   picture.textContent = weatherPicture(season, weather.type, sky);
   words.textContent = `${season}, ${sky.toLowerCase()},`;
   warmth.textContent = ` ${Math.round(weather.temperature)} °C`;

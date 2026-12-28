@@ -33,15 +33,20 @@ const GROUPS = {
 
 export const PICTURES = Object.fromEntries(Object.entries(GROUPS).flatMap(([picture, ids]) => ids.split(' ').map((id) => [id, picture])));
 
-// Beside the clock: the sun by day, and by night the moon in the same phase as in the sky.
-const MOONS = ['🌕', '🌔', '🌓', '🌒', '🌑', '🌘', '🌗', '🌖'];
+// Beside the clock: the sun by day, and by night a golden moon in the same phase as in the sky.
 export const MOON_DAYS = 15; // From one full moon to the next: one season.
 export function timePicture({ day, hour }) {
   if (hour === 5 || hour === 6) return '🌅';
-  if (hour === 18 || hour === 19) return '🌇';
+  if (hour === 18 || hour === 19) return '🌄';
   if (hour > 6 && hour < 18) return '☀️';
-  const turn = ((day + hour / 24) / MOON_DAYS) % 1;
-  return MOONS[Math.round(turn * MOONS.length) % MOONS.length];
+  return moonPicture(((day + hour / 24) / MOON_DAYS) % 1);
+}
+
+// turn: 0 is a full moon, 0.5 a new one. The light leaves from the left and returns from there.
+export function moonPicture(turn) {
+  const across = Math.cos(turn * Math.PI * 2);
+  const shade = `M0 -10A10 10 0 0 0 0 10A${(Math.abs(across) * 10).toFixed(1)} 10 0 0 ${across > 0 ? 1 : 0} 0 -10z`;
+  return `<svg viewBox="-11 -11 22 22"><defs><radialGradient id="moonlight" cx="0.4" cy="0.35" r="0.75"><stop offset="0" stop-color="#ffe3a1"/><stop offset="0.6" stop-color="#f3b95c"/><stop offset="1" stop-color="#cf8a3c"/></radialGradient></defs><circle r="10" fill="url(#moonlight)"/><g fill="#c98742" opacity="0.45"><circle cx="-3.5" cy="-3" r="2.3"/><circle cx="3" cy="2.5" r="2.8"/><circle cx="-3" cy="4.5" r="1.5"/><circle cx="4" cy="-4.5" r="1.3"/></g><path d="${shade}" fill="#40386a" opacity="0.9"${turn > 0.5 ? ' transform="scale(-1 1)"' : ''}/></svg>`;
 }
 
 // Beside the weather: the weather itself, or in sunshine the season.

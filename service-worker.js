@@ -1,6 +1,6 @@
 // Network first, so updates always arrive; the cache takes over when offline.
 const PREFIX = 'micro-world-';
-const CACHE = `${PREFIX}v29`;
+const CACHE = `${PREFIX}v30`;
 const FILES = [
   './', 'index.html', 'manifest.json', 'css/style.css',
   'assets/icon-192.png', 'assets/icon-512.png',
