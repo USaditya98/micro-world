@@ -16,6 +16,7 @@ import { census, countPopulation } from './organism.js';
 import { updateRunoff } from './runoff.js';
 import { updateCrows } from './scavenge.js';
 import { decomposeBodies, updateSoil } from './soil.js';
+import { recordEvolution } from './traits.js';
 import { isAlive, updateTrees } from './trees.js';
 import { updateWater } from './water.js';
 import { updateWeather } from './weather.js';
@@ -88,6 +89,7 @@ export function tick(world, report = () => {}) {
   }
   manage(ctx);
   updateLevels(world, ctx.born, dailyPoints);
+  recordEvolution(world);
   if (world.clock.tick % HISTORY_EVERY === 0) recordPopulation(world);
   world.rngState = rng.state;
 }

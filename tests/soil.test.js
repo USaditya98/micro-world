@@ -65,7 +65,7 @@ test('grass uses up nutrients, and grows faster in rich soil', () => {
 });
 
 test('worn out soil supports fewer rabbits', () => {
-  const rabbits = (nutrients) => [31, 32, 33].reduce((sum, seed) => {
+  const rabbits = (nutrients) => [31, 32, 33, 34, 35, 36, 37, 38, 39].reduce((sum, seed) => {
     const world = smallWorld(seed);
     for (const cell of world.cells) { cell.fertility = nutrients; cell.nutrients = nutrients; }
     return sum + alive(run(world, 24 * 30), 'rabbit').length;

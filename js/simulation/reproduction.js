@@ -1,9 +1,11 @@
 import { biomeOf, felt } from '../data/biomes.js';
 import { BODY, SPECIES } from '../data/species.js';
+import { HEREDITY } from '../data/traits.js';
 import { cellAt, distance, inside, isIce, isWalkable, mainland } from '../world/grid.js';
 import { isUnlocked } from './levels.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
+import { fatherOf, inherit, isReady } from './traits.js';
 import { isShelter } from './trees.js';
 
 const ARRIVAL_HOUR = 6;
@@ -59,6 +61,7 @@ export function canBreed(ctx, animal) {
     && ctx.population[species.id] < species.maxPopulation
     && hasEnoughPrey(ctx, species)
     && hasPasture(ctx, animal, species)
+    && (ctx.population[species.id] < species.maxPopulation * HEREDITY.full || isReady(ctx.world, animal))
     && !isCrowded(ctx, animal)
     && hasNest(ctx, animal, species);
 }
@@ -77,6 +80,7 @@ export function seekMate(ctx, animal) {
   animal.state = 'seek_mate';
   if (approach(ctx.world, animal, mate, species.speed, species.mateRadius * 2)) {
     mate.pregnant = species.gestation;
+    mate.father = fatherOf(animal);
     animal.breedingRest = Math.round(species.breedingRest / 4);
     return true;
   }
@@ -97,10 +101,12 @@ export function updatePregnancy(ctx, animal) {
   const offset = scarcerSex(ctx.living, species.id, rng) === 'male' ? 1 : 0;
   for (let i = 0; i < count; i++) {
     const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female', mother: animal.id, nest: animal.nest });
+    inherit(world, baby, animal, animal.father);
     ctx.born.push(baby);
     ctx.population[species.id] += 1;
     ctx.record('birth', baby);
   }
+  delete animal.father;
 }
 
 function countSexes(animals, speciesId) {

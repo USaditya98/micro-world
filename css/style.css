@@ -363,7 +363,7 @@ header .cluster:last-child .icon { width: 34px; }
     position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: min(46vh, 100%); overscroll-behavior: contain;
   }
   #cards #dashboard { max-height: min(62vh, 100%); }
-  #cards #population { left: 0 !important; }
+  #cards #population { left: 0 !important; z-index: 3; }
   #population .heading { background: #21474a; }
   /* Two columns, with each bar under its name. */
   .species { grid-template-columns: 1fr 1fr; }
@@ -531,3 +531,15 @@ body.swapping #world { opacity: 0; }
   #veil, #world, .choice, .listen { transition: none; }
   .choice:hover:not(:disabled) { transform: none; }
 }
+
+/* What animals are born with, and how a species changes. */
+#traits { margin: 6px 0 10px; padding: 0; list-style: none; font-size: 13px; }
+#traits li + li { margin-top: 3px; }
+#traits strong { color: var(--accent); font-weight: 600; }
+#traits[hidden] { display: none; }
+.genes { margin: 12px 0 10px; }
+.genes h3 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+.gene { display: grid; grid-template-columns: 82px minmax(0, 1fr) 38px 30px; align-items: center; gap: 7px; min-height: 22px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.gene strong, .gene small { text-align: right; }
+.gene small, .genes p { color: var(--muted); font-size: 12.5px; }
+.genes p { margin: 5px 0 0; }

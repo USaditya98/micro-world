@@ -1,10 +1,11 @@
 import { BODY, GRASS, SPECIES } from '../data/species.js';
+import { HEREDITY } from '../data/traits.js';
 import { cellAt, distance, isWet } from '../world/grid.js';
 import { approach, fly, runFrom } from './movement.js';
 import { isInside } from './nests.js';
 import { clamp, die } from './needs.js';
 import { isAdult } from './organism.js';
-import { stepsFor, traitOf } from './traits.js';
+import { natureOf, stepsFor, visibility } from './traits.js';
 import { isSheltered } from './trees.js';
 
 function hunts(predator, animal) {
@@ -21,7 +22,7 @@ export function nearestThreat(ctx, animal) {
     const d = distance(animal, other);
     // A predator that is not hunting only matters up close, or prey could never
     // drink or graze with one in the area.
-    const alarm = other.state === 'hunt' ? threatRadius + (traitOf(animal).alarm ?? 0) : 1;
+    const alarm = other.state === 'hunt' ? threatRadius + natureOf(animal).alarm : 1;
     if (d <= alarm && (!threat || d < distance(animal, threat))) threat = other;
   }
   return threat;
@@ -65,9 +66,10 @@ export function hunt(ctx, predator) {
   for (const other of ctx.living) {
     if (!other.alive || !hunts(predator, other)) continue;
     const d = distance(predator, other);
-    if (d > species.perception) continue;
+    if (d > species.perception + 1) continue;
     const hidden = (cellAt(ctx.world, other.x, other.y)?.grass ?? 0) >= GRASS.coverAt;
-    if (d > species.perception * (hidden ? 0.5 : 1) || (prey && d >= distance(predator, prey))) continue;
+    // Rounded, so that an ordinary coat is seen from the usual distance.
+    if (d > Math.floor(species.perception * (hidden ? 0.5 : 1) * visibility(ctx.world, other) + 0.49) || (prey && d >= distance(predator, prey))) continue;
     if (!isInside(ctx.world, other) && !isOutOfReach(ctx.world, predator, other)) prey = other;
   }
   if (!prey) return false;
@@ -75,7 +77,8 @@ export function hunt(ctx, predator) {
   if (!approach(ctx.world, predator, prey, stepsFor(predator, species.huntSpeed), species.perception * 2)) return predator.trail.length > 1;
 
   // A weak predator is a worse hunter.
-  const condition = (0.6 + 0.4 * (predator.health / 100)) * (traitOf(predator).catching ?? 1);
+  const condition = (0.6 + 0.4 * (predator.health / 100)) * natureOf(predator).catching
+    * (1 + (natureOf(predator).size - natureOf(prey).size) * HEREDITY.strength);
   if (ctx.rng.next() < species.catchChance * condition) {
     die(ctx, prey, predator.speciesId);
     ctx.population[prey.speciesId] -= 1;

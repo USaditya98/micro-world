@@ -21,6 +21,7 @@ const HINTS = [
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
   { id: 'fire', text: 'A wildfire is burning. Water and wet ground stop it, and the ash it leaves feeds new growth.', when: ({ world }) => Boolean(world.fire) },
   { id: 'crows', text: 'Birds are circling over a dead animal. They clean it up before it rots away.', when: ({ world }) => world.organisms.some((o) => o.crows) },
+  { id: 'genes', text: 'Young take after both parents. Click Animals, then a species, to see which traits are spreading.', when: ({ world }) => world.organisms.some((o) => o.alive && o.generation > 2) },
   { id: 'snow', text: 'In the snow, animals leave tracks and drink where the ice is open.', when: ({ world }) => isSnowing(world.weather) && world.weather.snow > 0.2 },
   { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.levels === null && world.weather.type === 'drought' },
   { id: 'counts', text: 'Click Animals in the top bar to see every species, then one of them for its graph.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },

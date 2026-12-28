@@ -1,5 +1,6 @@
 import { scavengersOf } from '../data/scavengers.js';
-import { oldness, traitOf } from '../simulation/traits.js';
+import { generationOf, isPure, natureOf, oldness } from '../simulation/traits.js';
+import { TRAITS } from '../data/traits.js';
 import { FISH } from '../data/fish.js';
 import { NESTS } from '../data/nests.js';
 import { withArticle } from '../data/natives.js';
@@ -71,7 +72,28 @@ function showStats(animal, keys) {
   }
 }
 
+// What it was born with. Only rebuilt for another animal.
+let traitsOf = null;
+function showTraits(animal) {
+  if (traitsOf === animal) return;
+  traitsOf = animal;
+  const { traits = [], size = 0.5, shade = 0.5 } = animal ? natureOf(animal) : {};
+  const looks = animal ? [size > 0.7 && 'large', size < 0.3 && 'small', shade > 0.7 && 'pale', shade < 0.3 && 'dark'].filter(Boolean).join(' and ') : '';
+  const row = (name, text) => {
+    const item = document.createElement('li'), strong = document.createElement('strong');
+    strong.textContent = name;
+    item.append(strong, ` ${text}`);
+    return item;
+  };
+  $('traits').replaceChildren(
+    ...traits.map((id) => row(`${TRAITS[id].name}:`, `${TRAITS[id].about}${isPure(animal, id) ? '. Passes it on to all its young' : ''}`)),
+    ...(looks ? [row(looks[0].toUpperCase() + looks.slice(1), 'for its kind')] : []),
+  );
+  $('traits').hidden = !traits.length && !looks;
+}
+
 function updateFishCard(fish) {
+  showTraits(null);
   const species = FISH[fish.speciesId];
   $('animal-name').textContent = species.name;
   $('state').textContent = fish.alive ? (fish.state === 'flee' ? 'Swimming for its life' : STATES[fish.state]) : CAUSES[fish.cause];
@@ -95,9 +117,10 @@ export function updateAnimalCard(animal, world) {
   $('animal-name').textContent = SPECIES[animal.speciesId].name;
   $('state').textContent = !animal.alive ? CAUSES[animal.cause] : animal.state === 'flee' && world.fire ? 'Running for its life' : STATES[animal.state];
   const stage = !isAdult(animal) ? ', young' : oldness(animal) > 0 ? ', old' : '';
-  const trait = traitOf(animal);
+  const generation = generationOf(animal);
+  showTraits(animal.alive ? animal : null);
   const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
-  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}${trait.name ? `. ${trait.name}: ${trait.about}` : ''}`;
+  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}${generation > 1 ? `. Generation ${generation}` : ''}`;
   $('animal-stats').hidden = !animal.alive;
   if (!animal.alive) {
     const left = Math.max(1, Math.round((animal.remains / bodyOf(animal)) * 100));

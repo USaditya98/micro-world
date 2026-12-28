@@ -1,10 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FIRE } from '../js/data/fire.js';
-import { TRAITS } from '../js/data/traits.js';
 import { tick } from '../js/simulation/engine.js';
 import { fireRisk, fuelOf, putOut, startFire } from '../js/simulation/fire.js';
-import { oldness, traitOf } from '../js/simulation/traits.js';
 import { generateWorld } from '../js/world/generator.js';
 import { isValidWorld } from '../js/world/validate.js';
 
@@ -105,14 +103,4 @@ test('a hungry fox eats a body in winter, but looks for prey in summer', () => {
   };
   assert.ok(setUp(50).hunger < 50);
   assert.ok(setUp(20).hunger >= 60);
-});
-
-test('traits belong to an animal for life, and most animals have one', () => {
-  const ids = Array.from({ length: 2000 }, (_, i) => ({ id: `rabbit_${i}` }));
-  const share = ids.filter((animal) => traitOf(animal).name).length / ids.length;
-  assert.ok(share > 0.52 && share < 0.68, String(share));
-  for (const { name } of Object.values(TRAITS)) assert.ok(ids.filter((animal) => traitOf(animal).name === name).length > 150, name);
-  assert.equal(traitOf(ids[5]), traitOf({ id: 'rabbit_5' }));
-  assert.equal(oldness({ age: 50, lifespan: 100 }), 0);
-  assert.equal(oldness({ age: 100, lifespan: 100 }), 1);
 });

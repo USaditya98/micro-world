@@ -1,6 +1,8 @@
 import { biomeOf } from '../data/biomes.js';
 import { PICTURES } from '../data/pictures.js';
 import { markOf, SPECIES } from '../data/species.js';
+import { TRAITS } from '../data/traits.js';
+import { describeKinds } from '../simulation/traits.js';
 import { isHome } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
@@ -82,7 +84,9 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   const table = el('table');
   const details = el('details', {}, el('summary', { textContent: 'Daily numbers, all animals' }), el('div', { className: 'scroll' }, table));
   details.addEventListener('toggle', drawTable);
-  const graph = el('div', { className: 'graph' }, svg, el('div', { className: 'readout' }, readout, peakLabel), next, details);
+  // How a species changes over the generations.
+  const genes = el('div', { className: 'genes' });
+  const graph = el('div', { className: 'graph' }, svg, el('div', { className: 'readout' }, readout, peakLabel), next, genes, details);
   panel.append(el('div', { className: 'heading' }, back, title, close), list, graph);
 
   svg.addEventListener('pointermove', (event) => {
@@ -176,6 +180,34 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
       ...known.map(({ species }) => el('td', { textContent: p[species.id] })))));
   }
 
+  function drawGenes() {
+    const kind = describeKinds(shown)[openId];
+    genes.hidden = !kind;
+    if (!kind) return;
+    const first = shown.evolution?.find(({ kinds }) => kinds[openId]);
+    const then = first?.kinds[openId];
+    const compared = then && first.day < shown.clock.day;
+    const percent = (share = 0) => Math.round(share * 100);
+    const traits = Object.entries(TRAITS).map(([id, { name, about }]) => ({ name, about, now: percent(kind.traits[id]), was: percent(then?.traits[id]) }))
+      .filter(({ now, was }) => now || (compared && was)).sort((a, b) => b.now - a.now);
+    const looks = compared ? [
+      Math.abs(kind.size - then.size) >= 0.1 && (kind.size > then.size ? 'larger' : 'smaller'),
+      Math.abs(kind.shade - then.shade) >= 0.1 && (kind.shade > then.shade ? 'paler' : 'darker'),
+    ].filter(Boolean) : [];
+    genes.replaceChildren(
+      el('h3', { textContent: `Traits, generation ${Math.round(kind.generation)}` }),
+      ...traits.map(({ name, about, now, was }) => {
+        const bar = el('i');
+        bar.style.width = `${now}%`;
+        const by = compared ? now - was : 0;
+        const row = el('div', { className: 'gene', title: `${name}: ${about}` }, el('span', { textContent: name }), el('span', { className: 'meter' }, bar), el('strong', { textContent: `${now}%` }), el('small', { textContent: by ? `${by > 0 ? '+' : '−'}${Math.abs(by)}` : '' }));
+        return row;
+      }),
+      ...(traits.length ? [] : [el('p', { textContent: 'None of them has a special trait.' })]),
+      el('p', { textContent: compared ? `Change since day ${first.day}.${looks.length ? ` They have become ${looks.join(' and ')}.` : ''}` : 'Changes show here as generations pass.' }),
+    );
+  }
+
   const animalsNow = () => rows.reduce((sum, { species }) => sum + counts[species.id], 0);
 
   function drawList() {
@@ -210,6 +242,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     line.setAttribute('points', values.map((v, i) => `${xAt(i).toFixed(1)},${(HEIGHT - PAD - (v / peak) * (HEIGHT - PAD * 2)).toFixed(1)}`).join(' '));
     svg.setAttribute('aria-label', `${species.plural} over time: now ${now}, peak ${peak}. Use the left and right arrow keys to read values.`);
     drawReadout();
+    drawGenes();
     drawTable();
   }
 
