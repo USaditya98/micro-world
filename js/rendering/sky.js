@@ -3,11 +3,10 @@ import { cloudOf } from '../simulation/weather.js';
 import { createClouds } from './clouds.js';
 import { wetUniforms } from './wet.js';
 import { WIND_DIRECTION } from './wind.js';
+import { MOON_DAYS } from '../data/pictures.js';
 
 const STARS = 2200;
 const FAR = 240;
-// Days from one full moon to the next: one season.
-const MOON_DAYS = 15;
 // A disc that always faces the camera, far behind everything else.
 function disc(size, fragment, uniforms = {}) {
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.ShaderMaterial({

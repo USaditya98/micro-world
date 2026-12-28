@@ -18,6 +18,7 @@ import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
+import { timePicture, weatherPicture } from './data/pictures.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { BIOMES } from './data/biomes.js';
 import { advanceBackdrop, createBackdrop, createMiniature } from './world/backdrop.js';
@@ -166,10 +167,13 @@ function updatePanels() {
   $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
   const { weather } = world;
   // The words give way when the bar is full. The temperature always stays.
-  const [words, warmth] = $('weather').children;
-  words.textContent = `${seasonOf(day, world).name}, ${weatherName(weather).toLowerCase()},`;
+  const [picture, words, warmth] = $('weather').children;
+  const season = seasonOf(day, world).name, sky = weatherName(weather);
+  $('time-picture').textContent = timePicture(world.clock);
+  picture.textContent = weatherPicture(season, weather.type, sky);
+  words.textContent = `${season}, ${sky.toLowerCase()},`;
   warmth.textContent = ` ${Math.round(weather.temperature)} °C`;
-  $('weather').title = $('weather').textContent;
+  $('weather').title = words.textContent + warmth.textContent;
   if (selectedId && !selected()) select(null);
   else showCard();
   updatePopulation(world, census(world));

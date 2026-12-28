@@ -1,4 +1,5 @@
 import { biomeOf } from '../data/biomes.js';
+import { PICTURES } from '../data/pictures.js';
 import { markOf, SPECIES } from '../data/species.js';
 import { isUnlocked } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
@@ -40,10 +41,12 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   let rows = [];
 
   const total = el('strong');
-  const main = el('button', { type: 'button', className: 'chip', id: 'animals' }, el('span', { textContent: 'Animals' }), total, el('i', { className: 'arrow' }));
+  const paw = el('i', { className: 'paw' });
+  setIcon(paw, 'paw', '');
+  const main = el('button', { type: 'button', className: 'chip', id: 'animals' }, paw, el('span', { textContent: 'Animals' }), total, el('i', { className: 'arrow' }));
   main.setAttribute('aria-controls', panel.id);
   main.setAttribute('aria-expanded', 'false');
-  main.addEventListener('click', () => (isOpen ? shut() : open(null)));
+  main.addEventListener('click', () => { if (isOpen) shut(); else if (shown) open(null); });
   bar.append(main);
   const list = el('div', { className: 'species' });
 
@@ -51,10 +54,12 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   const build = (world) => {
     rows = [...biomeOf(world).animals, 'fish'].map((id) => SHOWN[id]).map((species) => {
       const count = el('strong');
-      const change = el('small');
-      const button = el('button', { type: 'button' }, el('i', { className: `dot ${markOf(species.id)}` }), el('span', { textContent: species.plural }), change, count);
+      const bar = el('i');
+      const picture = el('span', { className: 'picture', textContent: PICTURES[species.id] });
+      picture.setAttribute('aria-hidden', 'true');
+      const button = el('button', { type: 'button' }, picture, el('span', { textContent: species.plural }), el('span', { className: 'meter' }, bar), count);
       button.addEventListener('click', () => { open(species.id); back.focus(); });
-      return { species, count, change, button };
+      return { species, count, bar, button };
     });
     list.replaceChildren(...rows.map(({ button }) => button));
   };
@@ -106,16 +111,22 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
 
   // Without a species, the list of all of them.
   function open(id) {
+    if (!isOpen) sort();
     isOpen = true;
     openId = id;
     hovered = null;
     panel.hidden = false;
     list.hidden = Boolean(id);
+    panel.classList.toggle('listing', !id);
     graph.hidden = back.hidden = !id;
     main.setAttribute('aria-expanded', 'true');
     panel.scrollTop = 0;
     place();
     draw();
+  }
+  // The largest group first. Only when the list opens, so nothing moves under the mouse.
+  function sort() {
+    list.append(...[...rows].sort((a, b) => counts[b.species.id] - counts[a.species.id]).map(({ button }) => button));
   }
   function shut() {
     isOpen = false;
@@ -131,7 +142,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
 
   // Sits under its button, without leaving the window.
   function place() {
-    if (!isOpen) return;
+    if (!isOpen || !shown) return;
     const area = panel.parentElement.getBoundingClientRect();
     const left = main.getBoundingClientRect().left - area.left;
     panel.style.left = `${Math.max(0, Math.min(left, area.width - panel.offsetWidth))}px`;
@@ -165,26 +176,26 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
       ...known.map(({ species }) => el('td', { textContent: p[species.id] })))));
   }
 
-  // Fish are counted apart from the animals.
-  const animalsNow = () => rows.reduce((sum, { species }) => sum + (species.id === 'fish' ? 0 : counts[species.id]), 0);
+  const animalsNow = () => rows.reduce((sum, { species }) => sum + counts[species.id], 0);
 
   function drawList() {
-    title.textContent = `${animalsNow()} animals`;
+    title.textContent = `Animal Population (${animalsNow()} total)`;
+    const most = Math.max(1, ...rows.map(({ species }) => counts[species.id]));
     const { tick } = shown.clock;
     // How each has changed since this time yesterday.
     const before = history.findLast((p) => p.tick <= tick - 24);
-    for (const { species, count, change, button } of rows) {
+    for (const { species, count, bar, button } of rows) {
       const n = counts[species.id];
       const by = before ? n - (before[species.id] ?? 0) : 0;
       count.textContent = n;
-      change.textContent = n === 0 ? 'none left' : by ? `${by > 0 ? '+' : '−'}${Math.abs(by)}` : '';
+      bar.style.width = n ? `${Math.max(4, (n / most) * 100)}%` : '0';
       button.classList.toggle('gone', n === 0);
-      button.title = `Show the ${species.plural.toLowerCase()} graph${n && by ? `. The number is the change in one day` : ''}`;
+      button.title = `Show the ${species.plural.toLowerCase()} graph${n === 0 ? '. None left' : by ? `. ${by > 0 ? '+' : '−'}${Math.abs(by)} in the last day` : ''}`;
     }
   }
 
   function draw() {
-    if (!isOpen) return;
+    if (!isOpen || !shown) return;
     if (!openId) { drawList(); return; }
     if (hovered !== null && hovered >= history.length) hovered = null;
     const species = SHOWN[openId];
@@ -214,7 +225,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, button } of rows) button.hidden = !isKnown(world, species.id, counts[species.id]);
     const gone = rows.filter(({ species, button }) => !button.hidden && counts[species.id] === 0).map(({ species }) => species.plural.toLowerCase());
-    total.textContent = animalsNow();
+    total.textContent = `(${animalsNow()})`;
     main.classList.toggle('lost', gone.length > 0);
     main.title = gone.length ? `None left: ${gone.join(', ')}. Show all animals` : 'Show all animals';
     if (openId && !isKnown(world, openId, counts[openId])) open(null);
