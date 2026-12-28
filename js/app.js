@@ -22,11 +22,17 @@ import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createExplorer } from './ui/explorer.js';
 import { createTimeSettings } from './ui/time-settings.js';
+import { createWalk } from './ui/walk.js';
+import { WALKER } from './data/walker.js';
+import { isInside } from './simulation/nests.js';
+import { scaredFrom } from './simulation/walker.js';
+import { SPECIES } from './data/species.js';
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { timePicture, weatherPicture } from './data/pictures.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { BIOMES } from './data/biomes.js';
+import { cellAt } from './world/grid.js';
 import { advanceBackdrop, createBackdrop, createMiniature } from './world/backdrop.js';
 import { generateEmpty, generateLevels, generateWorld } from './world/generator.js';
 
@@ -40,6 +46,9 @@ let world = null;
 let backdrop = null;
 let startMenu;
 let timeSettings;
+let walk;
+// The speed to go back to after a walk.
+let speedBefore = 1;
 let explorer;
 let view;
 let updatePopulation;
@@ -153,7 +162,22 @@ function selectNext(speciesId) {
 
 // Seasons as long as the player wants. Goals of Levels are made for the usual ones.
 const applySeasons = () => setSeasonDays(world, world.levels ? USUAL_TIME.season : timeSettings.time.season);
-const hourLength = () => hourMs(world.clock.hour, timeSettings.time);
+const hourLength = () => Math.max(walk.on ? WALKER.hour : 0, hourMs(world.clock.hour, timeSettings.time));
+// An animal that is about to bolt from someone close by does not wait for the hour to end.
+// Only every other hour is cut short, so time never races while someone stands in a crowd.
+let hurried = false, hurrying = false;
+const bolting = () => walk.on && !hurried && world.organisms.some((o) => o.alive && !['flee', 'hide'].includes(o.state) && !isInside(world, o) && Math.max(Math.abs(o.x - world.walker.x), Math.abs(o.y - world.walker.y)) <= scaredFrom(world, o));
+
+// What can be heard from where the walker stands: the nearest water, and the animals around.
+function surroundings() {
+  const { x, y, yaw, speed, grounded, wet, step } = walk.place;
+  let water = 9;
+  for (let dy = -8; dy <= 8; dy++) for (let dx = -8; dx <= 8; dx++) {
+    const cell = cellAt(world, Math.floor(x) + dx, Math.floor(y) + dy);
+    if (cell?.type === 'water') water = Math.min(water, Math.hypot(dx, dy) * (cell.river === undefined ? 1.8 : 1));
+  }
+  return { x, y, yaw, water, steps: grounded && speed > 0.3 ? step : null, wet, animals: world.organisms };
+}
 
 function showWorld(next) {
   world = next;
@@ -209,7 +233,7 @@ function updatePanels() {
 // The glowing areas appear once a level is complete, and make way for God Mode.
 function updateEdges() {
   const poor = world.levels?.care && !canPay(world, nextLandCost(world));
-  const spots = godMode.on || blueprint.on || poor ? [] : availableSpots(world);
+  const spots = walk?.on || godMode.on || blueprint.on || poor ? [] : availableSpots(world);
   const ids = spots.map((spot) => spot.id).join();
   if (edgesShown === ids) return;
   edgesShown = ids;
@@ -244,6 +268,7 @@ function drawStart(elapsed) {
 
 // The player's world waits, saved, while the start screen is open.
 function showBackdrop() {
+  walk.stop();
   // On the first screen the player's world has not been opened yet.
   if (world && backdrop) {
     if (running || unsaved) save();
@@ -292,12 +317,16 @@ function frame(now) {
     return drawStart(elapsed);
   }
   if (running) {
-    accumulator += elapsed * world.speed;
+    const rush = bolting();
+    hurrying ||= rush;
+    accumulator += elapsed * world.speed * (rush ? 4 : 1);
     // Slow motion slows everything that moves. Faster speeds only make the hours shorter.
     elapsedRunning += (elapsed / 1000) * Math.min(1, world.speed);
     let ticked = false;
     for (let hour = hourLength(); accumulator >= hour; hour = hourLength()) {
       tick(world, log.report);
+      hurried = hurrying;
+      hurrying = false;
       log.follow(world);
       blueprint.follow();
       dashboard.changed();
@@ -311,11 +340,12 @@ function frame(now) {
     }
     if (now - lastSave > AUTOSAVE_MS) save();
   }
-  sound.update(world, running);
+  if (walk.on) walk.update(now, $('clock').textContent, $('weather').title);
+  sound.update(world, running, walk.on ? surroundings() : null);
   godMode.update(now);
   blueprint.update(now);
   dashboard.update(now);
-  hints.update(now, { running, busy: godMode.on || blueprint.on || dashboard.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
+  hints.update(now, { running, busy: godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
   view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
   return undefined;
 }
@@ -325,7 +355,7 @@ function bindPicking(canvas) {
   let down = null;
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
-    if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
+    if (!down || godMode.on || walk.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
     if (care.picked) return care.use(view.pickCell(event.clientX, event.clientY));
     if (blueprint.on) return blueprint.inspect(view.pickCell(event.clientX, event.clientY));
     const piece = view.pickEdge(event.clientX, event.clientY);
@@ -336,6 +366,7 @@ function bindPicking(canvas) {
     return undefined;
   });
   canvas.addEventListener('pointermove', (event) => {
+    if (walk.on) return;
     if (care.picked) { if (!event.buttons && event.pointerType !== 'touch') care.hover(view.pickCell(event.clientX, event.clientY)); }
     else if (edgesShown && !event.buttons) view.hoverEdge(view.pickEdge(event.clientX, event.clientY));
   });
@@ -394,6 +425,7 @@ function bindControls() {
   // The world waits while the menu is open.
   const openSaves = () => {
     if (startMenu.isOpen || document.querySelector('dialog[open]')) return;
+    walk.stop();
     resume = running;
     if (running) togglePlay();
     saveMenu.open();
@@ -506,6 +538,37 @@ function bindControls() {
     },
   });
   $('blueprint-button').addEventListener('click', () => blueprint.toggle());
+  setIcon($('walk-button'), 'walk', 'Walk in the forest (V)');
+  walk = createWalk({
+    root: $('walk'),
+    canvas: $('world'),
+    view,
+    nameOf: (id) => { const animal = world.organisms.find((o) => o.id === id && o.alive); return animal && SPECIES[animal.speciesId].name.toLowerCase(); },
+    onObserve: select,
+    onToggle(on) {
+      if (on) {
+        speedBefore = world.speed;
+        if (world.speed > 1) setSpeed(1);
+        setRunning(true);
+      } else setSpeed(speedBefore);
+      accumulator = 0;
+      updatePanels();
+    },
+  });
+  const goWalking = () => {
+    godMode.toggle(false);
+    blueprint.toggle(false);
+    dashboard.toggle(false);
+    care.drop();
+    select(null);
+    if (following) setFollowing(false);
+    walk.start(world, view.centre);
+  };
+  $('walk-button').addEventListener('click', goWalking);
+  window.addEventListener('keydown', (event) => {
+    if (startMenu.isOpen || walk.on || event.code !== 'KeyV' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    goWalking();
+  });
   setIcon($('dashboard-button'), 'chart', 'Ecosystem dashboard (D)');
   dashboard = createDashboard({
     panel: $('dashboard'),
@@ -516,11 +579,11 @@ function bindControls() {
   });
   $('dashboard-button').addEventListener('click', () => dashboard.toggle());
   window.addEventListener('keydown', (event) => {
-    if (startMenu.isOpen || !['b', 'd'].includes(event.key.toLowerCase()) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    if (startMenu.isOpen || walk.on || !['b', 'd'].includes(event.key.toLowerCase()) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
     (event.key.toLowerCase() === 'b' ? blueprint : dashboard).toggle();
   });
   window.addEventListener('keydown', (event) => {
-    if (startMenu.isOpen || event.code !== 'Space' || event.repeat || document.querySelector('dialog[open]') || event.target.closest?.('button, summary')) return;
+    if (startMenu.isOpen || walk.on || event.code !== 'Space' || event.repeat || document.querySelector('dialog[open]') || event.target.closest?.('button, summary')) return;
     event.preventDefault();
     togglePlay();
   });

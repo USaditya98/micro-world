@@ -103,6 +103,30 @@ export function createMixer(context) {
   // Storms: a low rumble that is felt more than heard.
   const rumble = layer(play(0.35, 3.1), filter('lowpass', 95));
 
+  // Water running over stones, heard only from close by.
+  const brook = layer(play(1.15, 1.9), filter('bandpass', 1150, 0.5));
+  drift(brook.gain, 0.37, 0.004);
+  let flowing = -1;
+  function setWater(level) {
+    const next = Math.round(level * 50) / 50;
+    if (next === flowing) return;
+    flowing = next;
+    brook.gain.setTargetAtTime(next * 0.085, context.currentTime, 0.4);
+  }
+
+  // One footstep: a short rustle, or a splash.
+  function footstep(wet) {
+    const start = context.currentTime + 0.01, source = context.createBufferSource();
+    source.buffer = noise;
+    const volume = gain(0);
+    volume.gain.setValueAtTime(0, start);
+    volume.gain.linearRampToValueAtTime(wet ? 0.11 : 0.05, start + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0008, start + (wet ? 0.3 : 0.15));
+    source.connect(filter('bandpass', (wet ? 900 : 480) * (0.85 + Math.random() * 0.3), 0.8)).connect(volume).connect(weather);
+    source.start(start, Math.random() * 4);
+    source.stop(start + 0.35);
+  }
+
   function set(levels) {
     const now = context.currentTime;
     // Loudness rises faster than strength, so a breeze stays in the background.
@@ -162,6 +186,8 @@ export function createMixer(context) {
     output: master,
     nature: weather,
     set,
+    setWater,
+    footstep,
     thunder,
     setVolume: (value) => weather.gain.setTargetAtTime(value, context.currentTime, 0.05),
   };

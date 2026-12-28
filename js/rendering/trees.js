@@ -250,15 +250,58 @@ export function createTrees(world) {
     }
   }
 
+  // Trees that only stand in the country around the land, for someone who walks in it. They are
+  // of the kinds that grow here, and follow the seasons. places: { x, h, z, near, roll: (k) => 0..1 }
+  function plantAround(places) {
+    const grown = [...views.values()].filter(({ tree }) => tree.growth > 0.4 && !tree.dead).map(({ tree }) => tree.kind);
+    const kinds = grown.length > 8 ? grown : biomeOf(world).trees;
+    const around = new THREE.Group(), stands = new Map();
+    for (const { x, h, z, near, roll } of places) {
+      const tree = { kind: kinds[Math.floor(roll(1) * kinds.length)], turn: roll(2) * Math.PI * 2, build: 0.85 + roll(3) * 0.3, growth: 0.65 + roll(4) * 0.35, age: 20, health: 95, disease: 0 };
+      const made = LIGHT[near ? 0 : LIGHT.length - 1][tree.kind][variantOf(tree)];
+      if (!stands.has(made)) stands.set(made, []);
+      stands.get(made).push({ tree, x, z, h });
+    }
+    const layers = [...stands].map(([made, trees]) => {
+      const look = new THREE.InstancedBufferAttribute(new Float32Array(trees.length * 4), 4);
+      const [wood, leaves] = [[made.wood, WOOD], [made.leaves, LEAVES]].map(([geometry, material]) => {
+        const own = new THREE.BufferGeometry();
+        for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute);
+        own.setAttribute('look', look);
+        const mesh = new THREE.InstancedMesh(own, material, trees.length);
+        mesh.frustumCulled = false;
+        around.add(mesh);
+        return mesh;
+      });
+      return { look, trees, wood, leaves };
+    });
+    const paintAround = () => {
+      for (const layer of layers) {
+        layer.trees.forEach((view, k) => {
+          const { tree } = view, colours = coloursOf(world, tree.kind);
+          Object.assign(view, goals(tree), { fallen: 0 });
+          draw(view, layer, k);
+          layer.wood.setColorAt(k, color.set(BARK[tree.kind]).lerp(SNOW, world.weather.snow * 0.35));
+          layer.leaves.setColorAt(k, color.copy(colours[0]).lerp(colours[2], hash(tree.turn * 6.1)).lerp(SNOW, world.weather.snow * 0.55));
+        });
+        layer.wood.instanceColor.needsUpdate = layer.leaves.instanceColor.needsUpdate = true;
+        touched(layer);
+      }
+    };
+    paintAround();
+    return { group: around, paint: paintAround, dispose: () => around.children.forEach((mesh) => mesh.dispose()) };
+  }
+
   // Called now and then with the camera. Does nothing on smaller lands.
   const frustum = new THREE.Frustum(), sight = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), OUTSIDE);
-  function lookFrom(camera) {
+  // all: draws those out of sight too, for someone who may turn around at any moment.
+  function lookFrom(camera, all = false) {
     if (!wide) return;
     frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let changed = false;
     for (const view of views.values()) {
       ball.center.set(view.x, view.h, view.z);
-      const hidden = !frustum.intersectsSphere(ball);
+      const hidden = !all && !frustum.intersectsSphere(ball);
       const away = camera.position.distanceTo(ball.center), now = view.step ?? 0;
       let step = STEPS.findLastIndex(({ from }) => away >= from);
       if (step < now && away > STEPS[now].from * NEARER) step = now;
@@ -295,8 +338,11 @@ export function createTrees(world) {
     update,
     animate,
     lookFrom,
+    plantAround,
     // True when more trees have grown than there was room for, and a rebuild is due.
     get full() { return full; },
+    // Trunks that nobody can walk through.
+    trunks: () => [...views.values()].filter((view) => view.tree.growth >= FOREST.blocks && !view.goal.fallen).map((view) => ({ x: view.x, z: view.z, r: 0.12 + 0.16 * view.goal.size })),
     // Everything standing, with how wide and how dark it shades the ground.
     shades: () => [...views.values()].filter((view) => view.goal.size > 0.12 && !view.goal.fallen).flatMap((view) => {
       const { shape } = sortOf(view.tree);

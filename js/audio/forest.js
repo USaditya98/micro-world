@@ -1,3 +1,6 @@
+import { CALLS, VOICES } from '../data/walker.js';
+
+const EARSHOT = 20;
 // Birdsong by day and crickets on warm nights, made from short gliding tones.
 // Each song is a list of notes: [start, length, from, to] in seconds and hertz.
 const SONGS = [
@@ -7,7 +10,7 @@ const SONGS = [
   () => [[0, 0.22, 560, 600], [0.3, 0.42, 640, 560], [0.85, 0.3, 540, 520]],
 ];
 
-export function createForest(context, output) {
+export function createForest(context, output, footstep) {
   const gain = (value) => { const node = context.createGain(); node.gain.value = value; return node; };
   // A faint echo sets the birds back among the trees.
   const birds = gain(1);
@@ -58,5 +61,30 @@ export function createForest(context, output) {
     }
   }
 
-  return { playUntil };
+  // Footsteps, and the calls of animals nearby, from the side on which they stand.
+  let strides = 0, nextCall = 0;
+  function near({ x, y, yaw, steps, wet, animals }, night) {
+    if (steps === null) strides = 0;
+    else if (Math.floor(steps / 0.72) !== strides) {
+      if (strides) footstep(wet);
+      strides = Math.floor(steps / 0.72);
+    }
+    const now = context.currentTime;
+    if (now < nextCall) return;
+    nextCall = now + 3 + Math.random() * 6;
+    const callers = animals.filter((o) => {
+      const voice = CALLS[VOICES[o.speciesId]];
+      return o.alive && voice && (!voice.night || night) && Math.hypot(o.x - x, o.y - y) < EARSHOT && !['sleep', 'rest', 'hide', 'stalk'].includes(o.state);
+    });
+    if (!callers.length) return;
+    const caller = callers[Math.floor(Math.random() * callers.length)];
+    const away = Math.hypot(caller.x - x, caller.y - y), side = Math.sin(Math.atan2(caller.x - x, y - caller.y) - yaw);
+    const place = context.createStereoPanner();
+    place.pan.value = side * 0.85;
+    place.connect(birds);
+    const pitch = 0.94 + Math.random() * 0.12, level = 0.075 * (1 - away / EARSHOT) + 0.008;
+    for (const [t, length, from, to] of CALLS[VOICES[caller.speciesId]].notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
+  }
+
+  return { playUntil, near };
 }

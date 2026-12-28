@@ -127,6 +127,12 @@ export function createHerd(world, tracks, { onRun }) {
       }
     }
 
+    // Looks at whoever is walking by.
+    if (animal.state === 'alert' && animal.alive && world.walker && !moving && dt > 0) {
+      const turn = Math.atan2(world.walker.x - animal.x, world.walker.y - animal.y) - entry.heading;
+      entry.heading += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-dt * 5));
+    }
+
     // Out of sight below ground.
     if (!moving && animal.alive && isInside(world, animal)) {
       entry.tread = 0;

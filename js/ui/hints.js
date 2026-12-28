@@ -29,6 +29,7 @@ const HINTS = [
   { id: 'blueprint', text: isTouch ? 'The layers button colours the map by grass, water, food and more.' : 'Press B to colour the map by grass, water, food and more.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.blueprint },
   { id: 'care', text: 'Spend care points in the shop. Keep every animal within its healthy range to earn more each day.', when: ({ world }) => Boolean(world.levels?.care) && world.clock.tick > 8, done: ({ world }) => Object.keys(world.levels?.care?.done ?? {}).length > 0 },
   { id: 'god', text: 'The pencil button lets you add animals, plant trees and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },
+  { id: 'walk', text: isTouch ? 'The walking figure lets you stroll through the forest yourself.' : 'Press V to walk through the forest yourself.', when: ({ world }) => world.clock.day >= 2 },
   { id: 'save', text: 'The disk button keeps a copy of your world that you can come back to.', when: ({ world }) => world.clock.day >= 5 },
   { id: 'soil', text: 'Droppings, leaves and bodies feed the soil, and mushrooms work fastest where it is warm and damp.', when: ({ world }) => world.clock.day >= 7 },
 ];

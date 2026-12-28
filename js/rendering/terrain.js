@@ -187,7 +187,11 @@ export function createTerrain(world) {
     }
   }
   const c = new THREE.Color();
+  // The average colour of the open ground.
+  const mean = new THREE.Color();
   const update = () => {
+    let count = 0;
+    mean.setRGB(0, 0, 0);
     const dry = dryness(world.weather);
     const snow = world.weather.snow * 0.85;
     const line = LAND.snowLine - SNOW_DROPS[seasonOf(world.clock.day, world).id];
@@ -212,6 +216,7 @@ export function createTerrain(world) {
       if (cell.ash) c.lerp(COLORS.ash, Math.min(0.88, cell.ash * 1.1));
       const peak = Math.min(1, Math.max(0, (cell.elevation - line) / 1.3)) * (slopes[k] > LAND.cliff ? 0.55 : 0.95);
       if (cell.type !== 'water') c.lerp(COLORS.snow, Math.max(snow, peak));
+      if (cell.type === 'soil') { mean.add(c); count += 1; }
       c.convertLinearToSRGB();
       const at = (y * n + x) * 4;
       pixels[at] = c.r * 255;
@@ -221,7 +226,14 @@ export function createTerrain(world) {
     });
     for (const [to, from] of rim) pixels.copyWithin(to, from, from + 4);
     map.needsUpdate = true;
+    if (count) mean.multiplyScalar(1 / count);
+    else mean.copy(COLORS.soil);
   };
   update();
-  return { group, update, surface };
+  // The colour of one square as it is painted now.
+  const tint = (x, y, out) => {
+    const at = (y * n + x) * 4;
+    return out.setRGB(pixels[at] / 255, pixels[at + 1] / 255, pixels[at + 2] / 255, THREE.SRGBColorSpace);
+  };
+  return { group, update, surface, mean, tint };
 }

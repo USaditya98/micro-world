@@ -600,3 +600,28 @@ body.swapping #world { opacity: 0; }
   .explore-side { grid-column: 1 / -1; grid-template-columns: auto auto minmax(0, 1fr); align-items: center; }
   .explore-side .heading .icon { order: -1; }
 }
+
+/* Human Forest View: the screen is left to the forest. */
+body.walking #hud > header, body.walking #cards > :not(#animal), body.walking #follow { display: none !important; }
+body.walking #world { touch-action: none; }
+#walk { position: fixed; inset: 0; pointer-events: none; color: var(--text); z-index: 5; }
+#walk[hidden] { display: none; }
+#walk button { pointer-events: auto; }
+.walk-top { position: absolute; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); display: flex; flex-direction: row-reverse; align-items: center; gap: 8px; }
+.walk-status, .walk-prompt, .walk-help { margin: 0; padding: 8px 14px; border-radius: 12px; background: rgb(23 53 45 / 0.82); font-size: 14px; }
+.walk-leave { width: 44px; min-height: 44px; border-radius: 12px; background: rgb(23 53 45 / 0.82); }
+.walk-aim { position: absolute; left: 50%; top: 50%; width: 6px; height: 6px; margin: -3px; border-radius: 50%; background: rgb(255 255 255 / 0.75); box-shadow: 0 0 0 1px rgb(0 0 0 / 0.25); }
+.walk-prompt { position: absolute; left: 50%; top: calc(50% + 46px); transform: translateX(-50%); white-space: nowrap; }
+.walk-help { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); white-space: nowrap; }
+.walk-help kbd { display: inline-block; min-width: 22px; margin: 0 2px 0 10px; padding: 1px 6px; border-radius: 6px; background: rgb(255 255 255 / 0.14); font: inherit; font-size: 12px; text-align: center; }
+.walk-help kbd + kbd { margin-left: 0; }
+.walk-stick { position: absolute; left: 92px; top: calc(100% - 100px); width: 116px; height: 116px; margin: -58px; border-radius: 50%; background: rgb(23 53 45 / 0.35); box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.25); opacity: 0.7; }
+.walk-stick.held { opacity: 1; }
+.walk-stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgb(255 255 255 / 0.6); }
+.walk-buttons { position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(22px, env(safe-area-inset-bottom)); display: grid; gap: 10px; }
+.walk-buttons button { min-width: 92px; min-height: 52px; border-radius: 26px; background: rgb(23 53 45 / 0.82); }
+/* On small screens the card of an animal makes room for the thumbs. */
+@media (max-width: 700px), (max-height: 480px) {
+  body.walking #cards #animal { position: fixed; top: calc(64px + env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: auto; bottom: auto; width: 220px; max-height: none; }
+  body.walking #about, body.walking #traits { display: none; }
+}

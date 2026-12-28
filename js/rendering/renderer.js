@@ -1,15 +1,17 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
-import { cellAt, landBounds } from '../world/grid.js';
+import { cellAt, isIce, isWet, landBounds } from '../world/grid.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
+import { createBeyond } from './beyond.js';
 import { createContact } from './contact.js';
 import { EXPANSIONS } from '../data/levels.js';
 import { createEdges } from './edges.js';
 import { createFishView } from './fish.js';
 import { createHeatmap } from './heatmap.js';
 import { createHerd } from './herd.js';
+import { isInside } from '../simulation/nests.js';
 import { isSnowing, lightOf } from '../simulation/weather.js';
 import { createGrass, createMushrooms, createRocks, fadeRocks, tintPlants } from './plants.js';
 import { createCrows } from './crows.js';
@@ -27,6 +29,7 @@ import { createTerrain, surfaceHeight } from './terrain.js';
 import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
+import { waterUniforms } from './water-light.js';
 import { createWind } from './wind.js';
 
 // Sky and light at key hours; values in between are blended.
@@ -59,6 +62,8 @@ const REBUILD_MS = 90;
 const MENU_HOUR = 7.7;
 const MENU_FOG = { near: 26, far: 88 };
 const NO_FOG = 100000;
+// How far shadows are drawn around someone on the ground.
+const SHARP = 24;
 
 // Blueprint Mode has its own even light, so colours read the same at any hour.
 const BLUEPRINT_HOUR = 12;
@@ -161,6 +166,12 @@ export function createRenderer(canvas, { onLightning }) {
   scene.add(heatmap.mesh);
   let blueprint = false;
   let menu = false;
+  // Seen through the eyes of someone in the forest: where they stand and look.
+  let walking = false;
+  const eyes = { x: 0, y: 0, h: 0, yaw: 0, tilt: 0 };
+  const beyond = createBeyond();
+  scene.add(beyond.group);
+  let trunks = null;
   // Set while the menu shows a biome as a miniature, seen whole and from above.
   let miniature = null;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
@@ -200,6 +211,7 @@ export function createRenderer(canvas, { onLightning }) {
     tintPlants(world);
     heatmap.clear();
     showDetails();
+    trunks = null;
     groundChanged = false;
     builtAt = performance.now();
   }
@@ -337,7 +349,7 @@ export function createRenderer(canvas, { onLightning }) {
 
   // Slides the land up when a card covers the bottom of the screen.
   function uncover() {
-    const target = menu ? 0 : slide.covered / 2;
+    const target = menu || walking ? 0 : slide.covered / 2;
     if (slide.shown === target) return;
     slide.shown = Math.abs(target - slide.shown) > 1 && !calm.matches ? slide.shown + (target - slide.shown) * 0.2 : target;
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -420,6 +432,14 @@ export function createRenderer(canvas, { onLightning }) {
     if (menu) return;
     const { radius } = landBounds(world);
     const mist = blueprint ? 0 : Math.max(sky.mist, (sky.fog ?? 0) * 0.3);
+    // On the ground the air itself hides what is far away.
+    if (walking) {
+      const thick = Math.max(sky.mist, sky.fog ?? 0);
+      scene.fog.near = 14 - 11 * thick;
+      scene.fog.far = 150 - 110 * thick;
+      scene.fog.color.copy(scene.background);
+      return;
+    }
     if (mist < 0.02) {
       scene.fog.near = NO_FOG;
       scene.fog.far = NO_FOG + 1;
@@ -488,7 +508,7 @@ export function createRenderer(canvas, { onLightning }) {
     keepSmooth(now);
     pace.frame += 1;
     if (pace.frame % 12 === 0) {
-      trees.lookFrom(camera);
+      trees.lookFrom(camera, walking);
       grass.lookFrom(camera.position.distanceTo(controls.target));
     }
     if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
@@ -532,6 +552,90 @@ export function createRenderer(canvas, { onLightning }) {
     present(progress, time);
   }
 
+  // Tree trunks and boulders, in squares.
+  function trunksNow() {
+    const half = world.size / 2;
+    trunks ??= [...trees.trunks(), ...rocks.userData.shades.map(([x, z, r]) => ({ x, z, r: r * 0.62 }))].map(({ x, z, r }) => ({ x: x + half, y: z + half, r }));
+    return trunks;
+  }
+
+  // The camera becomes a pair of eyes, and shadows are drawn finely around them.
+  function setWalking(on, from) {
+    walking = on;
+    beyond.group.visible = on;
+    controls.enabled = !on;
+    camera.fov = on ? 62 : 32;
+    camera.near = on ? 0.08 : 1;
+    if (on) {
+      beyond.build(world, landBounds(world), waterUniforms.waterHeight.value, terrain, trees.plantAround);
+      Object.assign(sun.shadow.camera, { left: -SHARP, right: SHARP, top: SHARP, bottom: -SHARP });
+      sun.shadow.camera.updateProjectionMatrix();
+      camera.updateProjectionMatrix();
+      return;
+    }
+    fitSun();
+    camera.rotation.set(0, 0, 0);
+    resetView();
+    if (from) {
+      // Back above the place where the walk ended.
+      controls.target.set(from.x - world.size / 2, 0, from.y - world.size / 2);
+      camera.position.copy(viewFrom()).normalize().multiplyScalar(26).add(controls.target);
+      controls.update();
+    }
+  }
+
+  const ahead = new THREE.Vector3(), spotAt = new THREE.Vector3();
+  function seeThroughEyes() {
+    const flat = Math.cos(eyes.tilt), half = world.size / 2;
+    ahead.set(Math.sin(eyes.yaw) * flat, Math.sin(eyes.tilt), -Math.cos(eyes.yaw) * flat);
+    camera.position.set(eyes.x - half, eyes.h, eyes.y - half);
+    controls.target.copy(camera.position).addScaledVector(ahead, 5);
+    camera.lookAt(controls.target);
+    // Moves in steps, so that shadows do not shimmer.
+    sun.target.position.set(Math.round(camera.position.x / 2) * 2, 0, Math.round(camera.position.z / 2) * 2);
+    sun.target.updateMatrixWorld();
+  }
+
+  // The height of the ground at a place, and how deep the water over it is. Null beyond the land.
+  function footing(x, y) {
+    const at = [Math.floor(x), Math.floor(y)], cell = cellAt(world, ...at);
+    if (!cell) return null;
+    const ground = surfaceHeight(world, x, y), level = cell.river ?? waterUniforms.waterHeight.value;
+    if (!isWet(world, cell) && !(cell.river !== undefined)) return { h: ground, deep: 0 };
+    if (world.water.frozen && isIce(world, ...at)) return { h: Math.max(ground, level), deep: 0 };
+    return { h: ground, deep: Math.max(0, level - ground) };
+  }
+
+  // Whether a trunk or a rise in the land hides a place from the eyes.
+  function isHidden(to) {
+    const half = world.size / 2, far = camera.position.distanceTo(to);
+    for (let t = 0.5; t < far - 0.5; t += 0.5) {
+      shift.copy(camera.position).lerp(to, t / far);
+      const x = shift.x + half, y = shift.z + half;
+      if (cellAt(world, Math.floor(x), Math.floor(y)) && surfaceHeight(world, x, y) > shift.y) return true;
+    }
+    return trunksNow().some((trunk) => {
+      const ax = trunk.x - eyes.x, ay = trunk.y - eyes.y, bx = to.x + half - eyes.x, by = to.z + half - eyes.y, along = (ax * bx + ay * by) / (bx * bx + by * by);
+      return along > 0.03 && along < 0.97 && Math.hypot(ax - bx * along, ay - by * along) < trunk.r * 0.7;
+    });
+  }
+
+  // The animal in sight that is closest to the middle of the view.
+  function animalAhead(reach) {
+    let found = null, best = 0.12;
+    for (const animal of world.organisms) {
+      const { id } = animal, position = animal.alive && herd.positionOf(id);
+      if (!position || isInside(world, animal)) continue;
+      projected.copy(position).sub(camera.position);
+      projected.y += 0.4;
+      const far = projected.length();
+      if (far > reach) continue;
+      const off = projected.angleTo(ahead) - Math.min(0.2, 0.35 / Math.max(0.5, far));
+      if (off < best && !isHidden(spotAt.copy(position).setY(position.y + 0.4))) { best = off; found = id; }
+    }
+    return found;
+  }
+
   function draw(progress, time, selectedId) {
     refreshGround();
     uncover();
@@ -540,23 +644,28 @@ export function createRenderer(canvas, { onLightning }) {
     const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
     marker.visible = !!spot;
     if (spot) marker.position.set(spot.x, spot.y + (herd.markerHeight(selectedId) || fishView.markerHeight(selectedId)), spot.z);
-    if (following && spot) {
+    if (following && spot && !walking) {
       shift.copy(spot).sub(controls.target).multiplyScalar(0.1);
       controls.target.add(shift);
       camera.position.add(shift);
     }
-    const reach = world.size / 2;
-    const { target } = controls;
-    shift.copy(target);
-    target.set(THREE.MathUtils.clamp(target.x, -reach, reach), THREE.MathUtils.clamp(target.y, 0, 5), THREE.MathUtils.clamp(target.z, -reach, reach));
-    camera.position.add(shift.subVectors(target, shift));
-    controls.update();
+    if (walking) seeThroughEyes();
+    else holdOverLand();
     edges.update(performance.now() / 1000, calm.matches);
     moveWeather(time);
     light(blueprint ? BLUEPRINT_HOUR : (world.clock.hour + progress) % 24);
     if (blueprint) scene.background.set(BLUEPRINT_SKY);
     present(progress, time);
     return undefined;
+  }
+
+  function holdOverLand() {
+    const reach = world.size / 2;
+    const { target } = controls;
+    shift.copy(target);
+    target.set(THREE.MathUtils.clamp(target.x, -reach, reach), THREE.MathUtils.clamp(target.y, 0, 5), THREE.MathUtils.clamp(target.z, -reach, reach));
+    camera.position.add(shift.subVectors(target, shift));
+    controls.update();
   }
 
   // Finds the animal drawn closest to a point on the canvas, within reach.
@@ -663,6 +772,13 @@ export function createRenderer(canvas, { onLightning }) {
   return {
     setWorld,
     setMenu,
+    setWalking,
+    look: (from) => Object.assign(eyes, from),
+    footing,
+    ahead: animalAhead,
+    trunks: trunksNow,
+    // Where the camera looks, and which way.
+    get centre() { return { x: controls.target.x + world.size / 2, y: controls.target.z + world.size / 2, yaw: Math.atan2(controls.target.x - camera.position.x, camera.position.z - controls.target.z) }; },
     draw,
     setFollowing,
     // How much of the bottom of the screen is hidden, in dots.
@@ -678,6 +794,6 @@ export function createRenderer(canvas, { onLightning }) {
     paintHeatmap,
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { updateLand(world); terrain.update(); grass.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
+    refreshPlants: () => { trunks = null; updateLand(world); terrain.update(); if (walking) beyond.paint(terrain); grass.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
   };
 }

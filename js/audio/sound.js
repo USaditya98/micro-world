@@ -40,7 +40,7 @@ export function createSound() {
         context = new AudioContext();
         mixer = createMixer(context);
         music = createMusic(context, mixer.output);
-        forest = createForest(context, mixer.nature);
+        forest = createForest(context, mixer.nature, mixer.footstep);
         applyVolume('weather');
         applyVolume('music');
       }
@@ -80,7 +80,8 @@ export function createSound() {
       unlock();
       applyVolume(kind);
     },
-    update({ weather, clock }, isRunning) {
+    // around: what someone walking in the forest hears, or null from above.
+    update({ weather, clock }, isRunning, around = null) {
       running = isRunning;
       if (!mixer) return;
       const night = clock.hour < 6 || clock.hour >= 20;
@@ -89,7 +90,9 @@ export function createSound() {
         // Birds sing on through a drizzle, and fall silent in real rain.
         const wet = weather.rain > 0.3;
         forest.playUntil(context.currentTime + 0.6, { night, wet, warm: weather.temperature > 6 });
+        if (around) forest.near(around, night);
       }
+      mixer.setWater(around && running ? Math.max(0, 1 - around.water / 9) ** 1.6 : 0);
       const levels = levelsFor(weather, running);
       const key = `${levels.wind},${levels.rain},${levels.rumble > 0}`;
       if (key === last) return;
