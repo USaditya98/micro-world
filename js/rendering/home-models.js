@@ -1,23 +1,26 @@
 import * as THREE from 'three';
+import { dense } from './native-bodies.js';
 import { ball, canine, cone, deer, duck, goat, loft, owl, rabbit, squirrel } from './models.js';
 
 // The eight animals of the home forest. Their bodies are drawn as one skin over a spine,
 // with fur that is darker along the back and paler underneath.
 // Rings are [y, z, half width, half height], in the space of the bone they hang on.
 
-const furOf = ({ coat, back, pale, under = -0.45 }) => (at, facing) => (facing.y < under ? pale : facing.y > 0.72 ? back : coat);
-const pair = (make) => [-1, 1].flatMap(make);
-const eyes = (x, y, z, r, dark, iris) => pair((s) => (iris
+export const furOf = ({ coat, back, pale, under = -0.45 }) => (at, facing) => (facing.y < under ? pale : facing.y > 0.72 ? back : coat);
+export const pair = (make) => [-1, 1].flatMap(make);
+export const eyes = (x, y, z, r, dark, iris) => pair((s) => (iris
   ? [[ball(r), iris, s * x, y, z], [ball(r * 0.6), dark, s * (x + r * 0.42), y + 0.002, z + r * 0.62]]
   : [[ball(r), dark, s * x, y, z]]));
 // Every second and third number of a ring stretched, for a longer leg.
-const taller = (rings, by) => rings.map(([y, z, w, h]) => [y * by, z, w, h]);
+export const taller = (rings, by) => rings.map(([y, z, w, h]) => [y * by, z, w, h]);
 
 // Rounds off the top of a leg, so it runs into the body without an edge.
-const shoulder = ([[y, z, w, h], ...rest]) => [[y + h * 0.75, z, w * 0.2, h * 0.3], [y + h * 0.4, z, w * 0.72, h * 0.8], [y, z, w, h], ...rest];
+export const shoulder = ([[y, z, w, h], ...rest]) => [[y + h * 0.75, z, w * 0.2, h * 0.3], [y + h * 0.4, z, w * 0.72, h * 0.8], [y, z, w, h], ...rest];
 
-function dog({ coat, back, pale, dark, leg, chest, tip, iris, longer = 1, heavy = 1, snout = 1, options }) {
-  const fur = furOf({ coat, back, pale });
+export function dog({ coat, back, pale, dark, leg, chest, tip, iris, longer = 1, heavy = 1, snout = 1, ear = 1, tips = dark, brush = 1, saddled = false, options }) {
+  const wide = Math.min(1.5, ear), lift = 0.095 + 0.09 * ear;
+  const plain = furOf({ coat, back, pale });
+  const fur = saddled ? (at, facing) => (at.y > 0.03 && at.z > -0.36 && facing.y > -0.1 ? back : plain(at, facing)) : plain;
   const sock = longer * -0.15;
   const legFur = (at) => (at.y < sock ? leg : coat);
   const paw = [[-0.335, 0.012, 0.034, 0.044], [-0.36, 0.02, 0.035, 0.05]];
@@ -36,14 +39,14 @@ function dog({ coat, back, pale, dark, leg, chest, tip, iris, longer = 1, heavy 
           (at, facing) => (at.y < 0.002 || facing.y < -0.3 ? pale : facing.y > 0.75 ? back : coat), 0, 0, 0],
         [ball(0.027), dark, 0, -0.012, 0.17 + 0.17 * snout],
         ...pair((s) => [
-          [cone(0.068, 0.18).scale(1, 1, 0.55), coat, s * 0.088, 0.185, -0.03],
-          [cone(0.045, 0.12).scale(1, 1, 0.4), pale, s * 0.088, 0.17, -0.008],
-          [cone(0.03, 0.07).scale(1, 1, 0.6), dark, s * 0.088, 0.245, -0.03],
+          [cone(0.068 * wide, 0.18 * ear, 6).scale(1.25, 1, 0.6), coat, s * (0.088 + 0.02 * (ear - 1)), lift, -0.03],
+          [cone(0.045 * wide, 0.13 * ear, 6).scale(1.2, 1, 0.45), pale, s * (0.088 + 0.02 * (ear - 1)), lift - 0.015 * ear, -0.004],
+          [cone(0.031 * wide, 0.076 * ear, 6).scale(1.25, 1, 0.66), tips, s * (0.088 + 0.02 * (ear - 1)), lift + 0.06 * ear, -0.03],
           [cone(0.05, 0.11).rotateZ(s * 2.3).scale(1, 1, 0.7), chest, s * 0.125, -0.035, 0.02],
         ]),
         ...eyes(0.083, 0.05, 0.118, iris ? 0.026 : 0.023, dark, iris),
       ],
-      tail: [[loft([[0, 0.03, 0.03, 0.035], [0, -0.08, 0.05, 0.055], [-0.012, -0.22, 0.088, 0.092], [-0.02, -0.37, 0.095, 0.098], [-0.015, -0.5, 0.068, 0.07], [0, -0.61, 0.014, 0.014]]), (at, facing) => (at.z < -0.45 ? tip : facing.y > 0.72 ? back : coat), 0, 0, 0]],
+      tail: [[loft([[0, 0.03, 0.03, 0.035], [0, -0.08, 0.05, 0.055], [-0.012, -0.22, 0.088, 0.092], [-0.02, -0.37, 0.095, 0.098], [-0.015, -0.5, 0.068, 0.07], [0, -0.61, 0.014, 0.014]].map(([y, z, w, h]) => [y, z * (0.6 + 0.4 * brush), w * brush, h * brush])), (at, facing) => (at.z < -0.45 * (0.6 + 0.4 * brush) ? tip : facing.y > 0.72 ? back : coat), 0, 0, 0]],
       leg: (front) => [[loft(shoulder(taller(front ? fore : hind, longer))), legFur, 0, 0, 0]],
     },
   });
@@ -59,8 +62,9 @@ const wolf = () => dog({
 });
 
 // Hoofed legs: a strong thigh, a knee or hock, and a thin shank.
-const hoofed = (rings, coat, low, dark, at, foot) => [
-  [loft(shoulder(rings)), (p) => (p.y < at ? low : coat), 0, 0, 0],
+// marks: a finer skin with a paint of its own.
+export const hoofed = (rings, coat, low, dark, at, foot, marks = null) => [
+  marks ? [loft(dense(shoulder(rings), marks.times), 10), marks.paint, 0, 0, 0] : [loft(shoulder(rings)), (p) => (p.y < at ? low : coat), 0, 0, 0],
   [new THREE.CylinderGeometry(foot * 0.85, foot * 1.1, 0.07, 6), dark, 0, rings.at(-1)[0] - 0.025, rings.at(-1)[1]],
 ];
 
@@ -130,7 +134,7 @@ const cottontail = () => {
         ...pair((s) => [
           [ball(0.14, 0.5, 1, 1.2), FUR, s * 0.15, 0.19, -0.16],
           [loft([[0.045, -0.2, 0.035, 0.035], [0.04, -0.08, 0.042, 0.038], [0.035, 0.05, 0.036, 0.03], [0.03, 0.09, 0.015, 0.015]]), PALE, s * 0.15, 0, 0],
-          [loft([[0.27, 0.15, 0.05, 0.06], [0.14, 0.2, 0.038, 0.042], [0.045, 0.22, 0.034, 0.038], [0.01, 0.24, 0.036, 0.05]]), (at) => (at.y < 0.09 ? PALE : FUR), s * 0.08, 0, 0],
+          [loft([[0.27, 0.15, 0.05, 0.06], [0.14, 0.2, 0.038, 0.042], [0.055, 0.22, 0.034, 0.036], [0.026, 0.235, 0.036, 0.046], [0.004, 0.245, 0.022, 0.03]]), (at) => (at.y < 0.09 ? PALE : FUR), s * 0.08, 0, 0],
         ]),
       ],
       head: [
@@ -152,7 +156,7 @@ const redSquirrel = () => {
         ...pair((s) => [
           [ball(0.088, 0.6, 1, 1.15), FUR, s * 0.1, -0.075, -0.09],
           [loft([[-0.175, -0.13, 0.022, 0.02], [-0.18, -0.05, 0.028, 0.02], [-0.182, 0.02, 0.022, 0.016]]), BACK, s * 0.1, 0, 0],
-          [loft([[0.02, 0.09, 0.034, 0.04], [-0.08, 0.13, 0.024, 0.027], [-0.17, 0.14, 0.02, 0.022], [-0.195, 0.155, 0.024, 0.034]]), FUR, s * 0.062, 0, 0],
+          [loft([[0.02, 0.09, 0.034, 0.04], [-0.08, 0.13, 0.024, 0.027], [-0.16, 0.14, 0.02, 0.022], [-0.182, 0.152, 0.023, 0.03], [-0.198, 0.16, 0.013, 0.018]]), FUR, s * 0.062, 0, 0],
         ]),
       ],
       head: [

@@ -33,7 +33,7 @@ const isKnown = (world, id, count) => id === 'fish' || (isHome(world, id) && (co
 
 // One button in the top bar shows how many animals there are. It opens a list of every
 // species, so the bar keeps its size however many there are. Each one opens its graph.
-export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
+export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }) {
   let history = [];
   let counts = {};
   let isOpen = false; // The card shows the list, or the graph of openId.
@@ -69,6 +69,8 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   const title = el('h2');
   const next = el('button', { type: 'button', className: 'small' });
   next.addEventListener('click', () => onSelectSpecies(openId));
+  const about = el('button', { type: 'button', className: 'small', textContent: 'See it in 3D, with facts' });
+  about.addEventListener('click', () => onExplore(openId));
   const close = el('button', { type: 'button' });
   setIcon(close, 'close', 'Close');
   close.addEventListener('click', () => { shut(); main.focus(); });
@@ -86,7 +88,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   details.addEventListener('toggle', drawTable);
   // How a species changes over the generations.
   const genes = el('div', { className: 'genes' });
-  const graph = el('div', { className: 'graph' }, svg, el('div', { className: 'readout' }, readout, peakLabel), next, genes, details);
+  const graph = el('div', { className: 'graph' }, svg, el('div', { className: 'readout' }, readout, peakLabel), next, about, genes, details);
   panel.append(el('div', { className: 'heading' }, back, title, close), list, graph);
 
   svg.addEventListener('pointermove', (event) => {

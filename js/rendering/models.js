@@ -26,10 +26,26 @@ export function loft(rings, sides = 8) {
   return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
 }
 
+// A horn that tapers to a point along a curve.
+export function horned(points, thick, sides = 7) {
+  const curve = new THREE.CatmullRomCurve3(points.map((p) => new THREE.Vector3(...p)));
+  const steps = points.length * 2, tube = new THREE.TubeGeometry(curve, steps, thick, sides);
+  const at = tube.getAttribute('position'), middle = new THREE.Vector3(), v = new THREE.Vector3();
+  for (let i = 0; i <= steps; i++) {
+    curve.getPointAt(i / steps, middle);
+    for (let k = 0; k <= sides; k++) {
+      const n = i * (sides + 1) + k;
+      v.fromBufferAttribute(at, n).sub(middle).multiplyScalar(1 - 0.88 * (i / steps) ** 1.3).add(middle);
+      at.setXYZ(n, v.x, v.y, v.z);
+    }
+  }
+  return tube;
+}
+
 // Joins coloured parts into one mesh, so a whole body costs a single draw call.
 // A colour can also be a function of where a face is and which way it faces.
 export function merge(parts) {
-  const positions = [], colors = [];
+  const positions = [], colors = [], paints = [];
   const at = new THREE.Vector3(), facing = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const [geometry, hex, x, y, z] of parts) {
     const flat = (geometry.index ? geometry.toNonIndexed() : geometry).translate(x, y, z);
@@ -42,6 +58,7 @@ export function merge(parts) {
         at.copy(a).add(b).add(c).divideScalar(3);
         color.set(hex(at, facing.copy(b).sub(a).cross(c.sub(a)).normalize()));
       }
+      if (i % 9 === 0) paints.push(paint ? hex : null);
       positions.push(vertices[i], vertices[i + 1], vertices[i + 2]);
       colors.push(color.r, color.g, color.b);
     }
@@ -50,6 +67,8 @@ export function merge(parts) {
   merged.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   merged.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   merged.computeVertexNormals();
+  // How each face was painted, for close-ups that paint them finer.
+  merged.userData.paints = paints;
   return merged;
 }
 
@@ -110,7 +129,7 @@ export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DA
     ...(NAPE ? [[ball(0.12, 0.95, 1, 0.8), NAPE, 0, 0.04, -0.09]] : []),
   ]);
   const ears = [-1, 1].map((s) => {
-    const ear = bone(head, s * 0.07, 0.17, 0, [
+    const ear = bone(head, s * (long < 0.5 ? 0.082 : 0.07), long < 0.5 ? 0.115 : 0.155, long < 0.5 ? -0.02 : 0, [
       [ball(0.17, 0.32 * Math.max(1, long * 0.8), long, 0.2), FUR, 0, 0.14 * long, 0],
       [ball(0.12, 0.28 * Math.max(1, long * 0.8), long, 0.12), PINK, 0, 0.14 * long, 0.028],
       ...(TIPS ? [[ball(0.05, 0.6, 1, 0.5), TIPS, 0, 0.28 * long, 0]] : []),
@@ -290,7 +309,7 @@ export function owl({ BROWN = '#8d6e58', WING = '#725744', PALE = '#f0e3cd', DAR
     [ball(0.13, 0.8, 0.35, 1.3), WING, 0, -0.2, -0.16],
     ...[-1, 1].map((s) => [ball(0.045, 1, 0.6, 1.4), BEAK, s * 0.07, -0.27, 0.06]),
   ]);
-  const head = bone(body, 0, 0.32, 0.02, [
+  const head = bone(body, 0, 0.32, 0.02, build.head ?? [
     [ball(0.18, 1.1, 0.9, 0.95), BROWN, 0, 0, 0],
     ...(eagle ? [
       [ball(0.045, 0.7, 0.8, 1.3), BEAK, 0, -0.01, 0.18], [cone(0.026, 0.09).rotateX(Math.PI), '#33302e', 0, -0.055, 0.23],
@@ -411,12 +430,14 @@ export function duck({
       // Waddles on land.
       body.rotation.z = Math.sin(TURN * gait) * 0.13 * walk * (1 - fly);
       body.position.y = 0.13 + Math.sin(time * 1.7) * 0.012 * (1 - fly);
-      head.rotation.x = mix(mix(eat + (1 - eat) * Math.sin(time * 1.1) * 0.07, 0.35, rest), 0.9, fly);
+      head.rotation.x = mix(mix(eat + (1 - eat) * Math.sin(time * 1.1) * 0.07, 0.35, rest), 0.62, fly);
       head.rotation.y = glance(time) * 0.8 * (1 - fly) * (1 - eat) * (1 - rest);
       wings.forEach((wing, i) => {
         const s = i ? 1 : -1;
         wing.rotation.z = mix(-s * 1.35, s * Math.sin(time * 17) * 0.75, fly);
-        wing.scale.x = mix(0.75, 1.5, fly);
+        // Folded along the back.
+        wing.scale.set(mix(0.46, 1.5, fly), 1, mix(1.75, 1, fly));
+        wing.position.set(s * mix(0.128, 0.13, fly), mix(0.085, 0.06, fly), mix(-0.03, 0, fly));
       });
     },
   };
@@ -428,8 +449,8 @@ export function goat({
 } = {}) {
   const sweep = (s) => {
     if (!horn) return [];
-    if (horn === 'ram') return [0, 1, 2, 3, 4, 5].map((i) => { const a = 0.4 + i * 0.85; return [ball(0.048 - i * 0.005), HORN, s * (0.09 + i * 0.013), 0.37 + Math.cos(a) * 0.085, 0.07 - Math.sin(a) * 0.085]; });
-    if (horn > 1) return Array.from({ length: 9 }, (_, i) => { const a = i * 0.27; return [ball(0.042 - i * 0.003), HORN, s * (0.055 + i * 0.009), 0.39 + Math.sin(a) * 0.115 * horn, 0.1 - (1 - Math.cos(a)) * 0.115 * horn]; });
+    if (horn === 'ram') return [[horned(Array.from({ length: 9 }, (_, i) => { const a = i * 0.62; return [s * (0.05 + i * 0.014), 0.325 + Math.cos(a) * 0.1, 0.075 - Math.sin(a) * 0.105]; }), 0.048), HORN, 0, 0, 0]];
+    if (horn > 1) return [[horned(Array.from({ length: 9 }, (_, i) => { const a = i * 0.29; return [s * (0.045 + i * 0.009), 0.365 + Math.sin(a) * 0.125 * horn, 0.1 - (1 - Math.cos(a)) * 0.125 * horn]; }), 0.036), HORN, 0, 0, 0]];
     return [
       [new THREE.CylinderGeometry(0.02, 0.035, 0.2 * horn, 5).rotateX(-0.45), HORN, s * 0.055, 0.36 + 0.1 * horn, 0.08],
       [cone(0.02, 0.2 * horn, 5).rotateX(-1.1), HORN, s * 0.06, 0.36 + 0.24 * horn, 0.08 - 0.13 * horn],

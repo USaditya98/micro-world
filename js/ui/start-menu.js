@@ -45,7 +45,7 @@ function describeBiome({ name, place, about, weather, seasons, animals, fish, tr
 
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, hints, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview }) {
+export function createStartMenu({ root, hints, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
@@ -94,6 +94,7 @@ export function createStartMenu({ root, hints, veil, sound, summary, onContinue,
       button('Start Game', () => chooseMode(home, (mode, biome) => (summary() ? confirmReplace(() => pickAgain(mode), () => create(mode, biome)) : create(mode, biome))), { primary: !current }),
       proceed,
       button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create))),
+      button('Explore Animals', onExplore, { hint: 'Every species up close in 3D, with facts' }),
       button('Settings', settings),
     ];
     if (problem) content.push(text(problem, 'menu-problem'));
@@ -243,7 +244,7 @@ export function createStartMenu({ root, hints, veil, sound, summary, onContinue,
   const leave = (action) => change(() => { setOpen(false); action(); });
 
   window.addEventListener('keydown', (event) => {
-    if (!isOpen || busy || event.key !== 'Escape' || !back) return;
+    if (!isOpen || busy || event.key !== 'Escape' || !back || document.querySelector('dialog[open]')) return;
     event.stopImmediatePropagation();
     back();
   });

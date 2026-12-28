@@ -18,6 +18,7 @@ import { setIcon } from './ui/icons.js';
 import { createCarePanel } from './ui/care-panel.js';
 import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
+import { createExplorer } from './ui/explorer.js';
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { timePicture, weatherPicture } from './data/pictures.js';
@@ -35,6 +36,7 @@ const sound = createSound();
 let world = null;
 let backdrop = null;
 let startMenu;
+let explorer;
 let view;
 let updatePopulation;
 let updateLevel;
@@ -274,6 +276,8 @@ function frame(now) {
   // Clamping means time spent in a hidden tab is never simulated.
   const elapsed = Math.min(now - lastFrame, MAX_FRAME_MS);
   lastFrame = now;
+  // It covers everything, so nothing behind it moves or needs drawing.
+  if (explorer.isOpen) return undefined;
   if (startMenu.isOpen) {
     $('hint').hidden = true;
     return drawStart(elapsed);
@@ -338,7 +342,7 @@ function watchCards() {
 }
 
 function bindControls() {
-  updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
+  updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext, onExplore: (id) => explorer.open(id) });
   soilCard = createSoilCard({ panel: $('soil'), onClose: () => { soilCard.show(world, null); showCard(); } });
   updateLevel = createLevelPanel({ button: $('level'), panel: $('goal'), onGrow: growLand, onPoint: (id) => view.hoverEdge(id) });
   care = createCarePanel({
@@ -402,7 +406,9 @@ function bindControls() {
     root: $('hint'),
     state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
   });
+  explorer = createExplorer({ dialog: $('explorer') });
   startMenu = createStartMenu({
+    onExplore: () => explorer.open(),
     hints,
     root: $('start'),
     veil: $('veil'),
