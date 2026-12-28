@@ -1,3 +1,4 @@
+import { yearDays } from '../simulation/calendar.js';
 import { biomeOf, felt } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { SOIL } from '../data/soil.js';
@@ -132,7 +133,8 @@ const TREE_CARD = {
   },
   note({ tree }, world, place) {
     const days = Math.round((tree.dead || tree.age) / 24);
-    const time = days >= 60 ? `${(days / 60).toFixed(1)} years` : `${days} ${days === 1 ? 'day' : 'days'}`;
+    const year = yearDays(world.clock);
+    const time = days >= year ? `${(days / year).toFixed(1)} years` : `${days} ${days === 1 ? 'day' : 'days'}`;
     // One step on the map is about four metres.
     const home = homeAt(world, place);
     return tree.dead ? `Dead for ${time}` : `${time} old, ${(heightOf(tree) * 4).toFixed(1)} m tall${home ? `. ${home}` : ''}`;

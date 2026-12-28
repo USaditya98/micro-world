@@ -45,7 +45,7 @@ function describeBiome({ name, place, about, weather, seasons, animals, fish, tr
 
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, hints, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore }) {
+export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
@@ -186,6 +186,10 @@ export function createStartMenu({ root, hints, veil, sound, summary, onContinue,
     ], goBack);
   }
 
+  function times() {
+    show('settings', [heading('Time'), ...timeSettings.page(), button('Back', settings, { primary: true })], settings);
+  }
+
   function settings() {
     const rows = SOUNDS.map(([kind, label]) => {
       const mute = el('button', { type: 'button' });
@@ -210,7 +214,7 @@ export function createStartMenu({ root, hints, veil, sound, summary, onContinue,
       tips.replaceChildren(el('span', { textContent: `Helpful tips: ${hints.isOn ? 'on' : 'off'}` }), el('small', { textContent: hints.isOn ? 'Short tips while you play, each shown once' : 'Turn on to see all the tips again' }));
     };
     name();
-    show('settings', [heading('Settings'), ...rows, tips, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true })], home);
+    show('settings', [heading('Settings'), ...rows, button('Time', times, { hint: 'How long days, seasons and years last' }), tips, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true })], home);
   }
 
   const create = (mode, biome) => leave(() => onCreate(mode, biome));

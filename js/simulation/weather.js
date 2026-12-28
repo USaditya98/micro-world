@@ -1,5 +1,6 @@
 import { biomeOf } from '../data/biomes.js';
-import { CLIMATE, CLOUDS, SEASON_DAYS, WEATHER } from '../data/climate.js';
+import { CLIMATE, CLOUDS, WEATHER } from '../data/climate.js';
+import { seasonAt } from './calendar.js';
 import { RAIN } from '../data/rain.js';
 
 export const createWeather = () => ({
@@ -23,7 +24,7 @@ export const createWeather = () => ({
 // world tells where it is, as each biome has seasons of its own.
 export function seasonOf(day, world) {
   const { seasons } = biomeOf(world);
-  return seasons[Math.floor((day - 1) / SEASON_DAYS) % seasons.length];
+  return seasons[seasonAt(world?.clock, day).index];
 }
 
 const clamp = (v, max) => Math.min(max, Math.max(0, v));

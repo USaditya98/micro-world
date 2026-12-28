@@ -1,5 +1,5 @@
 import { createSound } from './audio/sound.js';
-import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, STEP_MS, WORLD_SIZE } from './config.js';
+import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, WORLD_SIZE } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
@@ -8,6 +8,8 @@ import { census } from './simulation/organism.js';
 import { canPay, nextLandCost } from './simulation/care.js';
 import { addLand, availableSpots, beginCare } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
+import { setSeasonDays } from './simulation/calendar.js';
+import { hourMs, USUAL_TIME } from './data/time.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
@@ -19,6 +21,7 @@ import { createCarePanel } from './ui/care-panel.js';
 import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createExplorer } from './ui/explorer.js';
+import { createTimeSettings } from './ui/time-settings.js';
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { timePicture, weatherPicture } from './data/pictures.js';
@@ -36,6 +39,7 @@ const sound = createSound();
 let world = null;
 let backdrop = null;
 let startMenu;
+let timeSettings;
 let explorer;
 let view;
 let updatePopulation;
@@ -147,8 +151,13 @@ function selectNext(speciesId) {
   select(members[(at + 1) % members.length].id);
 }
 
+// Seasons as long as the player wants. Goals of Levels are made for the usual ones.
+const applySeasons = () => setSeasonDays(world, world.levels ? USUAL_TIME.season : timeSettings.time.season);
+const hourLength = () => hourMs(world.clock.hour, timeSettings.time);
+
 function showWorld(next) {
   world = next;
+  applySeasons();
   beginCare(world);
   accumulator = 0;
   for (const animal of [...world.organisms, ...world.fish]) animal.trail = [{ x: animal.x, y: animal.y }];
@@ -287,13 +296,13 @@ function frame(now) {
     // Slow motion slows everything that moves. Faster speeds only make the hours shorter.
     elapsedRunning += (elapsed / 1000) * Math.min(1, world.speed);
     let ticked = false;
-    while (accumulator >= STEP_MS) {
+    for (let hour = hourLength(); accumulator >= hour; hour = hourLength()) {
       tick(world, log.report);
       log.follow(world);
       blueprint.follow();
       dashboard.changed();
       kept = false;
-      accumulator -= STEP_MS;
+      accumulator -= hour;
       ticked = true;
     }
     if (ticked) {
@@ -307,7 +316,7 @@ function frame(now) {
   blueprint.update(now);
   dashboard.update(now);
   hints.update(now, { running, busy: godMode.on || blueprint.on || dashboard.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
-  view.draw(accumulator / STEP_MS, elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
+  view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
   return undefined;
 }
 
@@ -407,7 +416,9 @@ function bindControls() {
     state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
   });
   explorer = createExplorer({ dialog: $('explorer') });
+  timeSettings = createTimeSettings();
   startMenu = createStartMenu({
+    timeSettings,
     onExplore: () => explorer.open(),
     hints,
     root: $('start'),

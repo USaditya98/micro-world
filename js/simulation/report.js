@@ -1,3 +1,4 @@
+import { yearDays } from './calendar.js';
 import { WATER_LEVEL } from '../config.js';
 import { CLIMATE } from '../data/climate.js';
 import { FEW_HUNTERS, HUNGRY_FROM, SHORT_OF_PREY, THIRSTY_FROM, WEAK_BELOW } from '../data/dashboard.js';
@@ -99,7 +100,7 @@ export function buildReport(world, survey, log) {
     const mean = (read) => of(living.reduce((a, t) => a + read(t), 0));
     const kinds = (list) => treeKinds.map((t) => [t.plural, list.filter((o) => o.kind === t.id)]).filter(([, l]) => l.length);
     const tallied = (list) => kinds(list).map(([name, l]) => [name, count(l.length)]);
-    const age = (hours) => (hours >= 60 * 24 ? `${(hours / 1440).toFixed(1)} years` : `${Math.round(hours / 24)} days`);
+    const age = (hours) => (hours >= yearDays(clock) * 24 ? `${(hours / 24 / yearDays(clock)).toFixed(1)} years` : `${Math.round(hours / 24)} days`);
     const healthy = living.filter((t) => t.health >= 60), young = living.filter((t) => ['sapling', 'young'].includes(stageOf(t))), mature = living.filter((t) => ['mature', 'old'].includes(stageOf(t)));
     const growing = living.filter((t) => t.growth < 1);
     const rate = growing.length ? growing.reduce((a, t) => a + t.grew, 0) / growing.length : 0;

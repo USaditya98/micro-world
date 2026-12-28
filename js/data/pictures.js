@@ -34,7 +34,7 @@ const GROUPS = {
 export const PICTURES = Object.fromEntries(Object.entries(GROUPS).flatMap(([picture, ids]) => ids.split(' ').map((id) => [id, picture])));
 
 // Beside the clock: the sun by day, and by night a golden moon in the same phase as in the sky.
-export const MOON_DAYS = 15; // From one full moon to the next: one season.
+export const MOON_DAYS = 15; // From one full moon to the next: one season of the usual length.
 export function timePicture({ day, hour }) {
   if (hour === 5 || hour === 6) return '🌅';
   if (hour === 18 || hour === 19) return '🌄';

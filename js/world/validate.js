@@ -1,3 +1,4 @@
+import { SEASON_RANGE } from '../simulation/calendar.js';
 import { SAVE_VERSION } from '../config.js';
 import { isValidGenes } from '../simulation/traits.js';
 import { BIOMES } from '../data/biomes.js';
@@ -59,6 +60,7 @@ export function isValidWorld(w) {
       && w.heights.length === (w.size + 1) ** 2
       && w.heights.every(Number.isFinite)
       && w.cells.every((c) => TYPES.has(c.type) && finite(c.elevation, c.moisture, c.fertility, c.nutrients, c.litter, c.fungi, c.algae, c.puddle, c.soak, c.grass, c.grassMax) && (c.river === undefined || finite(c.river)) && isValidTree(c.tree))
+      && (w.clock.year === undefined || (finite(w.clock.year.from, w.clock.year.at) && w.clock.year.days >= SEASON_RANGE.least && w.clock.year.days <= SEASON_RANGE.most))
       && finite(w.rngState, w.speed, w.nextId, w.clock.tick, w.clock.day, w.clock.hour)
       && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
       && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet, w.weather.cloud ?? 0, w.weather.vapour ?? 0, w.weather.fog ?? 0, w.weather.mist ?? 0, w.weather.dew ?? 0)

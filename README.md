@@ -29,6 +29,7 @@ Then open http://localhost:5173. There is no build step, and `npm install` is no
 - **Free Play** starts as empty land with grass and water. Everything else is brought in with God Mode.
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Explore Animals** on the start screen shows every species up close in 3D, standing, walking, running, flying, eating or resting, with facts about it in nature and in the game
+- **Settings, Time** sets how long a day lasts (12 seconds to 10 minutes), how quickly nights pass, and how long seasons and years last (10 to 25 days a season). Levels keep seasons of 15 days
 - **Click** an animal to see how it is doing, or click **Animals** in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
 - The chart button (**D**) opens the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { biomeOf } from '../data/biomes.js';
-import { SEASON_DAYS, SEASONS } from '../data/climate.js';
+import { SEASONS } from '../data/climate.js';
+import { seasonAt } from '../simulation/calendar.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
 import { leafage, stageOf } from '../simulation/trees.js';
 import { cellAt, isLand, isWet, landBounds, streamNear } from '../world/grid.js';
@@ -78,12 +79,11 @@ const ROTTEN = new THREE.Color('#5a4636');
 
 // Colours of each kind today, before a tree's own health is counted.
 function coloursOf(world, kind) {
-  const days = world.clock.day - 1 + world.clock.hour / 24;
-  const at = Math.floor(days / SEASON_DAYS);
-  const turned = Math.min(1, (days - at * SEASON_DAYS) / TURN_DAYS);
-  const now = PALETTE[kind][SEASONS[at % SEASONS.length].id];
+  const { count, index, into } = seasonAt(world.clock, world.clock.day, world.clock.hour);
+  const turned = Math.min(1, into / TURN_DAYS);
+  const now = PALETTE[kind][SEASONS[index].id];
   // A new world starts in full spring colour, with no winter before it.
-  const before = at === 0 ? now : PALETTE[kind][SEASONS[(at + SEASONS.length - 1) % SEASONS.length].id];
+  const before = count <= 0 ? now : PALETTE[kind][SEASONS[(index + SEASONS.length - 1) % SEASONS.length].id];
   return now.map((color, i) => before[i].clone().lerp(color, turned));
 }
 
@@ -148,7 +148,7 @@ export function createTrees(world) {
     // Trees of a kind do not all turn on the same day.
     const early = (hash(tree.turn * 7.7) - 0.5) * 3;
     const day = Math.max(1, clock.day + early);
-    const leaves = tree.dead ? 0 : leafage(tree.kind, { day, hour: clock.hour }) * Math.min(1, 0.4 + (tree.health / 100) * 0.85);
+    const leaves = tree.dead ? 0 : leafage(tree.kind, { ...clock, day }) * Math.min(1, 0.4 + (tree.health / 100) * 0.85);
     // Saplings are a shoot with a few leaves. Limbs come with the years, and old
     // and storm-beaten trees have lost some.
     const conifer = SHAPES[tree.kind][0].conifer;
@@ -403,7 +403,7 @@ export function createFallingLeaves() {
 
   function update(world, trees, dt, wind) {
     // In autumn the rate follows how fast the trees are really shedding.
-    const day = { day: world.clock.day, hour: world.clock.hour };
+    const day = { ...world.clock };
     const shedding = biomeOf(world).trees.filter((kind) => !TREES[kind].evergreen).some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
     const rate = shedding ? 0.35 + wind * 0.65 : TORN[world.weather.type] ?? 0;
     owed = Math.min(6, owed + dt * rate * LEAF_COUNT * 0.3);

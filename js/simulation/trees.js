@@ -6,6 +6,7 @@ import { SOIL } from '../data/soil.js';
 import { FOREST, SHADE, TREES, WIND } from '../data/trees.js';
 import { cellAt, index, isDamp, isLand, isWalkable, forestChanged, groundOf } from '../world/grid.js';
 import { daylight } from './grass.js';
+import { seasonAt } from './calendar.js';
 import { growingWarmth, lightOf, seasonOf, windOf } from './weather.js';
 
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v));
@@ -39,11 +40,10 @@ export function stageOf(tree) {
 // How much of its leaves a kind of tree carries on this day, from 0 to 1.
 export function leafage(kind, clock) {
   if (TREES[kind].evergreen) return 1;
-  const days = clock.day - 1 + clock.hour / 24;
-  const season = SEASONS[Math.floor(days / SEASON_DAYS) % SEASONS.length].id;
-  const into = days % SEASON_DAYS;
+  const { count, index, into } = seasonAt(clock, clock.day, clock.hour);
+  const season = SEASONS[index].id;
   // A new world starts in full leaf.
-  if (season === 'spring') return days < SEASON_DAYS ? 1 : clamp(into / 5);
+  if (season === 'spring') return count <= 0 ? 1 : clamp(into / 5);
   if (season === 'autumn') return clamp((SEASON_DAYS - into) / 9);
   return season === 'winter' ? 0 : 1;
 }
