@@ -28,38 +28,46 @@ const SHOWN = { ...SPECIES, fish: { id: 'fish', name: 'Fish', plural: 'Fish' } }
 // Worlds from before a species existed do not list it until it is added.
 const isKnown = (world, id, count) => id === 'fish' || (isUnlocked(world, id) && (count > 0 || world.levels !== null || world.history.some((sample) => sample[id] > 0)));
 
-// A count per species in the top bar. Clicking one opens its graph in the panel.
+// One button in the top bar shows how many animals there are. It opens a list of every
+// species, so the bar keeps its size however many there are. Each one opens its graph.
 export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   let history = [];
   let counts = {};
+  let isOpen = false; // The card shows the list, or the graph of openId.
   let openId = null;
   let hovered = null;
   let shown = null;
-  let chips = [];
+  let rows = [];
+
+  const total = el('strong');
+  const main = el('button', { type: 'button', className: 'chip', id: 'animals' }, el('span', { textContent: 'Animals' }), total, el('i', { className: 'arrow' }));
+  main.setAttribute('aria-controls', panel.id);
+  main.setAttribute('aria-expanded', 'false');
+  main.addEventListener('click', () => (isOpen ? shut() : open(null)));
+  bar.append(main);
+  const list = el('div', { className: 'species' });
 
   // One for each animal of the place that this world is set in.
   const build = (world) => {
-    bar.replaceChildren();
-    chips = [...biomeOf(world).animals, 'fish'].map((id) => SHOWN[id]).map((species) => {
-    const count = el('strong');
-    const button = el('button', { type: 'button', className: 'chip' }, el('i', { className: `dot ${markOf(species.id)}` }), el('span', { textContent: species.short ?? species.plural }), count);
-    button.setAttribute('aria-controls', panel.id);
-    button.addEventListener('click', () => open(openId === species.id ? null : species.id));
-    bar.append(button);
-    return { species, count, button };
+    rows = [...biomeOf(world).animals, 'fish'].map((id) => SHOWN[id]).map((species) => {
+      const count = el('strong');
+      const change = el('small');
+      const button = el('button', { type: 'button' }, el('i', { className: `dot ${markOf(species.id)}` }), el('span', { textContent: species.plural }), change, count);
+      button.addEventListener('click', () => { open(species.id); back.focus(); });
+      return { species, count, change, button };
     });
+    list.replaceChildren(...rows.map(({ button }) => button));
   };
 
   const title = el('h2');
   const next = el('button', { type: 'button', className: 'small' });
   next.addEventListener('click', () => onSelectSpecies(openId));
   const close = el('button', { type: 'button' });
-  setIcon(close, 'close', 'Close graph');
-  close.addEventListener('click', () => {
-    const { button } = chips.find(({ species }) => species.id === openId);
-    open(null);
-    button.focus();
-  });
+  setIcon(close, 'close', 'Close');
+  close.addEventListener('click', () => { shut(); main.focus(); });
+  const back = el('button', { type: 'button' });
+  setIcon(back, 'back', 'Back to all animals');
+  back.addEventListener('click', () => toList());
   const svg = shape('svg', { viewBox: `0 0 ${WIDTH} ${HEIGHT}`, preserveAspectRatio: 'none', tabindex: 0, role: 'img' });
   const line = shape('polyline', {});
   const cursor = shape('line', { y1: 0, y2: HEIGHT, class: 'cursor', visibility: 'hidden' });
@@ -69,13 +77,8 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   const table = el('table');
   const details = el('details', {}, el('summary', { textContent: 'Daily numbers, all animals' }), el('div', { className: 'scroll' }, table));
   details.addEventListener('toggle', drawTable);
-  panel.append(
-    el('div', { className: 'heading' }, title, close),
-    svg,
-    el('div', { className: 'readout' }, readout, peakLabel),
-    next,
-    details,
-  );
+  const graph = el('div', { className: 'graph' }, svg, el('div', { className: 'readout' }, readout, peakLabel), next, details);
+  panel.append(el('div', { className: 'heading' }, back, title, close), list, graph);
 
   svg.addEventListener('pointermove', (event) => {
     const box = svg.getBoundingClientRect();
@@ -91,30 +94,46 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     hover(Math.min(history.length - 1, Math.max(0, (hovered ?? history.length) + move)));
   });
   window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !openId || document.querySelector('dialog[open]')) return;
-    // One press closes one thing: the graph first, then God Mode.
+    if (event.key !== 'Escape' || !isOpen || document.querySelector('dialog[open]')) return;
+    // One press closes one thing: the graph, then the list, then God Mode.
     event.stopImmediatePropagation();
-    open(null);
+    if (openId) toList();
+    else shut();
   });
   window.addEventListener('resize', place);
 
   const xAt = (i) => (history.length > 1 ? (i / (history.length - 1)) * WIDTH : WIDTH);
 
+  // Without a species, the list of all of them.
   function open(id) {
+    isOpen = true;
     openId = id;
     hovered = null;
-    panel.hidden = !id;
-    for (const { species, button } of chips) button.setAttribute('aria-expanded', String(species.id === id));
+    panel.hidden = false;
+    list.hidden = Boolean(id);
+    graph.hidden = back.hidden = !id;
+    main.setAttribute('aria-expanded', 'true');
+    panel.scrollTop = 0;
     place();
     draw();
   }
+  function shut() {
+    isOpen = false;
+    openId = null;
+    panel.hidden = true;
+    main.setAttribute('aria-expanded', 'false');
+  }
+  function toList() {
+    const { button } = rows.find(({ species }) => species.id === openId);
+    open(null);
+    button.focus();
+  }
 
-  // Sits under the count that opened it, without leaving the window.
+  // Sits under its button, without leaving the window.
   function place() {
-    if (!openId) return;
-    const { button } = chips.find(({ species }) => species.id === openId);
+    if (!isOpen) return;
     const area = panel.parentElement.getBoundingClientRect();
-    const left = button.getBoundingClientRect().left - area.left;
+    const left = main.getBoundingClientRect().left - area.left;
     panel.style.left = `${Math.max(0, Math.min(left, area.width - panel.offsetWidth))}px`;
   }
 
@@ -139,15 +158,34 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
   function drawTable() {
     if (!details.open || !openId) return;
     const daily = history.filter((p) => (p.tick + 8) % 24 < 6).slice(-30).reverse();
-    const known = chips.filter(({ button }) => !button.hidden);
+    const known = rows.filter(({ button }) => !button.hidden);
     const head = el('tr', {}, el('th', { textContent: 'Day' }), ...known.map(({ species }) => el('th', { textContent: species.plural })));
     table.replaceChildren(head, ...daily.map((p) => el('tr', {},
       el('td', { textContent: Math.floor((p.tick + 8) / 24) + 1 }),
       ...known.map(({ species }) => el('td', { textContent: p[species.id] })))));
   }
 
+  // Fish are counted apart from the animals.
+  const animalsNow = () => rows.reduce((sum, { species }) => sum + (species.id === 'fish' ? 0 : counts[species.id]), 0);
+
+  function drawList() {
+    title.textContent = `${animalsNow()} animals`;
+    const { tick } = shown.clock;
+    // How each has changed since this time yesterday.
+    const before = history.findLast((p) => p.tick <= tick - 24);
+    for (const { species, count, change, button } of rows) {
+      const n = counts[species.id];
+      const by = before ? n - (before[species.id] ?? 0) : 0;
+      count.textContent = n;
+      change.textContent = n === 0 ? 'none left' : by ? `${by > 0 ? '+' : '−'}${Math.abs(by)}` : '';
+      button.classList.toggle('gone', n === 0);
+      button.title = `Show the ${species.plural.toLowerCase()} graph${n && by ? `. The number is the change in one day` : ''}`;
+    }
+  }
+
   function draw() {
-    if (!openId) return;
+    if (!isOpen) return;
+    if (!openId) { drawList(); return; }
     if (hovered !== null && hovered >= history.length) hovered = null;
     const species = SHOWN[openId];
     const values = history.map((p) => p[openId]);
@@ -166,7 +204,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
 
   return function update(world, population) {
     if (!shown || biomeOf(shown) !== biomeOf(world)) {
-      if (openId) open(null);
+      shut();
       build(world);
     }
     shown = world;
@@ -174,14 +212,11 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
     // End the line at this moment, including edits made while paused.
     const { tick } = world.clock;
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
-    for (const { species, count, button } of chips) {
-      const n = counts[species.id];
-      button.hidden = !isKnown(world, species.id, n);
-      count.textContent = n;
-      button.classList.toggle('gone', n === 0);
-      button.title = n ? `Show the ${species.plural.toLowerCase()} graph` : `No ${species.plural.toLowerCase()} left. Show the graph`;
-    }
-    bar.classList.toggle('many', chips.filter(({ button }) => !button.hidden).length > 6);
+    for (const { species, button } of rows) button.hidden = !isKnown(world, species.id, counts[species.id]);
+    const gone = rows.filter(({ species, button }) => !button.hidden && counts[species.id] === 0).map(({ species }) => species.plural.toLowerCase());
+    total.textContent = animalsNow();
+    main.classList.toggle('lost', gone.length > 0);
+    main.title = gone.length ? `None left: ${gone.join(', ')}. Show all animals` : 'Show all animals';
     if (openId && !isKnown(world, openId, counts[openId])) open(null);
     else draw();
   };

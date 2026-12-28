@@ -21,7 +21,7 @@ const HINTS = [
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
   { id: 'snow', text: 'In the snow, animals leave tracks and drink where the ice is open.', when: ({ world }) => isSnowing(world.weather) && world.weather.snow > 0.2 },
   { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.levels === null && world.weather.type === 'drought' },
-  { id: 'counts', text: 'Click a species in the top bar for its graph over time.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },
+  { id: 'counts', text: 'Click Animals in the top bar to see every species, then one of them for its graph.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },
   { id: 'blueprint', text: isTouch ? 'The layers button colours the map by grass, water, food and more.' : 'Press B to colour the map by grass, water, food and more.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.blueprint },
   { id: 'god', text: 'The pencil button lets you add animals, plant trees and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },
   { id: 'save', text: 'The disk button keeps a copy of your world that you can come back to.', when: ({ world }) => world.clock.day >= 5 },

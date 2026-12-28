@@ -165,7 +165,10 @@ function updatePanels() {
   $('name').textContent = world.name;
   $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
   const { weather } = world;
-  $('weather').textContent = `${seasonOf(day, world).name}, ${weatherName(weather).toLowerCase()}, ${Math.round(weather.temperature)} °C`;
+  // The words give way when the bar is full. The temperature always stays.
+  const [words, warmth] = $('weather').children;
+  words.textContent = `${seasonOf(day, world).name}, ${weatherName(weather).toLowerCase()},`;
+  warmth.textContent = ` ${Math.round(weather.temperature)} °C`;
   $('weather').title = $('weather').textContent;
   if (selectedId && !selected()) select(null);
   else showCard();
