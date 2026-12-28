@@ -251,7 +251,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     drawTable();
   }
 
-  return function update(world, population) {
+  function update(world, population) {
     if (!shown || biomeOf(shown) !== biomeOf(world)) {
       shut();
       build(world);
@@ -268,5 +268,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     main.title = gone.length ? `None left: ${gone.join(', ')}. Show all animals` : 'Show all animals';
     if (openId && !isKnown(world, openId, counts[openId])) open(null);
     else draw();
-  };
+  }
+  update.close = shut;
+  return update;
 }

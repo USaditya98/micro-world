@@ -22,6 +22,8 @@ import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createExplorer } from './ui/explorer.js';
 import { createTimeSettings } from './ui/time-settings.js';
+import { createTutorial } from './ui/tutorial.js';
+import { LESSONS } from './data/tutorial.js';
 import { createWalk } from './ui/walk.js';
 import { WALKER } from './data/walker.js';
 import { isInside } from './simulation/nests.js';
@@ -47,6 +49,11 @@ let backdrop = null;
 let startMenu;
 let timeSettings;
 let walk;
+let tutorial;
+// During the tutorial a practice world takes the place of the player's, which waits here.
+let waiting = null;
+let edits = 0, bought = 0;
+const PRACTICE_SEED = 5;
 // The speed to go back to after a walk.
 let speedBefore = 1;
 let explorer;
@@ -85,6 +92,8 @@ const narrow = window.matchMedia('(max-width: 700px)');
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
 async function save() {
+  // The practice world of the tutorial is never kept.
+  if (waiting) { unsaved = false; return; }
   const id = ++saveCount;
   clearTimeout(saveTimer);
   unsaved = false;
@@ -266,6 +275,73 @@ function drawStart(elapsed) {
   view.draw(accumulator / BACKDROP_STEP_MS, elapsedRunning, null);
 }
 
+function startLesson(id) {
+  waiting ??= { world, kept };
+  $('saves-button').disabled = true;
+  view.setMenu(false);
+  const { world: kind } = LESSONS.find((lesson) => lesson.id === id);
+  showWorld(kind === 'levels' ? generateLevels(PRACTICE_SEED) : generateWorld(PRACTICE_SEED, 'Practice Forest'));
+  clearView();
+  setRunning(true);
+  tutorial.begin(id);
+}
+
+// Gives the player their own world back, just as it was.
+function endPractice() {
+  if (!waiting) return;
+  tutorial.stop();
+  clearTimeout(saveTimer);
+  unsaved = false;
+  ({ world, kept } = waiting);
+  waiting = null;
+  $('saves-button').disabled = false;
+}
+
+// What the tutorial looks at to see whether a step is done.
+function lessonState() {
+  const { x, y, yaw, far } = view.centre, { place } = walk;
+  const pressed = (list) => document.querySelector(`${list} [aria-pressed="true"]`)?.textContent;
+  return {
+    x, y, yaw, far, running, following, edits, bought,
+    speed: world.speed,
+    selected: Boolean(selectedId),
+    ground: Boolean(soilCard.place),
+    list: !$('population').hidden,
+    graph: !$('population').hidden && !$('population').classList.contains('listing'),
+    dashboard: dashboard.on,
+    lines: [...document.querySelectorAll('#dashboard details, #dashboard .dash-row')].map((line) => Number(line.open ?? line.getAttribute('aria-expanded') === 'true')).join(''),
+    blueprint: blueprint.on,
+    layer: pressed('#blueprint .layers'),
+    god: godMode.on,
+    tab: pressed('#god-mode .tabs'),
+    wet: Boolean(world.weather.forced) && ['rain', 'storm'].includes(world.weather.type),
+    goal: !$('goal').hidden,
+    shop: pressed('#goal .care-tabs'),
+    picked: Boolean(care.picked),
+    walking: walk.on,
+    gaze: place.yaw,
+    atX: place.x,
+    atY: place.y,
+    pace: world.walker?.pace ?? 0,
+    jumping: walk.on && !place.grounded,
+    music: sound.isMuted('music'),
+    nature: sound.isMuted('weather'),
+  };
+}
+
+// Closes whatever is open over the land.
+function clearView() {
+  walk.stop();
+  godMode.toggle(false);
+  blueprint.toggle(false);
+  dashboard.toggle(false);
+  care.drop();
+  select(null);
+  soilCard.show(world, null);
+  updatePopulation.close();
+  showCard();
+}
+
 // The player's world waits, saved, while the start screen is open.
 function showBackdrop() {
   walk.stop();
@@ -277,9 +353,11 @@ function showBackdrop() {
     blueprint.toggle(false);
     dashboard.toggle(false);
     care.drop();
+    updatePopulation.close();
     select(null);
     setFollowing(false);
   }
+  endPractice();
   accumulator = 0;
   backdrop = createBackdrop();
   view.setWorld(backdrop);
@@ -345,7 +423,8 @@ function frame(now) {
   godMode.update(now);
   blueprint.update(now);
   dashboard.update(now);
-  hints.update(now, { running, busy: godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
+  tutorial.update(now);
+  hints.update(now, { running, busy: tutorial.on || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
   view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
   return undefined;
 }
@@ -390,6 +469,7 @@ function bindControls() {
     bar: $('care-bar'),
     view,
     onChange(ground) {
+      bought += 1;
       unsaved = true;
       kept = false;
       clearTimeout(saveTimer);
@@ -424,7 +504,7 @@ function bindControls() {
   });
   // The world waits while the menu is open.
   const openSaves = () => {
-    if (startMenu.isOpen || document.querySelector('dialog[open]')) return;
+    if (startMenu.isOpen || waiting || document.querySelector('dialog[open]')) return;
     walk.stop();
     resume = running;
     if (running) togglePlay();
@@ -449,7 +529,17 @@ function bindControls() {
   });
   explorer = createExplorer({ dialog: $('explorer') });
   timeSettings = createTimeSettings();
+  tutorial = createTutorial({
+    root: $('lesson'),
+    ring: $('ring'),
+    state: lessonState,
+    onLesson: startLesson,
+    onLeave: () => startMenu.open('tutorial'),
+    onRest: clearView,
+  });
   startMenu = createStartMenu({
+    tutorial,
+    onLesson(id) { showSound(); startLesson(id); },
     timeSettings,
     onExplore: () => explorer.open(),
     hints,
@@ -497,6 +587,7 @@ function bindControls() {
     canvas: $('world'),
     view,
     onEdited({ ground }) {
+      edits += 1;
       if (ground) view.groundEdited();
       dashboard.changed();
       updatePanels();

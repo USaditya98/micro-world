@@ -669,18 +669,21 @@ export function createRenderer(canvas, { onLightning }) {
   }
 
   // Finds the animal drawn closest to a point on the canvas, within reach.
-  function pick(clientX, clientY, reach = touch ? 40 : 32) {
+  function pick(clientX, clientY, reach = touch ? 28 : 16) {
     const box = canvas.getBoundingClientRect();
-    let found = null;
+    let found = null, nearest = 1;
+    // Close animals are large on the screen, so there is more of them to hit.
+    const tall = camera.projectionMatrix.elements[5] * box.height / 2 * 0.45;
     for (const [id, { position }] of [...herd.entries(), ...fishView.entries()]) {
       projected.copy(position);
       projected.y += 0.25;
+      const room = Math.max(reach, tall / projected.distanceTo(camera.position));
       projected.project(camera);
       if (Math.abs(projected.z) > 1) continue;
       const dx = box.left + (projected.x + 1) / 2 * box.width - clientX;
       const dy = box.top + (1 - projected.y) / 2 * box.height - clientY;
-      const d = Math.hypot(dx, dy);
-      if (d < reach) { reach = d; found = id; }
+      const d = Math.hypot(dx, dy) / room;
+      if (d < nearest) { nearest = d; found = id; }
     }
     return found;
   }
@@ -778,7 +781,7 @@ export function createRenderer(canvas, { onLightning }) {
     ahead: animalAhead,
     trunks: trunksNow,
     // Where the camera looks, and which way.
-    get centre() { return { x: controls.target.x + world.size / 2, y: controls.target.z + world.size / 2, yaw: Math.atan2(controls.target.x - camera.position.x, camera.position.z - controls.target.z) }; },
+    get centre() { return { x: controls.target.x + world.size / 2, y: controls.target.z + world.size / 2, yaw: Math.atan2(controls.target.x - camera.position.x, camera.position.z - controls.target.z), far: camera.position.distanceTo(controls.target) }; },
     draw,
     setFollowing,
     // How much of the bottom of the screen is hidden, in dots.

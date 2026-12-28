@@ -45,7 +45,7 @@ function describeBiome({ name, place, about, weather, seasons, animals, fish, tr
 
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore }) {
+export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore, tutorial, onLesson }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
@@ -94,12 +94,36 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
       button('Start Game', () => chooseMode(home, (mode, biome) => (summary() ? confirmReplace(() => pickAgain(mode), () => create(mode, biome)) : create(mode, biome))), { primary: !current }),
       proceed,
       button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create))),
+      button('Tutorial', lessons, { hint: learnt() }),
       button('Explore Animals', onExplore, { hint: 'Every species up close in 3D, with facts' }),
       button('Settings', settings),
     ];
     if (problem) content.push(text(problem, 'menu-problem'));
     show('home', content);
   }
+  const learnt = () => {
+    const list = tutorial.lessons(), count = list.filter((lesson) => lesson.done).length;
+    return count === list.length ? 'All lessons finished' : count ? `${count} of ${list.length} lessons finished` : `Learn by playing, in ${list.length} short lessons`;
+  };
+
+  // Lessons use a practice world, so the player's own is never in danger.
+  function lessons() {
+    const list = tutorial.lessons(), next = list.find((lesson) => !lesson.done);
+    show('tutorial', [
+      heading('Tutorial'),
+      text('You practise in a separate forest. Your own world is not changed.'),
+      ...list.map(({ id, name, about, done }, i) => {
+        const node = button(`${i + 1}. ${name}`, () => leave(() => onLesson(id)), { hint: about, primary: id === next?.id });
+        if (done) {
+          node.classList.add('finished');
+          node.setAttribute('aria-label', `${name}, finished. ${about}`);
+        }
+        return node;
+      }),
+      button('Back', home),
+    ], home);
+  }
+
   // Back from the question whether to replace the world, to where it was asked.
   const askThenCreate = (mode, biome) => confirmReplace(() => pickAgain(mode), () => create(mode, biome));
   const chooseModeAgain = () => chooseMode(home, askThenCreate);
@@ -262,7 +286,7 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
       onShow();
       home();
     },
-    open: () => change(() => { problem = ''; setOpen(true); onShow(); home(); }),
+    open: (page) => change(() => { problem = ''; setOpen(true); onShow(); if (page === 'tutorial') lessons(); else home(); }),
     update() { listen.classList.toggle('gone', sound.isPlaying || (sound.isMuted('music') && sound.isMuted('weather'))); },
   };
 }

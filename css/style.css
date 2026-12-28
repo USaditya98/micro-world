@@ -625,3 +625,43 @@ body.walking #world { touch-action: none; }
   body.walking #cards #animal { position: fixed; top: calc(64px + env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: auto; bottom: auto; width: 220px; max-height: none; }
   body.walking #about, body.walking #traits { display: none; }
 }
+
+/* The tutorial: a card with one step at a time, and a frame around what it is about. */
+#lesson { position: fixed; z-index: 6; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(440px, calc(100vw - 24px)); padding: 10px 12px 12px 16px; border: 1px solid #5b9690; box-shadow: 0 6px 24px rgb(0 0 0 / 0.25); }
+#lesson .heading { position: static; margin: 0; padding: 0; background: none; }
+#lesson .heading .icon { width: 36px; min-height: 36px; }
+#lesson .meter { margin: 2px 4px 10px 0; }
+.lesson-text { min-height: 2.8em; padding-right: 4px; font-size: 15px; }
+.lesson-text.good { color: var(--accent); font-weight: 700; }
+.lesson-foot { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.lesson-count { flex: 1; color: var(--muted); font-size: 13px; }
+.lesson-foot button { min-height: 38px; padding: 0 16px; background: var(--raised); }
+.lesson-foot button.primary { background: var(--accent); color: #2b2412; }
+#ring { position: fixed; z-index: 6; border: 3px solid var(--accent); border-radius: 14px; pointer-events: none; animation: ring 1.4s ease-in-out infinite; }
+@keyframes ring { 50% { box-shadow: 0 0 0 6px rgb(242 189 75 / 0.3); } }
+body.walking #lesson { bottom: calc(72px + env(safe-area-inset-bottom)); }
+body.learning #cards #care-bar { bottom: 215px; }
+.choice.finished span::after { content: ' ✓'; color: #a5d86e; }
+#start[data-view="tutorial"] .menu-view { gap: 6px; }
+#start[data-view="tutorial"] .wordmark { margin-bottom: 14px; font-size: clamp(26px, 5vh, 38px); }
+#start[data-view="tutorial"] .word { display: inline-block; margin-right: 0.25em; }
+@media (max-width: 700px) {
+  /* Above the cards, which open from below. */
+  #lesson, body.walking #lesson { top: calc(118px + env(safe-area-inset-top)); bottom: auto; padding: 6px 8px 8px 14px; }
+  body.walking #lesson { top: calc(62px + env(safe-area-inset-top)); }
+  #lesson .lesson-text { min-height: 0; font-size: 14px; }
+  #lesson .meter { margin-bottom: 6px; }
+  .lesson-foot { margin-top: 4px; }
+  .lesson-foot button { min-height: 40px; }
+  body.learning #cards #care-bar { bottom: 8px; }
+  body.learning.walking #cards #animal { top: calc(250px + env(safe-area-inset-top)); }
+}
+@media (max-height: 480px) {
+  #lesson, body.walking #lesson { bottom: calc(8px + env(safe-area-inset-bottom)); padding-block: 4px 8px; }
+  #lesson .lesson-text { min-height: 0; font-size: 14px; }
+  #lesson .meter { margin-bottom: 4px; }
+  .lesson-foot { margin-top: 2px; }
+  body.walking #lesson { top: max(12px, env(safe-area-inset-top)); bottom: auto; left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; width: min(400px, calc(100vw - 320px)); }
+  body.learning #cards #care-bar { bottom: 150px; }
+}
+@media (prefers-reduced-motion: reduce) { #ring { animation: none; } }

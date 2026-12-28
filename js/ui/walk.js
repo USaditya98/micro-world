@@ -1,6 +1,6 @@
 import { WALKER } from '../data/walker.js';
 import { setWalker } from '../simulation/walker.js';
-import { nearestWalkable } from '../world/grid.js';
+import { isWalkable, nearestWalkable } from '../world/grid.js';
 import { setIcon } from './icons.js';
 import { isTouch } from './touch.js';
 
@@ -134,11 +134,20 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     Promise.resolve(canvas.requestPointerLock()).catch(() => {});
   };
 
+  // The closest place with some room around it, so that no walk begins with a face full of leaves.
+  function clearing(near) {
+    const trunks = view.trunks(), spots = [];
+    for (let dy = -7; dy <= 7; dy++) for (let dx = -7; dx <= 7; dx++) spots.push({ x: near.x + dx, y: near.y + dy, far: Math.hypot(dx, dy) });
+    const open = ({ x, y }) => isWalkable(world, x, y) && (footing(x + 0.5, y + 0.5)?.deep === 0) && trunks.every((trunk) => Math.hypot(trunk.x - x - 0.5, trunk.y - y - 0.5) > 2.2);
+    return spots.sort((a, b) => a.far - b.far).find(open) ?? near;
+  }
+
   function start(next, from) {
     if (on) return;
     world = next;
-    const at = nearestWalkable(world, { x: Math.floor(from.x), y: Math.floor(from.y) });
-    if (!at) return;
+    const near = nearestWalkable(world, { x: Math.floor(from.x), y: Math.floor(from.y) });
+    if (!near) return;
+    const at = clearing(near);
     on = true;
     held.clear();
     stick = swipe = drag = seen = observed = null;
