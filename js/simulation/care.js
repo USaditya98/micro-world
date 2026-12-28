@@ -5,6 +5,7 @@ import { LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { brushCells, createEditor } from '../world/editor.js';
 import { canBeAt, cellAt, inside, mainland } from '../world/grid.js';
+import { putOut } from './fire.js';
 import { stockFish } from './fish.js';
 import { stateOf } from './management.js';
 import { addWork, levelOf } from './levels.js';
@@ -54,6 +55,7 @@ function release(world, rng, id, x, y) {
 function water(world, x, y) {
   const land = brushCells(world, x, y, WATER_REACH).map((p) => cellAt(world, p.x, p.y)).filter((cell) => cell.type === 'soil');
   if (!land.length) return 'There is no soil here to water.';
+  putOut(world, brushCells(world, x, y, WATER_REACH));
   for (const cell of land) {
     cell.moisture = Math.min(1, cell.moisture + 0.4);
     cell.grass = Math.min(Math.max(cell.grass, cell.grassMax), cell.grass + 0.25);

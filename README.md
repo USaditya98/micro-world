@@ -22,6 +22,9 @@ Then open http://localhost:5173. There is no build step, and `npm install` is no
 
 - The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
 - **Levels** start on a 20 by 20 map with only rabbits, and you manage it. Every kind of animal has a healthy range: too many fall ill, and too few hold up the goal. Droughts, storms and bitter cold are announced three days ahead and need watering, trees or hay by then. Losing three hearts restarts the goal. Care points come in every day, more for each kind within its range, and the shop sells animals, tree species, land care and more land, opening level by level. A kind that dies out must be researched before it can come back. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels.
+- **Wildfires** can start in hot, dry weather, mostly in summer droughts. They spread slowly through dry grass and trees, stop at water, rock and rain, and leave ash that makes the soil richer and the grass grow back faster. Watering puts them out
+- **Crows**, vultures or ravens gather on dead animals, and hungry foxes and wolves eat them too, mostly in winter
+- **Every animal is a little different** in size, shade and temperament. Antlers grow with age, and old animals turn grey
 - **Free Play** starts as empty land with grass and water. Everything else is brought in with God Mode.
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click **Animals** in the top bar for a list of every species and their graphs

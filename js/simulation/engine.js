@@ -5,6 +5,7 @@ import { isLand } from '../world/grid.js';
 import { updateAtmosphere } from './atmosphere.js';
 import { updateBehaviour } from './animals.js';
 import { dailyPoints } from './care.js';
+import { updateFire } from './fire.js';
 import { growGrass } from './grass.js';
 import { updateLevels } from './levels.js';
 import { manage } from './management.js';
@@ -13,6 +14,7 @@ import { isDependent, updateNests } from './nests.js';
 import { updateFish } from './fish.js';
 import { census, countPopulation } from './organism.js';
 import { updateRunoff } from './runoff.js';
+import { updateCrows } from './scavenge.js';
 import { decomposeBodies, updateSoil } from './soil.js';
 import { isAlive, updateTrees } from './trees.js';
 import { updateWater } from './water.js';
@@ -54,6 +56,7 @@ export function tick(world, report = () => {}) {
   updateAtmosphere(world);
   updateRunoff(world);
   growGrass(world, report);
+  updateFire(ctx);
   // Cells crossed during this tick, which the renderer animates between.
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
 
@@ -71,6 +74,7 @@ export function tick(world, report = () => {}) {
   updateNests(world);
   updateFish(world, rng, report);
 
+  updateCrows(world, report);
   decomposeBodies(world);
   updateSoil(world);
   updateTrees(world, rng, report);

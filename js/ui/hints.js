@@ -19,6 +19,8 @@ const HINTS = [
   { id: 'dashboard', text: isTouch ? 'The chart button shows how the whole ecosystem is doing.' : 'Press D to see how the whole ecosystem is doing.', when: ({ world }) => world.clock.tick > 40, done: (s) => s.dashboard },
   { id: 'hungry', text: 'Many animals are hungry. Blueprint Mode shows where the grass is.', when: ({ world }) => { const alive = world.organisms.filter((o) => o.alive); return alive.length > 10 && alive.filter((o) => o.hunger > 75).length > alive.length * 0.25; } },
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
+  { id: 'fire', text: 'A wildfire is burning. Water and wet ground stop it, and the ash it leaves feeds new growth.', when: ({ world }) => Boolean(world.fire) },
+  { id: 'crows', text: 'Birds are circling over a dead animal. They clean it up before it rots away.', when: ({ world }) => world.organisms.some((o) => o.crows) },
   { id: 'snow', text: 'In the snow, animals leave tracks and drink where the ice is open.', when: ({ world }) => isSnowing(world.weather) && world.weather.snow > 0.2 },
   { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.levels === null && world.weather.type === 'drought' },
   { id: 'counts', text: 'Click Animals in the top bar to see every species, then one of them for its graph.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },

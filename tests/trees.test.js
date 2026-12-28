@@ -49,6 +49,7 @@ test('trees pass through every stage, and fast kinds grow first', () => {
 
 test('drought wears trees down, and rain brings them back', () => {
   const { world, tree } = meadow('oak', { age: 0.3, growth: 1 });
+  world.fireRest = 1000; // No dry lightning on the only tree.
   run(world, 24 * 3);
   const before = tree.health;
   forceWeather(world, 'drought');

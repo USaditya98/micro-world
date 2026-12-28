@@ -45,6 +45,7 @@ function newsText({ type, id }) {
     case 'hurt': return `The ${TROUBLES[id].name.toLowerCase()} found the land unprepared. Animals died.`;
     case 'sick': return `There were too many ${kin(id)}, and many died of sickness.`;
     case 'gone': return `The ${kin(id)} have died out. Research them to bring them back.`;
+    case 'fire': return 'A wildfire has started. Water the flames to put them out.';
     case 'found': return `Research is done. You can bring ${kin(id)} back now.`;
     default: return 'You lost all your hearts. The goal starts again, and half your points are gone.';
   }

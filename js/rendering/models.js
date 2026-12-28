@@ -3,14 +3,45 @@ import * as THREE from 'three';
 export const ball = (r, sx = 1, sy = 1, sz = 1) => new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz);
 export const cone = (r, h, sides = 4) => new THREE.ConeGeometry(r, h, sides);
 
+// One skin stretched over rings along a spine: [y, z, half width, half height] each.
+export function loft(rings, sides = 8) {
+  const points = rings.map(([y, z, w, h], i) => {
+    const [y0, z0] = rings[Math.max(0, i - 1)], [y1, z1] = rings[Math.min(rings.length - 1, i + 1)];
+    const length = Math.hypot(y1 - y0, z1 - z0) || 1, ty = (y1 - y0) / length, tz = (z1 - z0) / length;
+    return Array.from({ length: sides }, (_, k) => {
+      const turn = ((k + 0.5) / sides) * Math.PI * 2, up = Math.sin(turn) * h;
+      return [Math.cos(turn) * w, y + up * tz, z - up * ty];
+    });
+  });
+  const faces = [];
+  const end = ([y, z]) => [0, y, z];
+  for (let k = 0; k < sides; k++) {
+    const next = (k + 1) % sides;
+    for (let i = 0; i < rings.length - 1; i++) {
+      const [p, q] = [points[i], points[i + 1]];
+      faces.push(p[k], p[next], q[next], p[k], q[next], q[k]);
+    }
+    faces.push(end(rings[0]), points[0][next], points[0][k], end(rings.at(-1)), points.at(-1)[k], points.at(-1)[next]);
+  }
+  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
+}
+
 // Joins coloured parts into one mesh, so a whole body costs a single draw call.
+// A colour can also be a function of where a face is and which way it faces.
 export function merge(parts) {
   const positions = [], colors = [];
+  const at = new THREE.Vector3(), facing = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (const [geometry, hex, x, y, z] of parts) {
     const flat = (geometry.index ? geometry.toNonIndexed() : geometry).translate(x, y, z);
-    const color = new THREE.Color(hex);
+    const paint = typeof hex === 'function';
+    const color = new THREE.Color(paint ? '#ffffff' : hex);
     const vertices = flat.getAttribute('position').array;
     for (let i = 0; i < vertices.length; i += 3) {
+      if (paint && i % 9 === 0) {
+        a.fromArray(vertices, i); b.fromArray(vertices, i + 3); c.fromArray(vertices, i + 6);
+        at.copy(a).add(b).add(c).divideScalar(3);
+        color.set(hex(at, facing.copy(b).sub(a).cross(c.sub(a)).normalize()));
+      }
       positions.push(vertices[i], vertices[i + 1], vertices[i + 2]);
       colors.push(color.r, color.g, color.b);
     }
@@ -56,11 +87,12 @@ export function stepLegs(legs, { walk, run, rest, gait }, reach, folded) {
 // pose function. That is told how far the animal is into each thing it can do, from 0
 // to 1: walk, run, fly, rest, down (head lowered) and stalk. gait counts its strides; the herd copies the posed rig once per animal.
 // Colours and proportions can be changed, for the relatives of each animal that live in
-// other parts of the world. See native-models.js.
-export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DARK = '#2b211c', NAPE = null, TIPS = null, ear: long = 1, size = 0.55, markerAt = 0.95 } = {}) {
+// other parts of the world: see native-models.js. build replaces the parts of a body, and is
+// how the animals of the home forest get theirs: see home-models.js.
+export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DARK = '#2b211c', NAPE = null, TIPS = null, ear: long = 1, size = 0.55, markerAt = 0.95, build = {} } = {}) {
   const root = new THREE.Object3D();
   const both = (make) => [-1, 1].flatMap(make);
-  const body = bone(root, 0, 0, 0, [
+  const body = bone(root, 0, 0, 0, build.body ?? [
     [ball(0.26, 0.85, 0.9, 1.2), FUR, 0, 0.29, -0.06],
     [ball(0.2, 0.85, 0.9, 1), FUR, 0, 0.3, 0.17],
     [ball(0.1), PALE, 0, 0.33, -0.39],
@@ -70,7 +102,7 @@ export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DA
       [ball(0.055, 0.9, 1.6, 1), PALE, s * 0.09, 0.09, 0.27],
     ]),
   ]);
-  const head = bone(body, 0, 0.46, 0.28, [
+  const head = bone(body, 0, 0.46, 0.28, build.head ?? [
     [ball(0.17, 0.9, 0.95, 1.1), FUR, 0, 0.04, 0.05],
     [ball(0.085, 1.1, 0.8, 1), PALE, 0, -0.03, 0.19],
     [ball(0.025), PINK, 0, 0.01, 0.275],
@@ -107,12 +139,10 @@ export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DA
   };
 }
 
-const fox = () => canine();
-
 // Dogs, and cats too: those have round ears, a short face and a tail like a rope.
 export function canine({
   COAT = '#d8672c', PALE = '#fbeedd', DARK = '#33241f', LEG = '#33241f', TIPS = DARK, NOSE = DARK, TAIL = null, size = 0.8, markerAt = 1.15, longer = 1, brush = 1,
-  bulk = 1, muzzle = 0.26, ear = 1, ears = 'point', tail: tailed = 'brush', thick = 1, tuft = null, mane = null, saddle = null, stripes = null, spots = null,
+  bulk = 1, muzzle = 0.26, ear = 1, ears = 'point', tail: tailed = 'brush', thick = 1, tuft = null, mane = null, saddle = null, stripes = null, spots = null, build = {},
 } = {}) {
   const cat = tailed === 'rope';
   const marks = [];
@@ -125,13 +155,13 @@ export function canine({
   }
   const stand = 0.08 + 0.36 * longer;
   const root = new THREE.Object3D();
-  const body = bone(root, 0, stand, 0, [
+  const body = bone(root, 0, stand, 0, build.body ?? [
     [ball(0.22, 0.8 * bulk, 0.88 * bulk, 1.75), COAT, 0, 0, -0.06],
     [ball(0.19, 0.85 * bulk, bulk, 1), COAT, 0, 0.03, 0.24],
     [ball(0.14, 0.85, 1.1, 0.8), PALE, 0, -0.03, 0.34],
     ...marks,
   ]);
-  const head = bone(body, 0, 0.2, 0.42, [
+  const head = bone(body, 0, 0.2, 0.42, build.head ?? [
     [ball(0.18, 1, 0.85, 0.95), COAT, 0, 0.02, 0.04],
     ...(cat ? [[ball(0.095, 1.1, 0.8, 0.6 + muzzle), PALE, 0, -0.045, 0.17]] : [[cone(0.1, muzzle, 5).rotateX(Math.PI / 2), PALE, 0, -0.03, 0.12 + muzzle / 2]]),
     [ball(cat ? 0.026 : 0.032), NOSE, 0, cat ? -0.015 : -0.03, cat ? 0.215 + muzzle * 0.08 : 0.125 + muzzle],
@@ -144,7 +174,7 @@ export function canine({
         : [[cone(0.075 * Math.min(1.5, ear), 0.2 * ear), COAT, s * 0.11 * (ear > 1.5 ? 1.15 : 1), 0.1 + 0.1 * ear, 0], [cone(0.045 * Math.min(1.5, ear), 0.1 * ear), TIPS, s * 0.11 * (ear > 1.5 ? 1.15 : 1), ear > 1.5 ? 0.3 : 0.1 + 0.165 * ear, ear > 1.5 ? 0.035 : 0]]),
     ]),
   ]);
-  const tail = bone(body, 0, 0.04, -0.4, cat ? [
+  const tail = bone(body, 0, 0.04, -0.4, build.tail ?? (cat ? [
     [new THREE.CylinderGeometry(0.03 * thick, 0.036 * thick, 0.5, 6).rotateX(-Math.PI / 2), COAT, 0, 0, -0.25],
     [ball(0.036 * thick, 1, 1, 2), tuft ?? stripes ?? (spots && COAT !== spots ? COAT : DARK), 0, 0, -0.52],
     ...(stripes || spots ? [0.18, 0.3, 0.42].map((z) => [new THREE.CylinderGeometry(0.035 * thick, 0.035 * thick, 0.035, 6).rotateX(Math.PI / 2), stripes ?? spots, 0, 0, -z]) : []),
@@ -152,8 +182,8 @@ export function canine({
   ] : [
     [ball(0.13, 0.85 * brush, 0.85 * brush, 2 * brush), COAT, 0, 0, -0.24 * brush],
     [ball(0.09, 0.85 * brush, 0.85 * brush, 1.5), TAIL ?? (brush < 1 ? DARK : PALE), 0, 0, -0.47 * brush],
-  ]);
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.1, -0.08, end * 0.24, [
+  ]));
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.1, -0.08, end * 0.24, build.leg?.(end > 0) ?? [
     [new THREE.CylinderGeometry(0.05 * (cat ? 1.2 * bulk : 1), 0.035 * (cat ? 1.35 : 1), 0.36 * longer, 5), LEG ?? COAT, 0, -0.18 * longer, 0],
   ]));
   return {
@@ -182,11 +212,11 @@ export function canine({
 
 export function deer({
   COAT = '#a8693f', PALE = '#efdcc0', DARK = '#2e211b', HORN = '#d9c3a0', TAIL = PALE, SIDE = null, size = 0.95, markerAt = 1.95, stout = 1,
-  horns = 'branched', bothHorned = false, mane = null, stripes = null, tusks = false,
+  horns = 'branched', bothHorned = false, mane = null, stripes = null, tusks = false, build = {},
 } = {}) {
   const bands = stripes ? [-0.4, -0.31, -0.22, -0.13, -0.04, 0.05, 0.14, 0.24, 0.33].map((z) => [ball(0.245 * stout * Math.sqrt(1 - ((z + 0.03) / 0.52) ** 2), 0.84, 0.95, 0.09), stripes, 0, z > 0.18 ? 0.05 : 0.01, z]) : [];
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.78, 0, [
+  const body = bone(root, 0, 0.78, 0, build.body ?? [
     [ball(0.25, 0.8 * stout, 0.9 * stout, 1.65), COAT, 0, 0, -0.06],
     [ball(0.22, 0.85 * stout, 1.05, 1), COAT, 0, 0.03, 0.26],
     [ball(0.17, 0.8, 0.6, 1.6), PALE, 0, -0.12, -0.02],
@@ -195,7 +225,7 @@ export function deer({
     ...(SIDE ? [-1, 1].map((s) => [ball(0.1, 0.3, 0.5, 3), SIDE, s * 0.17, -0.055, -0.04]) : []),
   ]);
   // The neck carries the head down to graze.
-  const neck = bone(body, 0, 0.1, 0.36, [
+  const neck = bone(body, 0, 0.1, 0.36, build.neck ?? [
     [new THREE.CylinderGeometry(0.08, 0.13, 0.46, 6).rotateX(0.35), COAT, 0, 0.18, 0.06],
     [ball(0.13, 0.85, 0.85, 1.25), COAT, 0, 0.42, 0.18],
     [ball(0.08, 0.9, 0.8, 1.3), PALE, 0, 0.375, 0.32],
@@ -208,10 +238,12 @@ export function deer({
     ...(mane ? [0.06, 0.18, 0.3, 0.42].map((y, i) => [ball(0.09, stripes ? 0.35 : 1.25, 1, 0.9), mane, 0, y + (stripes ? 0.06 : -0.02), (stripes ? -0.09 : 0.02) + i * 0.045]) : []),
     ...(stripes ? [0.06, 0.15, 0.24, 0.33].map((y) => [new THREE.CylinderGeometry(0.12 - y * 0.09, 0.128 - y * 0.09, 0.035, 6).rotateX(0.35), stripes, 0, y, 0.02 + y * 0.35]) : []),
   ]);
-  const antler = (s, x, y, z, length, lean, pitch) => [
-    new THREE.CylinderGeometry(0.012, 0.022, length, 4).translate(0, length / 2, 0).rotateZ(-s * lean).rotateX(pitch), HORN, s * x, y, z,
+  const antler = (s, x, y, z, length, lean, pitch, thick = 1) => [
+    new THREE.CylinderGeometry(0.012 * thick, 0.022 * thick, length, 4).translate(0, length / 2, 0).rotateZ(-s * lean).rotateX(pitch), HORN, s * x, y, z,
   ];
   const HORNS = {
+    // A main beam that bends upwards, with four points on it.
+    stag: (s) => [antler(s, 0.05, 0, 0, 0.24, 0.8, -0.45, 1.35), antler(s, 0.215, 0.14, -0.07, 0.34, 0.12, -0.05, 1.2), antler(s, 0.08, 0.03, 0, 0.17, 0.25, 0.95), antler(s, 0.2, 0.13, -0.06, 0.18, 0.3, 0.75), antler(s, 0.225, 0.27, -0.08, 0.17, 0.75, 0.3), antler(s, 0.24, 0.35, -0.08, 0.15, -0.5, 0.2)],
     spikes: (s) => [antler(s, 0.05, 0, 0, 0.2, 0.2, -0.3), antler(s, 0.08, 0.1, -0.03, 0.08, 0.1, 0.7)],
     lyre: (s) => [antler(s, 0.045, 0, 0, 0.2, 0.4, -0.55), antler(s, 0.115, 0.15, -0.09, 0.18, -0.15, 0.05)],
     tall: (s) => [antler(s, 0.05, 0, 0, 0.4, 0.5, -0.5), antler(s, 0.23, 0.3, -0.18, 0.36, -0.1, 0.45), antler(s, 0.06, 0.02, 0.03, 0.2, 0.2, 1.1), antler(s, 0.26, 0.45, -0.1, 0.18, 0.5, 0.2), antler(s, 0.24, 0.38, -0.14, 0.16, 0.5, -0.5)],
@@ -221,7 +253,7 @@ export function deer({
     antler(s, 0.12, 0.12, -0.03, 0.2, -0.1, 0.6),
     antler(s, 0.18, 0.22, -0.05, 0.18, 0.1, 0.4),
   ]));
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.12, -0.12, end * 0.28, [
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.12, -0.12, end * 0.28, build.leg?.(end > 0) ?? [
     [new THREE.CylinderGeometry(0.055, 0.032, 0.6, 5), COAT, 0, -0.3, 0],
     ...(stripes ? [0.12, 0.24, 0.36, 0.48].map((y) => [new THREE.CylinderGeometry(0.056 - y * 0.035, 0.055 - y * 0.035, 0.04, 5), stripes, 0, -y, 0]) : []),
     [new THREE.CylinderGeometry(0.036, 0.04, 0.07, 5), DARK, 0, -0.625, 0],
@@ -236,7 +268,7 @@ export function deer({
       const calm = (1 - walk) * (1 - down) * (1 - rest);
       const beat = Math.sin(TURN * gait);
       // Nothing can be scaled to exactly zero.
-      antlers.scale.setScalar(antlered || bothHorned ? 1 : 0.0001);
+      antlers.scale.setScalar(bothHorned ? 1 : Math.max(antlered, 0.0001));
       body.position.y = mix(0.78, 0.27, rest);
       body.rotation.x = 0.12 * down + beat * mix(0.015, 0.12, run) * walk;
       body.scale.y = 1 + Math.sin(time * 1.6) * 0.014 * (1 - walk);
@@ -250,9 +282,9 @@ export function deer({
 }
 
 // eagle: a bare face with a hooked beak and a crest, in place of an owl's round one.
-export function owl({ BROWN = '#8d6e58', WING = '#725744', PALE = '#f0e3cd', DARK = '#241c18', BEAK = '#e0a13c', EYES = null, tufts = 1, eagle = false, crest = 0, size = 0.62 } = {}) {
+export function owl({ BROWN = '#8d6e58', WING = '#725744', PALE = '#f0e3cd', DARK = '#241c18', BEAK = '#e0a13c', EYES = null, tufts = 1, eagle = false, crest = 0, size = 0.62, build = {} } = {}) {
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.3, 0, [
+  const body = bone(root, 0, 0.3, 0, build.body ?? [
     [ball(0.2, 0.95, 1.3, 0.9), BROWN, 0, 0, 0],
     [ball(0.16, 0.9, 1.25, 0.6), PALE, 0, -0.02, 0.1],
     [ball(0.13, 0.8, 0.35, 1.3), WING, 0, -0.2, -0.16],
@@ -301,10 +333,10 @@ export function owl({ BROWN = '#8d6e58', WING = '#725744', PALE = '#f0e3cd', DAR
 }
 
 // tail: bushy, a rope for monkeys, ringed for red pandas, or none for koalas.
-export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', FACE = null, BELLY = PALE, BACK = null, TIP = PALE, EARS = FUR, NOSE = null, tail: tailed = 'bushy', ear = 1, size = 0.62, markerAt = 0.85 } = {}) {
+export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', FACE = null, BELLY = PALE, BACK = null, TIP = PALE, EARS = FUR, NOSE = null, tail: tailed = 'bushy', ear = 1, size = 0.62, markerAt = 0.85, build = {} } = {}) {
   const sharp = tailed === 'bushy';
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.2, 0, [
+  const body = bone(root, 0, 0.2, 0, build.body ?? [
     [ball(0.17, 0.8, 0.95, 1.25), FUR, 0, 0, -0.02],
     [ball(0.11, 0.8, 1, 0.9), BELLY, 0, -0.02, 0.12],
     ...(BACK ? [[ball(0.15, 0.82, 0.9, 1.3), BACK, 0, 0.035, -0.04]] : []),
@@ -313,7 +345,7 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
       [ball(0.04, 0.8, 1.6, 0.9), FUR, s * 0.07, -0.12, 0.14],
     ]),
   ]);
-  const head = bone(body, 0, 0.17, 0.2, [
+  const head = bone(body, 0, 0.17, 0.2, build.head ?? [
     [ball(0.12, 0.9, 0.95, 1.1), FUR, 0, 0, 0.02],
     [ball(0.055), PALE, 0, -0.035, 0.12],
     ...(FACE ? [[ball(0.095, 0.95, 0.9, 0.6), FACE, 0, 0, 0.09]] : []),
@@ -329,7 +361,7 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
     ringed: () => [0, 1, 2, 3, 4, 5].map((i) => [ball(0.085 - i * 0.004, 1, 0.75, 1), i % 2 ? '#e2a878' : FUR, 0, 0.04 + i * 0.075, -0.06 - i * 0.035]),
     none: () => [[ball(0.04), FUR, 0, 0, 0.02]],
   };
-  const tail = bone(body, 0, 0.02, -0.2, TAILS[tailed ?? 'none']?.() ?? [
+  const tail = bone(body, 0, 0.02, -0.2, build.tail ?? TAILS[tailed ?? 'none']?.() ?? [
     [ball(0.12, 0.7, 1.5, 0.85), FUR, 0, 0.16, -0.07],
     [ball(0.13, 0.75, 1.1, 0.9), FUR, 0, 0.36, -0.04],
     [ball(0.09, 0.7, 0.8, 0.9), TIP, 0, 0.46, 0.04],
@@ -353,16 +385,16 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
 // long: the neck, longer for geese.
 export function duck({
   BODY = '#8f8272', HEAD = '#2f7a4d', BREAST = '#7a4a34', PALE = '#efe9dc', BILL = '#e3a72f', DARK = '#1e1a18', RING = PALE, NECK = HEAD, TIP = null, CAP = null, EYE = null,
-  WING = '#7b7061', FLASH = '#3a63a8', long = 1, size = 0.75,
+  WING = '#7b7061', FLASH = '#3a63a8', long = 1, size = 0.75, build = {},
 } = {}) {
   const top = 0.2 * long;
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.13, 0, [
+  const body = bone(root, 0, 0.13, 0, build.body ?? [
     [ball(0.2, 0.85, 0.72, 1.4), BODY, 0, 0, -0.02],
     [ball(0.14, 0.95, 0.85, 0.9), BREAST, 0, 0.01, 0.18],
     [cone(0.09, 0.2).rotateX(-1.25), PALE, 0, 0.07, -0.32],
   ]);
-  const head = bone(body, 0, 0.1, 0.22, [
+  const head = bone(body, 0, 0.1, 0.22, build.head ?? [
     [new THREE.CylinderGeometry(0.045, 0.065, top, 6), NECK, 0, top - 0.12 * (1 + (long - 1) * 0.8), 0],
     [ball(0.09, 0.9, 0.95, 1.15), HEAD, 0, top, 0.03],
     [new THREE.CylinderGeometry(0.052, 0.05, 0.03, 6), RING, 0, 0.03, 0],
@@ -392,7 +424,7 @@ export function duck({
 
 // horn: how long, 0 for none, or a ram's curl.
 export function goat({
-  COAT = '#ebe6da', SHADE = '#cfc6b4', DARK = '#3a332d', HORN = '#6d6154', size = 0.9, markerAt = 1.55, horn = 1, beard = true, saddle = null, ruff = null, collar = null, mask = null, snout = false,
+  COAT = '#ebe6da', SHADE = '#cfc6b4', DARK = '#3a332d', HORN = '#6d6154', size = 0.9, markerAt = 1.55, horn = 1, beard = true, saddle = null, ruff = null, collar = null, mask = null, snout = false, build = {},
 } = {}) {
   const sweep = (s) => {
     if (!horn) return [];
@@ -404,7 +436,7 @@ export function goat({
     ];
   };
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.62, 0, [
+  const body = bone(root, 0, 0.62, 0, build.body ?? [
     [ball(0.27, 0.85, 0.95, 1.5), COAT, 0, 0, -0.04],
     [ball(0.24, 0.9, 1.1, 0.95), COAT, 0, 0.05, 0.24],
     [ball(0.2, 0.85, 0.6, 1.5), SHADE, 0, -0.16, 0],
@@ -413,7 +445,7 @@ export function goat({
     ...(ruff ? [[ball(0.27, 1, 1.15, 0.8), ruff, 0, 0.04, 0.27]] : []),
     ...(collar ? [[ball(0.262, 0.95, 1.08, 0.2), collar, 0, 0.06, 0.32]] : []),
   ]);
-  const neck = bone(body, 0, 0.14, 0.34, [
+  const neck = bone(body, 0, 0.14, 0.34, build.neck ? [...build.neck, ...[-1, 1].flatMap(sweep)] : [
     [new THREE.CylinderGeometry(0.1, 0.16, 0.34, 6).rotateX(0.5), COAT, 0, 0.12, 0.05],
     [ball(0.125, 0.85, 0.9, 1.35), COAT, 0, 0.29, 0.17],
     [ball(0.07, 0.9, 0.8, 1), SHADE, 0, 0.25, 0.32],
@@ -427,7 +459,7 @@ export function goat({
       ...sweep(s),
     ]),
   ]);
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.13, -0.14, end * 0.25, [
+  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.13, -0.14, end * 0.25, build.leg?.(end > 0) ?? [
     [new THREE.CylinderGeometry(0.075, 0.042, 0.42, 5), COAT, 0, -0.21, 0],
     [new THREE.CylinderGeometry(0.044, 0.05, 0.07, 5), DARK, 0, -0.445, 0],
   ]));
@@ -445,8 +477,3 @@ export function goat({
     },
   };
 }
-
-// Built like a fox, but larger, longer in the leg and grey.
-const wolf = () => canine({ COAT: '#7f858c', PALE: '#d6d3cb', DARK: '#33353a', LEG: '#8d9196', size: 1.12, markerAt: 1.15, longer: 1.28, brush: 0.72 });
-
-export const MODELS = { rabbit, deer, fox, owl, squirrel, duck, goat, wolf };

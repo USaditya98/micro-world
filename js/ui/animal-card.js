@@ -1,3 +1,5 @@
+import { scavengersOf } from '../data/scavengers.js';
+import { oldness, traitOf } from '../simulation/traits.js';
 import { FISH } from '../data/fish.js';
 import { NESTS } from '../data/nests.js';
 import { withArticle } from '../data/natives.js';
@@ -43,6 +45,7 @@ const CAUSES = {
   oxygen: 'Died from too little oxygen',
   heat: 'Died because the water was too warm',
   cold: 'Died of cold',
+  fire: 'Died in a wildfire',
   sick: 'Fell ill because its kind was too crowded',
   storm: 'Died in a great storm',
   hot: 'Died of heat',
@@ -90,14 +93,15 @@ function homeOf(world, animal) {
 export function updateAnimalCard(animal, world) {
   if (animal.speciesId in FISH) return updateFishCard(animal);
   $('animal-name').textContent = SPECIES[animal.speciesId].name;
-  $('state').textContent = animal.alive ? STATES[animal.state] : CAUSES[animal.cause];
-  const stage = isAdult(animal) ? '' : ', young';
+  $('state').textContent = !animal.alive ? CAUSES[animal.cause] : animal.state === 'flee' && world.fire ? 'Running for its life' : STATES[animal.state];
+  const stage = !isAdult(animal) ? ', young' : oldness(animal) > 0 ? ', old' : '';
+  const trait = traitOf(animal);
   const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
-  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}`;
+  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}${trait.name ? `. ${trait.name}: ${trait.about}` : ''}`;
   $('animal-stats').hidden = !animal.alive;
   if (!animal.alive) {
     const left = Math.max(1, Math.round((animal.remains / bodyOf(animal)) * 100));
-    $('about').textContent = `Feeding the soil. ${left}% of the body is left.`;
+    $('about').textContent = `${animal.crows ? `${scavengersOf(world).name} are feeding on it` : 'Feeding the soil'}. ${left}% of the body is left.`;
     return undefined;
   }
   // Owls never need to drink.

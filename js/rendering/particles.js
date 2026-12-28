@@ -110,7 +110,7 @@ export function createParticles({ detail }) {
           add(cell.type === 'sand' ? 'sand' : 'dust', x, surfaceHeight(world, x + half, z + half) + 0.08, z, { vy: 0.18, size: 0.35, grow: 0.5, solid: 0.2, drift: 3, life: 1.6 + Math.random() });
         }
       }
-      fire = fires.length ? Math.min(3, fire + dt * 9) : 0;
+      fire = fires.length ? Math.min(3, fire + dt * Math.min(34, 8 + fires.length)) : 0;
       for (; fire >= 1; fire -= 1) {
         const from = fires[Math.floor(Math.random() * fires.length)];
         add('smoke', from.x + spread(0.12), from.y + from.height * (0.35 + Math.random() * 0.6), from.z + spread(0.12), { vy: 0.85 + Math.random() * 0.4, size: 0.45, grow: 0.42, solid: 0.42, drift: 1.6, life: 3.5 + Math.random() * 2 });

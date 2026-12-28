@@ -12,6 +12,8 @@ import { createHeatmap } from './heatmap.js';
 import { createHerd } from './herd.js';
 import { isSnowing, lightOf } from '../simulation/weather.js';
 import { createGrass, createMushrooms, createRocks, fadeRocks, tintPlants } from './plants.js';
+import { createCrows } from './crows.js';
+import { createFlames } from './flames.js';
 import { createLightning } from './lightning.js';
 import { createNestView } from './nests.js';
 import { createParticles } from './particles.js';
@@ -134,7 +136,9 @@ export function createRenderer(canvas, { onLightning }) {
   // Fewer dots and birds on phones.
   const particles = createParticles({ detail: touch ? 0.5 : 1 });
   const songbirds = createSongbirds({ detail: touch ? 0.5 : 1 });
-  scene.add(particles.points, songbirds.group);
+  const crows = createCrows();
+  const flames = createFlames();
+  scene.add(particles.points, songbirds.group, crows.group, flames.group);
   const air = createAir({ detail: touch ? 0.6 : 1 });
   scene.add(air.group);
   const sunWay = new THREE.Vector3();
@@ -207,7 +211,7 @@ export function createRenderer(canvas, { onLightning }) {
   // Every hour: a bolt comes down on a tree that was struck in the last one.
   function showStrikes() {
     for (const { tree, x, y, z, height } of trees.smouldering()) {
-      if (struck.has(tree)) continue;
+      if (tree.cause !== 'lightning' || struck.has(tree)) continue;
       struck.add(tree);
       lightning.hit({ x, y: y + height * 0.6, z });
     }
@@ -219,7 +223,7 @@ export function createRenderer(canvas, { onLightning }) {
 
   // Small plants and weather would hide the colours of Blueprint Mode.
   function showDetails() {
-    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, drips.points, particles.points, songbirds.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
     heatmap.mesh.visible = blueprint;
   }
 
@@ -259,6 +263,8 @@ export function createRenderer(canvas, { onLightning }) {
     drips.clear();
     particles.clear();
     songbirds.reset();
+    crows.reset(world);
+    flames.update(world);
     struck = new WeakSet(trees.smouldering().map(({ tree }) => tree));
     water.reset();
     air.reset();
@@ -458,12 +464,15 @@ export function createRenderer(canvas, { onLightning }) {
       const dt = sky.passed ?? 0;
       contact.tread(herd.walkers(), dt);
       songbirds.group.visible = !calm.matches;
+      crows.group.visible = !calm.matches;
+      flames.animate(time, dt, calm.matches, night);
       if (!calm.matches) {
         songbirds.update(world, trees, dt, time, { wind: wind.strength, night, near: controls.target });
+        crows.update(world, dt, time);
         lit.copy(sun.color).multiplyScalar(sun.intensity * 0.22);
         const glow = ambient.intensity * 0.24;
         lit.r += glow; lit.g += glow; lit.b += glow;
-        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: trees.smouldering(), pollen: !menu });
+        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu });
       }
     }
     showMist();
@@ -483,7 +492,7 @@ export function createRenderer(canvas, { onLightning }) {
       grass.lookFrom(camera.position.distanceTo(controls.target));
     }
     if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
-      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, air.group, brush, marker, heatmap.mesh]);
+      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh]);
     }
     // Not during reflections, which leave out some of what casts a shadow.
     sun.shadow.needsUpdate = pace.frame % (pace.average > 20 ? 3 : 2) === 0;
@@ -669,6 +678,6 @@ export function createRenderer(canvas, { onLightning }) {
     paintHeatmap,
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { updateLand(world); terrain.update(); grass.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
+    refreshPlants: () => { updateLand(world); terrain.update(); grass.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
   };
 }

@@ -145,7 +145,8 @@ header {
 .chain th { padding: 2px 4px; color: var(--muted); font-size: 12px; font-weight: 400; text-align: left; }
 .chain td { padding: 5px 4px; border-top: 1px solid var(--line); }
 .chain-note { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
-.care .locked b { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+.care .locked b { color: var(--muted); font-size: 11.5px; font-weight: 400; white-space: nowrap; }
+.animal > button.locked:first-child { grid-template-columns: 20px minmax(0, 1fr) auto; gap: 3px; padding: 0 6px; font-size: 12.5px; }
 #cards #care-bar { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(460px, 100%); padding: 6px 6px 6px 16px; border: 1px solid #5b9690; }
 #care-bar.problem p { color: var(--accent); }
 #care-bar .icon { flex: none; }

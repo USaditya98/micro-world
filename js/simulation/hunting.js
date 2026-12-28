@@ -4,6 +4,7 @@ import { approach, fly, runFrom } from './movement.js';
 import { isInside } from './nests.js';
 import { clamp, die } from './needs.js';
 import { isAdult } from './organism.js';
+import { stepsFor, traitOf } from './traits.js';
 import { isSheltered } from './trees.js';
 
 function hunts(predator, animal) {
@@ -20,7 +21,7 @@ export function nearestThreat(ctx, animal) {
     const d = distance(animal, other);
     // A predator that is not hunting only matters up close, or prey could never
     // drink or graze with one in the area.
-    const alarm = other.state === 'hunt' ? threatRadius : 1;
+    const alarm = other.state === 'hunt' ? threatRadius + (traitOf(animal).alarm ?? 0) : 1;
     if (d <= alarm && (!threat || d < distance(animal, threat))) threat = other;
   }
   return threat;
@@ -47,7 +48,7 @@ export function flee(ctx, animal, threat) {
     if (water) fly(animal, water, species.fleeSpeed);
     return;
   }
-  runFrom(ctx.world, animal, threat, SPECIES[animal.speciesId].fleeSpeed);
+  runFrom(ctx.world, animal, threat, stepsFor(animal, SPECIES[animal.speciesId].fleeSpeed));
 }
 
 // Up a tree or out on the water, nothing on foot can get at it.
@@ -71,10 +72,10 @@ export function hunt(ctx, predator) {
   }
   if (!prey) return false;
   predator.state = 'hunt';
-  if (!approach(ctx.world, predator, prey, species.huntSpeed, species.perception * 2)) return predator.trail.length > 1;
+  if (!approach(ctx.world, predator, prey, stepsFor(predator, species.huntSpeed), species.perception * 2)) return predator.trail.length > 1;
 
   // A weak predator is a worse hunter.
-  const condition = 0.6 + 0.4 * (predator.health / 100);
+  const condition = (0.6 + 0.4 * (predator.health / 100)) * (traitOf(predator).catching ?? 1);
   if (ctx.rng.next() < species.catchChance * condition) {
     die(ctx, prey, predator.speciesId);
     ctx.population[prey.speciesId] -= 1;

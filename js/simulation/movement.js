@@ -1,12 +1,13 @@
 import { SPECIES } from '../data/species.js';
 import { distance, findPath, isWalkable, walkableNeighbours } from '../world/grid.js';
 import { clamp } from './needs.js';
+import { traitOf } from './traits.js';
 
 function step(animal, to) {
   animal.x = to.x;
   animal.y = to.y;
   animal.trail.push({ x: to.x, y: to.y });
-  animal.energy = clamp(animal.energy - SPECIES[animal.speciesId].energyPerStep);
+  animal.energy = clamp(animal.energy - SPECIES[animal.speciesId].energyPerStep * (traitOf(animal).effort ?? 1));
 }
 
 // An exhausted animal can still move, but only slowly.

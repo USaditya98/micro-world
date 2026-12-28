@@ -186,7 +186,7 @@ function updatePanels() {
   care.update(world);
   // Fast time drops back when trouble is announced or a heart is lost, so there is time to act.
   const { trouble, hearts, news } = world.levels?.care ?? {};
-  const next = `${world.seed}:${trouble?.day ?? ''}:${news && ['hurt', 'sick', 'gone', 'lost'].includes(news.type) ? news.day : ''}:${hearts}`;
+  const next = `${world.seed}:${trouble?.day ?? ''}:${news && ['hurt', 'sick', 'gone', 'lost', 'fire'].includes(news.type) ? news.day : ''}:${hearts}`;
   if (next !== alarm) {
     const same = alarm?.startsWith(`${world.seed}:`);
     alarm = next;

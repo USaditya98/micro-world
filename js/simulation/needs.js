@@ -3,6 +3,7 @@ import { CLIMATE } from '../data/climate.js';
 import { SOIL } from '../data/soil.js';
 import { BODY, SPECIES } from '../data/species.js';
 import { LIFE } from '../data/nests.js';
+import { traitOf } from './traits.js';
 import { exposure } from './nests.js';
 import { isAdult } from './organism.js';
 import { bodyOf, dropWaste } from './soil.js';
@@ -29,10 +30,11 @@ export function updateNeeds(ctx, animal) {
   dropWaste(ctx.world, animal, animal.hunger - before);
   animal.thirst = clamp(animal.thirst + species.thirstRate * effort * heat);
 
-  if (animal.hunger >= 100) animal.health = clamp(animal.health - BODY.starveDamage);
-  if (animal.thirst >= 100) animal.health = clamp(animal.health - BODY.thirstDamage);
+  const harm = traitOf(animal).harm ?? 1;
+  if (animal.hunger >= 100) animal.health = clamp(animal.health - BODY.starveDamage * harm);
+  if (animal.thirst >= 100) animal.health = clamp(animal.health - BODY.thirstDamage * harm);
   const weather = exposure(ctx.world, animal);
-  if (weather) animal.health = clamp(animal.health - Math.abs(weather) * LIFE.harm * (isAdult(animal) ? 1 : 2));
+  if (weather) animal.health = clamp(animal.health - Math.abs(weather) * LIFE.harm * harm * (isAdult(animal) ? 1 : 2));
   if (animal.health > 0 && animal.hunger < 70 && animal.thirst < 70) animal.health = clamp(animal.health + BODY.healRate);
 
   if (animal.health <= 0) die(ctx, animal, animal.thirst >= 100 ? 'thirst' : animal.hunger >= 100 ? 'hunger' : weather > 0 ? 'hot' : 'cold');

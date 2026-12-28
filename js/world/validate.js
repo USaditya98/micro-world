@@ -65,6 +65,8 @@ export function isValidWorld(w) {
       && finite(w.forest.warmth, w.forest.light, w.forest.storm)
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))
       && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
+      && (w.fire === undefined || (finite(w.fire.burnt, w.fire.limit) && w.fire.cells.every(([i, hours]) => Number.isInteger(i) && i >= 0 && i < w.cells.length && finite(hours))))
+      && w.cells.every((cell) => finite(cell.ash ?? 0)) && finite(w.fireRest ?? 0)
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)
       && w.organisms.every((o) => isValidAnimal(w, o))

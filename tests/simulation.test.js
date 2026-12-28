@@ -1,3 +1,4 @@
+import { traitOf } from '../js/simulation/traits.js';
 import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -33,7 +34,7 @@ test('animals stay where they can be, keep to their speed and respect every limi
       const { fleeSpeed = 0, huntSpeed = 0, speed } = SPECIES[o.speciesId];
       seen.add(o.state);
       assert.ok(canBeAt(world, SPECIES[o.speciesId], o.x, o.y));
-      if (before.has(o.id) && !pushed) assert.ok(distance(o, before.get(o.id)) <= Math.max(speed, fleeSpeed, huntSpeed));
+      if (before.has(o.id) && !pushed) assert.ok(distance(o, before.get(o.id)) <= Math.max(speed, fleeSpeed, huntSpeed) + (traitOf(o).extraStep ? 1 : 0));
       for (const key of ['health', 'energy', 'hunger', 'thirst']) assert.ok(o[key] >= 0 && o[key] <= 100);
     }
     for (const s of HOME.animals.map((id) => SPECIES[id])) assert.ok(alive(world, s.id).length <= s.maxPopulation);

@@ -228,7 +228,7 @@ export function createTrees(world) {
           const { tree } = view;
           draw(view, layer, k);
           color.copy(bark);
-          if (tree.cause === 'lightning') color.lerp(CHARRED, 0.85);
+          if (tree.cause === 'lightning' || tree.cause === 'fire') color.lerp(CHARRED, 0.85);
           else if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
           layer.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
           const dry = Math.min(1, Math.max(0, (70 - tree.health) / 50));
@@ -302,8 +302,8 @@ export function createTrees(world) {
       const { shape } = sortOf(view.tree);
       return [[view.x, view.z, Math.max(0.5, shape.reach * view.goal.size * 1.25), 0.12 + 0.22 * view.goal.leaves], [view.x, view.z, 0.25 + 0.3 * view.goal.size, 0.4]];
     }),
-    // Trees that lightning struck within the last day.
-    smouldering: () => [...views.values()].filter(({ tree }) => tree.cause === 'lightning' && tree.dead <= 25).map((view) => ({ tree: view.tree, x: view.x, y: view.h, z: view.z, height: sortOf(view.tree).shape.perch * view.size })),
+    // Trees that lightning struck or fire killed within the last day.
+    smouldering: () => [...views.values()].filter(({ tree }) => (tree.cause === 'lightning' || tree.cause === 'fire') && tree.dead <= 25).map((view) => ({ tree: view.tree, x: view.x, y: view.h, z: view.z, height: sortOf(view.tree).shape.perch * view.size })),
     // A branch to sit on, near some place if there is one.
     branch(near, reach) {
       let found = null;

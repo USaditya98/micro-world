@@ -5,8 +5,9 @@ import { SPECIES } from '../data/species.js';
 import { bodyOf } from '../simulation/soil.js';
 import { isInside } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
+import { oldness, ownNumber } from '../simulation/traits.js';
 import { cellAt, isIce, isWet } from '../world/grid.js';
-import { MODELS } from './models.js';
+import { MODELS } from './home-models.js';
 import { NATIVE_MODELS } from './native-models.js';
 import { FOREST } from '../data/trees.js';
 import { perchOf } from './trees.js';
@@ -27,6 +28,17 @@ const FOLLOWS = 7, CHANGES = 6, TURNS = 9;
 // States that look like another one.
 const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt', swim: 'idle' };
 
+// Old coats turn grey. A colour can only be multiplied, so each part gets the tint that
+// takes its own average colour most of the way to grey.
+function greyOf(geometry) {
+  const colours = geometry.attributes.color, mean = [0, 0, 0];
+  if (!colours) return new THREE.Color(1, 1, 1);
+  for (let i = 0; i < colours.count; i++) for (let k = 0; k < 3; k++) mean[k] += colours.array[i * colours.itemSize + k] / colours.count;
+  const grey = (mean[0] * 0.3 + mean[1] * 0.55 + mean[2] * 0.15) * 1.25 + 0.06;
+  return new THREE.Color(...mean.map((v) => Math.min(3, grey / Math.max(0.02, v))));
+}
+const tint = new THREE.Color();
+
 // Draws every animal. Each species has one rig that is posed for each animal in
 // turn and copied into instanced meshes, so draw calls do not grow with numbers.
 // onRun is told where a running animal's feet come down.
@@ -46,7 +58,7 @@ export function createHerd(world, tracks, { onRun }) {
       mesh.castShadow = true;
       mesh.frustumCulled = false;
       group.add(mesh);
-      parts.push({ node, mesh });
+      parts.push({ node, mesh, grey: greyOf(node.userData.geometry) });
     });
     model.root.rotation.order = 'YXZ';
     kinds[id] = { model, parts, capacity, count: 0 };
@@ -70,6 +82,7 @@ export function createHerd(world, tracks, { onRun }) {
       for (const { mesh } of kind.parts) {
         mesh.count = kind.count;
         mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
       }
     }
     for (const [id, entry] of seen) if (entry.frame !== frame) seen.delete(id);
@@ -80,7 +93,7 @@ export function createHerd(world, tracks, { onRun }) {
     if (!entry) {
       const h = hash(animal.id);
       // A small personal offset keeps animals sharing a cell apart.
-      entry = { heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3(), lift: null, x: null, y: null, gait: h, pace: 0, pitch: 0, roll: 0, tread: 0, does: null };
+      entry = { own: ownNumber(animal.id), heading: h * 6.28, phase: h * 40, dx: Math.cos(h * 50) * 0.22, dy: Math.sin(h * 50) * 0.22, position: new THREE.Vector3(), lift: null, x: null, y: null, gait: h, pace: 0, pitch: 0, roll: 0, tread: 0, does: null };
       seen.set(animal.id, entry);
     }
     entry.frame = frame;
@@ -187,10 +200,17 @@ export function createHerd(world, tracks, { onRun }) {
     const left = animal.alive ? 1 : 0.45 + 0.55 * Math.min(1, animal.remains / bodyOf(animal));
     if (!animal.alive) root.position.y += 0.12 * model.size * left;
     root.rotation.set(animal.alive ? entry.pitch : 0, entry.heading, animal.alive ? entry.roll : Math.PI / 2);
-    root.scale.setScalar(model.size * (0.45 + 0.55 * grown) * left);
-    model.pose({ ...does, gait: entry.gait, antlered: animal.sex === 'male' && isAdult(animal), time: time + entry.phase });
+    // No two are quite the same size or shade, and the old are a little thinner.
+    const age = oldness(animal);
+    const size = model.size * (0.45 + 0.55 * grown) * (0.94 + entry.own * 0.12) * left;
+    root.scale.set(size * (1 - age * 0.12), size * (1 - age * 0.04), size);
+    model.pose({ ...does, gait: entry.gait, antlered: animal.sex === 'male' && isAdult(animal) ? Math.min(1, 0.35 + 0.65 * (animal.age / SPECIES[animal.speciesId].maturity - 1)) : 0, time: time + entry.phase });
     root.updateMatrixWorld(true);
-    for (const { node, mesh } of kind.parts) mesh.setMatrixAt(kind.count, node.matrixWorld);
+    const shade = 0.9 + ((entry.own * 7) % 1) * 0.2;
+    for (const { node, mesh, grey } of kind.parts) {
+      mesh.setMatrixAt(kind.count, node.matrixWorld);
+      mesh.setColorAt(kind.count, tint.setRGB(1, 1, 1).lerp(grey, age * 0.75).multiplyScalar(shade));
+    }
     kind.count += 1;
   }
 

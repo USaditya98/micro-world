@@ -14,6 +14,7 @@ const FOREST_COLORS = {
   richSoil: color('#6a4730'),
   poorSoil: color('#b3946a'),
   litter: color('#6f5236'),
+  ash: color('#262322'),
   sand: color('#e3cd96'),
   rock: color('#8f9490'),
   water: color('#d6c08c'),
@@ -208,6 +209,7 @@ export function createTerrain(world) {
         if (dry > 0 && !isDamp(world, i)) c.lerp(COLORS.straw, dry * 0.75);
       }
       if (cell.type === 'soil') c.lerp(COLORS.litter, Math.min(0.4, cell.litter * 2.5));
+      if (cell.ash) c.lerp(COLORS.ash, Math.min(0.88, cell.ash * 1.1));
       const peak = Math.min(1, Math.max(0, (cell.elevation - line) / 1.3)) * (slopes[k] > LAND.cliff ? 0.55 : 0.95);
       if (cell.type !== 'water') c.lerp(COLORS.snow, Math.max(snow, peak));
       c.convertLinearToSRGB();

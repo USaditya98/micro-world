@@ -1,23 +1,27 @@
 import { felt } from '../data/biomes.js';
 import { LIFE } from '../data/nests.js';
+import { CARRION } from '../data/scavengers.js';
 import { BODY, GRASS, SPECIES } from '../data/species.js';
 import { FOREST } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, isRunningNear, isWet } from '../world/grid.js';
+import { escapeFire } from './fire.js';
 import { flee, hunt, nearestThreat } from './hunting.js';
 import { fly, runFrom, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
 import { exposure, growUp, guard, isBuilt, isDefended, isSleepTime, makeHome, nestOf, rangeOf, sleepAtHome, takeCover, tendYoung } from './nests.js';
 import { seekMate } from './reproduction.js';
+import { scavenge } from './scavenge.js';
 import { isShelter, isSheltered } from './trees.js';
 import { isSevere } from './weather.js';
 
-// Priorities: escape, feed as young, drink or eat (whichever is more urgent), tend
+// Priorities: escape fire and hunters, feed as young, drink or eat (whichever is more urgent), tend
 // young, breed, sleep, shelter, build a home, guard it, wander.
 export function updateBehaviour(ctx, animal) {
   const { world } = ctx;
   const species = SPECIES[animal.speciesId];
 
+  if (escapeFire(ctx, animal)) return undefined;
   const threat = nearestThreat(ctx, animal);
   if (threat) return takeCover(ctx, animal, threat) || flee(ctx, animal, threat);
   if (animal.beatenBy) {
@@ -225,7 +229,8 @@ function drift(world, animal, species, rng) {
 
 function feed(ctx, animal, species) {
   if (species.diet.prey.length) {
-    return animal.hunger >= species.hungryAt && hunt(ctx, animal);
+    if (animal.hunger < species.hungryAt) return false;
+    return (animal.hunger >= CARRION.starving && scavenge(ctx, animal)) || hunt(ctx, animal) || scavenge(ctx, animal);
   }
   if (species.diet.nuts) return forageNuts(ctx, animal, species);
   if (species.diet.weed) return dabble(ctx, animal, species);

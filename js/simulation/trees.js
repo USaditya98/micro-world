@@ -126,7 +126,7 @@ export function leavesPath(world, x, y) {
   return runs <= 1;
 }
 
-function die(world, tree, cause, report) {
+export function fellTree(world, tree, cause, report) {
   tree.dead = 1;
   tree.cause = cause;
   tree.grew = 0;
@@ -140,7 +140,8 @@ function exchange(world, x, y, amount) {
 }
 
 function sprout(world, cell, x, y, tree, rng, report) {
-  if (rng.next() < FOREST.seedLoss) { cell.tree = null; return; }
+  // Few seed eaters come to burnt ground.
+  if (rng.next() < FOREST.seedLoss * (cell.ash ? 0.3 : 1)) { cell.tree = null; return; }
   if (world.forest.warmth < 0.6 || tree.age < FOREST.sproutDays * 24) return;
   if (conditionsFor(world, x, y, tree.kind).score < FOREST.seedNeeds * 0.8) return;
   tree.growth = 0.02;
@@ -179,12 +180,12 @@ function grow(world, x, y, tree, rng, report, occupied) {
   if (shaky && forest.storm >= 2 && tree.growth >= FOREST.mature && rng.next() < FOREST.blownDown * species.frailty) {
     // It lies on the ground at once, instead of standing dead first.
     tree.wood = FOREST.falls;
-    return die(world, tree, 'storm', report);
+    return fellTree(world, tree, 'storm', report);
   }
-  if (tree.age >= tree.lifespan) return die(world, tree, 'age', report);
+  if (tree.age >= tree.lifespan) return fellTree(world, tree, 'age', report);
   if (tree.health < FOREST.dying && rng.next() < FOREST.dyingChance * (1 - tree.health / FOREST.dying) + 0.02) {
     const { lacks } = conditionsFor(world, x, y, tree.kind, height);
-    return die(world, tree, tree.disease > 0.3 ? 'disease' : lacks, report);
+    return fellTree(world, tree, tree.disease > 0.3 ? 'disease' : lacks, report);
   }
 
   const active = species.evergreen ? 0.35 + 0.65 * leafage('oak', clock) : leafage(tree.kind, clock);
@@ -192,7 +193,7 @@ function grow(world, x, y, tree, rng, report, occupied) {
   if (tree.growth < FOREST.blocks && tree.growth + growth >= FOREST.blocks) {
     // It waits while an animal stands there, and is trampled where a path runs.
     if (occupied(x, y)) growth = 0;
-    else if (!leavesPath(world, x, y)) return die(world, tree, 'trampled', report);
+    else if (!leavesPath(world, x, y)) return fellTree(world, tree, 'trampled', report);
     else world.forestChanged = true;
   }
   tree.grew = growth;
@@ -234,6 +235,17 @@ function shed(world, cell, tree) {
   if (evergreen || seasonOf(world.clock.day, world).id === 'autumn') cell.litter += leafFall * 24 * tree.growth * (tree.health / 100);
 }
 
+// One of the tallest grown trees that suit, or null.
+export function tallestTree(world, chance, suits = () => true) {
+  let tallest = null, most = 0;
+  world.cells.forEach((cell, i) => {
+    if (!isAlive(cell.tree) || cell.tree.growth < FOREST.mature || !isLand(world, i) || !suits(i)) return;
+    const reach = (cell.elevation + heightOf(cell.tree)) * (0.6 + 0.4 * chance.next());
+    if (reach > most) { most = reach; tallest = i; }
+  });
+  return tallest;
+}
+
 // Lightning strikes one of the tallest trees now and then. The choice comes from the hour
 // itself, so that it changes nothing else that is left to chance.
 function strike(world, report) {
@@ -249,7 +261,7 @@ function strike(world, report) {
     const reach = (cell.elevation + heightOf(cell.tree)) * (0.6 + 0.4 * chance.next());
     if (reach > most) { most = reach; tallest = cell.tree; }
   });
-  if (tallest && roll < FOREST.struck * Math.min(1, standing / FOREST.strikeForest)) die(world, tallest, 'lightning', report);
+  if (tallest && roll < FOREST.struck * Math.min(1, standing / FOREST.strikeForest)) fellTree(world, tallest, 'lightning', report);
 }
 
 // Every tree lives through one day at a time. The days are spread over the hours,

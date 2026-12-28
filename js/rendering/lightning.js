@@ -56,7 +56,7 @@ export function createLightning() {
   // each flash was, from 0 (overhead) to 1.
   function update(dt, stormy, { still, camera, middle, radius, strike }) {
     left = Math.max(0, left - dt);
-    if (stormy && dt > 0) {
+    if ((stormy || aimed) && dt > 0) {
       next -= dt;
       if (next <= 0 || aimed) {
         next = 6 + Math.random() * 13;

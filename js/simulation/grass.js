@@ -1,5 +1,6 @@
 import { felt } from '../data/biomes.js';
 import { CLIMATE } from '../data/climate.js';
+import { FIRE } from '../data/fire.js';
 import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
 import { GRASS } from '../data/species.js';
@@ -42,7 +43,7 @@ export function growGrass(world, report = () => {}) {
     if (energy === 0 || cell.grass >= most) continue;
     const moisture = Math.min(1, cell.moisture * water + cell.soak * RAIN.holds);
     const room = 1 - cell.grass / most;
-    const wanted = energy * moisture * cell.nutrients * (cell.grass + GRASS.roots) * (0.25 + room);
+    const wanted = energy * moisture * cell.nutrients * (cell.grass + GRASS.roots) * (0.25 + room) * (cell.ash ? 1 + cell.ash * FIRE.flush : 1);
     const grown = Math.min(wanted, most - cell.grass, cell.nutrients / SOIL.uptake);
     cell.grass += grown;
     totalGrown += grown;
