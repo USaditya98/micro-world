@@ -23,6 +23,7 @@ const HINTS = [
   { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.levels === null && world.weather.type === 'drought' },
   { id: 'counts', text: 'Click Animals in the top bar to see every species, then one of them for its graph.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },
   { id: 'blueprint', text: isTouch ? 'The layers button colours the map by grass, water, food and more.' : 'Press B to colour the map by grass, water, food and more.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.blueprint },
+  { id: 'care', text: 'Spend care points on the goal card. The more kinds of animal do well, the more you earn each day.', when: ({ world }) => Boolean(world.levels?.care) && world.clock.tick > 8, done: ({ world }) => Object.keys(world.levels?.care?.done ?? {}).length > 0 },
   { id: 'god', text: 'The pencil button lets you add animals, plant trees and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },
   { id: 'save', text: 'The disk button keeps a copy of your world that you can come back to.', when: ({ world }) => world.clock.day >= 5 },
   { id: 'soil', text: 'Droppings, leaves and bodies feed the soil, and mushrooms work fastest where it is warm and damp.', when: ({ world }) => world.clock.day >= 7 },

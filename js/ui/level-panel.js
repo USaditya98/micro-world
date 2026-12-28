@@ -1,7 +1,9 @@
 import { wording } from './touch.js';
+import { WORKS } from '../data/care.js';
+import { canPay, nextLandCost } from '../simulation/care.js';
 import { EXPANSIONS, LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
-import { availableSpots, goalOf, goalTarget, habitatOf, isLastLevel, lastLevel } from '../simulation/levels.js';
+import { availableSpots, goalOf, goalTarget, habitatOf, isLastLevel, lastLevel, worksLeft } from '../simulation/levels.js';
 import { landSize } from '../world/grid.js';
 import { countPopulation } from '../simulation/organism.js';
 import { setIcon } from './icons.js';
@@ -15,6 +17,15 @@ const el = (tag, props = {}, ...children) => {
 const plural = (id) => SPECIES[id].plural.toLowerCase();
 const listed = (words) => (words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`);
 
+// The works a goal asks for, ticked off as they are done.
+function tasksOf(world, goal) {
+  const left = new Map(worksLeft(world, goal));
+  return world.levels.care ? Object.entries(goal.works ?? {}).map(([id, count]) => {
+    const { verb, one, many } = WORKS[id], done = count - (left.get(id) ?? 0);
+    return { text: `${verb} ${count} ${count === 1 ? one : many}: ${done} of ${count}`, met: done === count };
+  }) : [];
+}
+
 function describe(goal) {
   if (goal.births) return `Have ${goal.count} ${goal.births === 'deer' ? 'fawns' : `baby ${plural(goal.births)}`} born.`;
   const kept = Object.entries(goal.keep);
@@ -24,6 +35,14 @@ function describe(goal) {
 
 function advice(world, goal) {
   const counts = countPopulation(world);
+  const { care, number, ready } = world.levels;
+  if (care) {
+    const asked = goal.births ? [goal.births] : Object.keys(goal.keep);
+    const missing = asked.filter((id) => !counts[id]);
+    if (missing.length && !ready) return `${missing.length === 1 && LEVELS[number - 1].unlocks === missing[0] && !care.homes.includes(missing[0]) ? 'New: bring' : 'Bring'} in ${listed(missing.map(plural))} below.`;
+    const few = goal.births ? undefined : Object.entries(goal.keep).find(([id, least]) => counts[id] < least);
+    return few ? `The count starts once you have ${few[1]} ${plural(few[0])}. You have ${counts[few[0]]}.` : '';
+  }
   if (goal.births) {
     return counts[goal.births] ? '' : `There are no ${plural(goal.births)} left. One will wander in before long.`;
   }
@@ -40,25 +59,30 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
   let isOpen = false;
   let shown = '';
   let offered = '';
+  let listedTasks = '';
   const label = el('span');
   const mini = el('i');
-  button.append(label, el('span', { className: 'meter' }, mini));
+  const purse = el('span', { className: 'purse' });
+  button.append(label, purse, el('span', { className: 'meter' }, mini));
   const title = el('h2');
   const close = el('button', { type: 'button' });
   setIcon(close, 'close', 'Close goal');
   const goalText = el('p');
   const fill = el('i');
   const amount = el('p', { className: 'note' });
+  const tasks = el('ul', { className: 'tasks' });
   const tip = el('p', { className: 'tip' });
   tip.setAttribute('role', 'status');
   const land = el('p', { className: 'land' });
   const ways = el('div', { className: 'ways' });
-  panel.append(el('div', { className: 'heading' }, title, close), land, goalText, el('div', { className: 'meter' }, fill), amount, tip, ways);
+  panel.append(el('div', { className: 'heading' }, title, close), land, goalText, el('div', { className: 'meter' }, fill), amount, tasks, tip, ways);
 
   // The same choices as the glowing areas, with what lies there.
   function offer(world) {
     const spots = world.levels.owned ? [] : availableSpots(world);
     const key = `${world.seed}:${spots.map((spot) => spot.id).join()}:${world.levels.number}`;
+    const poor = Boolean(world.levels.care) && !canPay(world, nextLandCost(world));
+    for (const way of ways.children) way.disabled = poor;
     if (key === offered) return;
     offered = key;
     ways.hidden = !spots.length;
@@ -67,6 +91,7 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
       for (const type of ['pointerenter', 'focus']) way.addEventListener(type, () => onPoint(spot.id));
       for (const type of ['pointerleave', 'blur']) way.addEventListener(type, () => onPoint(null));
       way.addEventListener('click', () => onGrow(spot.id));
+      way.disabled = poor;
       return way;
     }));
   }
@@ -79,7 +104,7 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
   button.addEventListener('click', () => setOpen(!isOpen));
   close.addEventListener('click', () => { setOpen(false); button.focus(); });
 
-  return function update(world) {
+  const update = (world) => {
     const { levels } = world;
     button.hidden = !levels;
     if (!levels) {
@@ -100,6 +125,9 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
     land.hidden = !size;
     offer(world);
     label.textContent = `Level ${levels.number}`;
+    purse.hidden = !levels.care;
+    purse.textContent = levels.care ? `★ ${levels.care.points}` : '';
+    purse.title = 'Care points';
     title.textContent = levels.ready ? (isLastLevel(world) ? 'All levels complete' : `Level ${levels.number} complete`) : `Level ${levels.number}`;
     goalText.textContent = describe(goal);
     mini.style.width = `${(levels.progress / target) * 100}%`;
@@ -107,11 +135,23 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
     amount.textContent = goal.births ? `${levels.progress} of ${target} born` : `${Math.floor(levels.progress / 24)} of ${goal.days} days`;
     panel.classList.toggle('done', levels.ready);
     button.classList.toggle('done', levels.ready);
+    const todo = tasksOf(world, goal);
+    const key = todo.map(({ text }) => text).join();
+    if (key !== listedTasks) {
+      listedTasks = key;
+      tasks.replaceChildren(...todo.map(({ text, met }) => el('li', { textContent: text, className: met ? 'met' : '' })));
+    }
+    tasks.hidden = !todo.length;
     let text = advice(world, goal);
-    if (levels.ready) {
+    if (levels.ready && levels.care && next) {
+      const cost = nextLandCost(world);
+      text = canPay(world, cost) ? wording(`Click a glowing area to add land there, or choose below. It costs ${cost} points.${next.unlocks ? ` You can then bring in ${plural(next.unlocks)}.` : ''}`) : `More land costs ${cost} points. You have ${levels.care.points}.`;
+    } else if (levels.ready) {
       text = next ? wording(`${size ? 'Click a glowing area to add land there, or choose below.' : 'Click a glowing square to add land there.'}${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
     } else if (!text && next) text = next.unlocks ? `Next: more land and ${plural(next.unlocks)}.` : levels.number === lastLevel(world) - 1 ? 'Next: the last piece of land.' : 'Next: more land.';
     if (tip.textContent !== text) tip.textContent = text;
     return undefined;
   };
+  update.close = () => setOpen(false);
+  return update;
 }

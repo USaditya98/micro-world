@@ -1,7 +1,7 @@
 import { biomeOf } from '../data/biomes.js';
 import { PICTURES } from '../data/pictures.js';
 import { markOf, SPECIES } from '../data/species.js';
-import { isUnlocked } from '../simulation/levels.js';
+import { isHome } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
 
@@ -27,7 +27,7 @@ const when = (tick, world) => {
 // All fish share one count, which is known from the start.
 const SHOWN = { ...SPECIES, fish: { id: 'fish', name: 'Fish', plural: 'Fish' } };
 // Worlds from before a species existed do not list it until it is added.
-const isKnown = (world, id, count) => id === 'fish' || (isUnlocked(world, id) && (count > 0 || world.levels !== null || world.history.some((sample) => sample[id] > 0)));
+const isKnown = (world, id, count) => id === 'fish' || (isHome(world, id) && (count > 0 || world.levels !== null || world.history.some((sample) => sample[id] > 0)));
 
 // One button in the top bar shows how many animals there are. It opens a list of every
 // species, so the bar keeps its size however many there are. Each one opens its graph.

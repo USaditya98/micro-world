@@ -1,4 +1,5 @@
 import { createRng } from '../core/rng.js';
+import { CARE, landCost } from '../data/care.js';
 import { BOARD, CORNERS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { mainland, terrainChanged } from '../world/grid.js';
@@ -6,20 +7,54 @@ import { stockFish } from './fish.js';
 import { countPopulation, createAnimal, placesFor } from './organism.js';
 import { seasonOf } from './weather.js';
 
+// Worlds made since the player looks after the land have care: the points left, homes (the
+// kinds brought in so far) and done (how often each work was done during this level).
+export const createCare = (homes = ['rabbit']) => ({ points: CARE.START, homes, done: {} });
+
 // world.levels is null in free play. progress counts hours, or births.
 // x and y are the corner of the land, and grown lists the ways it has been extended.
-export const createLevels = () => ({ number: 1, x: (FULL_SIZE - START_SIZE) / 2, y: (FULL_SIZE - START_SIZE) / 2, grown: [], progress: 0, ready: false });
+export const createLevels = () => ({ number: 1, x: (FULL_SIZE - START_SIZE) / 2, y: (FULL_SIZE - START_SIZE) / 2, grown: [], progress: 0, ready: false, care: createCare() });
+
+// Levels begun before care points carry on with them, with the animals they have.
+export function beginCare(world) {
+  const { levels } = world;
+  if (!levels || levels.owned || levels.care) return;
+  levels.care = createCare(LEVELS.slice(0, levels.number).map((level) => level.unlocks).filter(Boolean));
+}
 
 export const goalOf = (world) => LEVELS[world.levels.number - 1].goal;
 export const lastLevel = (world) => (world.levels.owned ? OLD_LEVELS : LEVELS.length);
 export const isLastLevel = (world) => world.levels.number === lastLevel(world);
 export const levelOf = (speciesId) => LEVELS.findIndex((level) => level.unlocks === speciesId) + 1;
 export const isUnlocked = (world, speciesId) => !world.levels || levelOf(speciesId) <= world.levels.number;
+// Whether a kind belongs here now: unlocked, and where it costs points, brought in.
+export const isHome = (world, speciesId) => (world.levels?.care ? world.levels.care.homes.includes(speciesId) : isUnlocked(world, speciesId));
 export const goalTarget = (goal) => (goal.births ? goal.count : goal.days * 24);
 
-export function updateLevels(world, born) {
+// What is left to do by hand in this level.
+export const worksLeft = ({ levels }, goal) => (levels.care ? Object.entries(goal.works ?? {}).map(([id, count]) => [id, count - (levels.care.done[id] ?? 0)]).filter(([, left]) => left > 0) : []);
+
+export const earn = ({ levels: { care } }, points) => { care.points = Math.min(CARE.MOST, care.points + points); };
+
+function checkGoal(world) {
   const { levels } = world;
-  if (!levels || levels.ready) return;
+  const goal = goalOf(world);
+  if (levels.ready || levels.progress < goalTarget(goal) || worksLeft(world, goal).length) return;
+  levels.ready = true;
+  if (levels.care) earn(world, CARE.GOAL);
+}
+
+export function addWork(world, id) {
+  const { done } = world.levels.care;
+  done[id] = (done[id] ?? 0) + 1;
+  checkGoal(world);
+}
+
+export function updateLevels(world, born, daily) {
+  const { levels } = world;
+  if (!levels) return;
+  if (levels.care && world.clock.hour === 0) earn(world, daily(world));
+  if (levels.ready) return;
   const goal = goalOf(world);
   if (goal.births) {
     // Strays arrive as adults, so they do not count as births.
@@ -27,11 +62,13 @@ export function updateLevels(world, born) {
   } else {
     const counts = countPopulation(world);
     const kept = Object.entries(goal.keep).every(([id, least]) => counts[id] >= least);
+    // A goal once held stays held while the works are finished.
+    if (levels.progress === goalTarget(goal)) return checkGoal(world);
     if (!kept) levels.progress = 0;
     else if (!goal.season || seasonOf(world.clock.day, world).id === goal.season) levels.progress += 1;
   }
   levels.progress = Math.min(levels.progress, goalTarget(goal));
-  levels.ready = levels.progress === goalTarget(goal);
+  return checkGoal(world);
 }
 
 // Adding animals by hand is allowed, but the ecosystem must then hold by itself.
@@ -106,11 +143,18 @@ export function habitatOf(world, { rects }) {
   return text[0].toUpperCase() + text.slice(1);
 }
 
-// Joins new land to the old, and moves the next species in there.
+// Joins new land to the old. Where the player looks after the land, that costs points and
+// new animals wait to be brought in. In older worlds they move in by themselves.
 export function addLand(world, id) {
   const spot = availableSpots(world).find((o) => o.id === id);
   if (!spot) return false;
   const { levels } = world;
+  if (levels.care) {
+    const cost = landCost(levels.grown.length);
+    if (levels.care.points < cost) return false;
+    levels.care.points -= cost;
+    levels.care.done = {};
+  }
   if (levels.owned) levels.owned.push(id);
   else {
     levels.grown.push(id);
@@ -129,7 +173,7 @@ export function addLand(world, id) {
 export function settle(world, rects) {
   const { unlocks, arrivals } = LEVELS[world.levels.number - 1];
   const rng = createRng(world.rngState);
-  if (unlocks) moveIn(world, rng, rects, unlocks, arrivals);
+  if (unlocks && (!world.levels.care || world.levels.number === 1)) moveIn(world, rng, rects, unlocks, arrivals);
   stockFish(world, rng, (p) => within(rects, p.x, p.y));
   world.rngState = rng.state;
 }

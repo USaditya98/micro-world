@@ -94,6 +94,27 @@ header {
 #goal .meter { margin: 8px 0 4px; }
 #goal .note { margin: 0; }
 #goal .land { margin: 0 0 6px; opacity: 0.75; font-size: 13px; }
+#goal .tasks { margin: 6px 0 0; padding: 0; list-style: none; }
+#goal .tasks li::before { content: '○ '; color: var(--muted); }
+#goal .tasks .met { color: var(--muted); }
+#goal .tasks .met::before { content: '✓ '; color: #8fc46a; }
+#goal .ways button:disabled { opacity: 0.5; }
+#level .purse { color: var(--accent); font-weight: 700; font-variant-numeric: tabular-nums; }
+@media (min-width: 701px) and (max-width: 1150px) { #level .purse { display: none; } }
+.care { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+.care-head { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
+.care-head strong { color: var(--accent); font-size: 17px; }
+.care-head small { margin-left: auto; color: var(--muted); font-size: 12px; }
+.care-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.care-grid button { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 5px; min-height: 34px; padding: 0 7px; border: 1px solid transparent; background: var(--raised); font-size: 13px; font-weight: 400; text-align: left; }
+.care-grid .picture { font-size: 15px; }
+.care-grid b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.care-grid .poor { opacity: 0.55; }
+.care-grid .wanted { border-color: var(--accent); }
+.care-grid button[aria-pressed="true"] { background: #3d7f79; border-color: #7cc7bd; opacity: 1; }
+#cards #care-bar { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(460px, 100%); padding: 6px 6px 6px 16px; border: 1px solid #5b9690; }
+#care-bar.problem p { color: var(--accent); }
+#care-bar .icon { flex: none; }
 #goal .ways { display: grid; gap: 6px; margin-top: 8px; }
 #goal .ways button { width: 100%; min-height: 34px; padding: 5px 10px; text-align: left; background: rgb(255 208 92 / 0.16); }
 #goal .ways button:hover, #goal .ways button:focus-visible { background: rgb(255 208 92 / 0.34); }
@@ -319,6 +340,7 @@ header .cluster:last-child .icon { width: 34px; }
   .heading .icon { width: 44px; min-height: 40px; }
   .tools button, .tabs button, .layers button, .small { min-height: 40px; }
   .layers { display: flex; margin-inline: -14px; padding-inline: 14px; overflow-x: auto; scrollbar-width: none; }
+  .care-grid button { min-height: 40px; }
   .layers button { flex: none; padding: 0 12px; }
   .dash-row, .species button { min-height: 40px; }
   #dashboard summary { min-height: 44px; }

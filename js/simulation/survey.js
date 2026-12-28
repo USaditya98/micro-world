@@ -6,7 +6,7 @@ import { TREES } from '../data/trees.js';
 import { inside, isWet, lakesOf } from '../world/grid.js';
 import { lakeAt } from './fish.js';
 import { daylight } from './grass.js';
-import { isUnlocked } from './levels.js';
+import { isHome } from './levels.js';
 import { conditionsFor, isAlive, moistureAt, sunlightAt } from './trees.js';
 import { lakeConditions } from './water.js';
 
@@ -180,7 +180,7 @@ export function surveyWorld(world, tracks) {
     for (const kind of kinds) widen(size, kind, NEARBY).forEach((is, i) => { count[i] += is; });
     return count;
   });
-  const possibleKinds = biomeOf(world).animals.filter((id) => isUnlocked(world, id)).length + biomeOf(world).fish.length + biomeOf(world).trees.length + 3;
+  const possibleKinds = biomeOf(world).animals.filter((id) => isHome(world, id)).length + biomeOf(world).fish.length + biomeOf(world).trees.length + 3;
 
   // Scaled to the busiest spot, so that a few owls show as clearly as many rabbits.
   // The square root keeps one dense school of fish from hiding all the rest.

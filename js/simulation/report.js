@@ -8,7 +8,7 @@ import { GRASS, nicheOf, SPECIES } from '../data/species.js';
 import { FOREST, TREES } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { isDamp, isLand, isWet, lakesOf } from '../world/grid.js';
-import { isUnlocked } from './levels.js';
+import { isHome } from './levels.js';
 import { healthName } from './survey.js';
 import { coverOf, grassRoom, isAlive, stageOf } from './trees.js';
 import { NESTS } from '../data/nests.js';
@@ -44,7 +44,7 @@ export function buildReport(world, survey, log) {
   const place = biomeOf(world), fishes = place.fish.map((id) => FISH[id]), treeKinds = place.trees.map((id) => TREES[id]);
   const chill = felt(world), inNiche = (niche) => place.animals.filter((id) => nicheOf(id) === niche);
   const land = cells.filter((_, i) => isLand(world, i));
-  const known = place.animals.filter((id) => isUnlocked(world, id));
+  const known = place.animals.filter((id) => isHome(world, id));
   const alive = world.organisms.filter((o) => o.alive);
   const fish = world.fish.filter((o) => o.alive);
   const span = log.covered >= 24 ? 'last 24 hours' : log.covered ? `last ${log.covered} ${log.covered === 1 ? 'hour' : 'hours'}` : 'since opening';

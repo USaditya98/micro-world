@@ -5,7 +5,8 @@ import { tick } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
 import { createTracks } from './simulation/survey.js';
 import { census } from './simulation/organism.js';
-import { addLand, availableSpots } from './simulation/levels.js';
+import { canPay, nextLandCost } from './simulation/care.js';
+import { addLand, availableSpots, beginCare } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
@@ -14,6 +15,7 @@ import { createDashboard } from './ui/dashboard.js';
 import { createHints } from './ui/hints.js';
 import { createGodMode } from './ui/god-mode.js';
 import { setIcon } from './ui/icons.js';
+import { createCarePanel } from './ui/care-panel.js';
 import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createStartMenu } from './ui/start-menu.js';
@@ -36,6 +38,7 @@ let startMenu;
 let view;
 let updatePopulation;
 let updateLevel;
+let care;
 let edgesShown = '';
 let godMode;
 let blueprint;
@@ -124,7 +127,7 @@ function showCard() {
   $('animal').hidden = !animal || busy;
   if (animal) updateAnimalCard(animal, world);
   soilCard.update(world, busy);
-  if (!busy) view.showBrush(soilCard.place ? [soilCard.place] : []);
+  if (!busy && !care.picked) view.showBrush(soilCard.place ? [soilCard.place] : []);
 }
 
 // Clicking open ground or water shows how it is doing, unless the camera is following an animal.
@@ -143,6 +146,7 @@ function selectNext(speciesId) {
 
 function showWorld(next) {
   world = next;
+  beginCare(world);
   accumulator = 0;
   for (const animal of [...world.organisms, ...world.fish]) animal.trail = [{ x: animal.x, y: animal.y }];
   selectedId = null;
@@ -178,12 +182,14 @@ function updatePanels() {
   else showCard();
   updatePopulation(world, census(world));
   updateLevel(world);
+  care.update(world);
   updateEdges();
 }
 
 // The glowing areas appear once a level is complete, and make way for God Mode.
 function updateEdges() {
-  const spots = godMode.on || blueprint.on ? [] : availableSpots(world);
+  const poor = world.levels?.care && !canPay(world, nextLandCost(world));
+  const spots = godMode.on || blueprint.on || poor ? [] : availableSpots(world);
   const ids = spots.map((spot) => spot.id).join();
   if (edgesShown === ids) return;
   edgesShown = ids;
@@ -225,6 +231,7 @@ function showBackdrop() {
     godMode.toggle(false);
     blueprint.toggle(false);
     dashboard.toggle(false);
+    care.drop();
     select(null);
     setFollowing(false);
   }
@@ -297,6 +304,7 @@ function bindPicking(canvas) {
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
     if (!down || godMode.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
+    if (care.picked) return care.use(view.pickCell(event.clientX, event.clientY));
     if (blueprint.on) return blueprint.inspect(view.pickCell(event.clientX, event.clientY));
     const piece = view.pickEdge(event.clientX, event.clientY);
     if (piece !== null) return growLand(piece);
@@ -306,7 +314,8 @@ function bindPicking(canvas) {
     return undefined;
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (edgesShown && !event.buttons) view.hoverEdge(view.pickEdge(event.clientX, event.clientY));
+    if (care.picked) { if (!event.buttons && event.pointerType !== 'touch') care.hover(view.pickCell(event.clientX, event.clientY)); }
+    else if (edgesShown && !event.buttons) view.hoverEdge(view.pickEdge(event.clientX, event.clientY));
   });
 }
 
@@ -323,6 +332,29 @@ function bindControls() {
   updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
   soilCard = createSoilCard({ panel: $('soil'), onClose: () => { soilCard.show(world, null); showCard(); } });
   updateLevel = createLevelPanel({ button: $('level'), panel: $('goal'), onGrow: growLand, onPoint: (id) => view.hoverEdge(id) });
+  care = createCarePanel({
+    panel: $('goal'),
+    bar: $('care-bar'),
+    view,
+    onChange(ground) {
+      unsaved = true;
+      kept = false;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 600);
+      if (ground) view.groundEdited();
+      dashboard.changed();
+      updatePanels();
+    },
+    onPick(id) {
+      if (!id) return;
+      blueprint.toggle(false);
+      select(null);
+      soilCard.show(world, null);
+      view.hoverEdge(null);
+      // The card makes way for the land on phones.
+      if (narrow.matches) updateLevel.close();
+    },
+  });
   let resume = false;
   const saveMenu = createSaveMenu({
     dialog: $('saves'),
@@ -439,7 +471,7 @@ function bindControls() {
     onToggle(on) {
       setIcon($('blueprint-button'), 'layers', on ? 'Back to normal view (Esc)' : 'Blueprint Mode: heatmaps (B)');
       $('blueprint-button').setAttribute('aria-pressed', String(on));
-      if (on) godMode.toggle(false);
+      if (on) { godMode.toggle(false); care.drop(); }
       if (on && following) setFollowing(false);
       showCard();
       updateEdges();

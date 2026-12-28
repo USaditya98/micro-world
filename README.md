@@ -21,7 +21,7 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
-- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing area to grow the land that way and unlock the next animal. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels, and a species that dies out finds its way back in time. **Free play** opens the whole forest at once
+- **Levels** start on a 20 by 20 map with only rabbits, and you look after it. Care points come in every day, more for each kind of animal that does well. Spend them on trees, grass and ponds, on bringing in the animals you have unlocked, and, once a goal is reached, on more land in a glowing area of your choice. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels, and a species that dies out stays gone until you bring it back. **Free play** opens the whole forest at once
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click **Animals** in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
@@ -44,7 +44,7 @@ npm test
 |---|---|
 | `js/world` | Seeded world generation, grid, pathfinding, save validation |
 | `js/simulation` | One tick = one simulated hour. No graphics code. |
-| `js/data` | Balancing values for land, species, fish, trees, nests, climate, rain, soil, water and levels, and the heatmap colours |
+| `js/data` | Balancing values for land, species, fish, trees, nests, climate, rain, soil, water, levels and care points, and the heatmap colours |
 | `js/ui` | Menus, cards, graphs, the dashboard and Blueprint Mode |
 | `js/audio` | Music, weather, birds and crickets, all made in code |
 | `js/rendering` | Three.js scene, built entirely from code-made models |

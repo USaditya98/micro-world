@@ -43,7 +43,8 @@ function isValidLand({ size, levels: { number, x, y, grown } }) {
 
 const isValidLevels = (world) => world.levels === null || ((world.levels.owned ? isValidPieces : isValidLand)(world) && isValidProgress(world.levels));
 const isValidProgress = (levels) => (Number.isInteger(levels.number) && levels.number >= 1 && levels.number <= LEVELS.length
-  && Number.isInteger(levels.progress) && levels.progress >= 0 && typeof levels.ready === 'boolean');
+  && Number.isInteger(levels.progress) && levels.progress >= 0 && typeof levels.ready === 'boolean' && (levels.care === undefined || isValidCare(levels.care)));
+const isValidCare = ({ points, homes, done }) => Number.isInteger(points) && points >= 0 && homes.every((id) => Object.hasOwn(SPECIES, id)) && Object.values(done).every((n) => Number.isInteger(n) && n >= 0);
 
 // A damaged save must be rejected, not half-loaded.
 export function isValidWorld(w) {

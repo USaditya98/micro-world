@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { SPECIES } from '../js/data/species.js';
 import { EXPANSIONS, LEVELS } from '../js/data/levels.js';
-import { addLand, availableSpots, goalTarget, habitatOf, isUnlocked } from '../js/simulation/levels.js';
+import { careFor, dailyPoints } from '../js/simulation/care.js';
+import { addLand, availableSpots, beginCare, goalTarget, habitatOf, isHome, isUnlocked } from '../js/simulation/levels.js';
 import { createEditor } from '../js/world/editor.js';
 import { generateLevels, generateWorld } from '../js/world/generator.js';
 import { canBeAt, cellAt, findPath, inside, landBounds, landSize, mainland, terrainChanged } from '../js/world/grid.js';
@@ -10,7 +11,10 @@ import { migrate } from '../js/world/migrate.js';
 import { isValidWorld } from '../js/world/validate.js';
 import { asOldSave, alive, run, withoutWater } from './helpers.js';
 
-const finish = (world) => Object.assign(world.levels, { progress: goalTarget(LEVELS[world.levels.number - 1].goal), ready: true });
+const finish = (world) => {
+  Object.assign(world.levels, { progress: goalTarget(LEVELS[world.levels.number - 1].goal), ready: true });
+  if (world.levels.care) world.levels.care.points = 99;
+};
 const land = (world) => world.cells.filter((_, i) => cellAt(world, i % world.size, Math.floor(i / world.size))).length;
 
 const ids = (world) => availableSpots(world).map((spot) => spot.id);
@@ -57,11 +61,8 @@ test('ten expansions, 8 squares at a time, end at 100 by 100, and every step joi
       sizes.push(landSize(world.levels));
       assert.equal(land(world), landSize(world.levels) ** 2);
       assert.equal(spot.rects.reduce((sum, [, , w, h]) => sum + w * h, 0), land(world) - before.land);
-      if (next.unlocks) {
-        const arrived = alive(world, next.unlocks);
-        assert.equal(arrived.length, next.arrivals);
-        assert.ok(arrived.every((o) => covers(spot, o)));
-      }
+      // New animals wait until the player brings them in.
+      if (next.unlocks) assert.equal(alive(world, next.unlocks).length, 0);
       assert.ok(findPath(world, before.place, (x, y) => covers(spot, { x, y })), `seed ${seed}, step ${step}`);
       assert.ok(isValidWorld(JSON.parse(JSON.stringify(run(world, 3)))));
     }
@@ -109,8 +110,9 @@ test('levels saved before the land grew this way carry on, by whole pieces up to
   assert.deepEqual(ids(world), []);
 });
 
-test('a kind that dies out finds its way back, but only once it is unlocked', () => {
+test('without care points a kind that dies out finds its way back, but only once it is unlocked', () => {
   const world = generateLevels(9);
+  delete world.levels.care;
   world.organisms = [];
   run(world, 24 * 40);
   assert.ok(world.events.some((e) => e.type === 'arrival' && e.speciesId === 'rabbit'));
@@ -138,13 +140,91 @@ test('adding animals by hand restarts a goal, and locked animals cannot be added
   assert.equal(world.levels.progress, 0);
 });
 
-test('the first levels can be finished without any help', () => {
+// Does the same thing at the first place that takes it.
+const doAnywhere = (world, id) => mainland(world).some(({ x, y }) => careFor(world, id, x, y) === null);
+
+test('doing nothing never gets past level 1', () => {
   const world = generateLevels(1000);
-  for (let level = 1; level <= 5; level++) {
-    for (let i = 0; i < 24 * 120 && !world.levels.ready; i++) run(world, 1);
-    assert.ok(world.levels.ready, `level ${level}`);
-    addLand(world, ids(world)[0]);
-  }
+  run(world, 24 * 60);
+  assert.equal(world.levels.progress, 240);
+  assert.equal(world.levels.ready, false);
+  for (let i = 0; i < 3; i++) assert.ok(doAnywhere(world, 'tree'));
+  assert.ok(world.levels.ready);
+});
+
+test('care points are earned each day, more for kinds that do well, and up to a limit', () => {
+  const world = generateLevels(12);
+  const before = world.levels.care.points;
+  assert.equal(dailyPoints(world), 2);
+  run(world, 24);
+  assert.equal(world.levels.care.points, before + 2);
+  world.organisms = [];
+  assert.equal(dailyPoints(world), 1);
+  world.levels.care.points = 99;
+  run(world, 24);
+  assert.equal(world.levels.care.points, 99);
+});
+
+test('trees, grass and ponds cost points and change the land, and refusals are free', () => {
+  const world = generateLevels(13);
+  const { care } = world.levels;
+  care.points = 99;
+  const trees = world.cells.filter((cell) => cell.tree).length, water = world.cells.filter((cell) => cell.type === 'water').length;
+  assert.ok(doAnywhere(world, 'tree'));
+  assert.equal(care.points, 97);
+  assert.equal(world.cells.filter((cell) => cell.tree).length, trees + 1);
+  assert.ok(doAnywhere(world, 'grass'));
+  assert.equal(care.points, 94);
+  assert.ok(doAnywhere(world, 'pond'));
+  assert.equal(care.points, 79);
+  assert.ok(world.cells.filter((cell) => cell.type === 'water').length >= water + 5);
+  assert.deepEqual(care.done, { tree: 1, grass: 1, pond: 1 });
+  assert.match(careFor(world, 'tree', 0, 0), /your land/);
+  assert.match(careFor(world, 'fox', 50, 50), /not unlocked/);
+  care.points = 1;
+  const { x, y } = mainland(world)[0];
+  assert.match(careFor(world, 'tree', x, y), /costs 2 points/);
+  assert.equal(care.points, 1);
+  assert.ok(isValidWorld(JSON.parse(JSON.stringify(run(world, 24)))));
+});
+
+test('a new kind comes in where the player chooses, and stays gone if it dies out', () => {
+  const world = generateLevels(14);
+  finish(world);
+  addLand(world, 'se');
+  assert.equal(world.levels.care.points, 89);
+  assert.equal(isHome(world, 'deer'), false);
+  world.levels.care.points = 99;
+  assert.ok(doAnywhere(world, 'deer'));
+  assert.equal(alive(world, 'deer').length, 4);
+  assert.ok(isHome(world, 'deer'));
+  world.organisms = alive(world, 'rabbit');
+  run(world, 24 * 30);
+  assert.equal(alive(world, 'deer').length, 0);
+  assert.ok(doAnywhere(world, 'deer'));
+});
+
+test('land costs points, and is refused without them', () => {
+  const world = generateLevels(15);
+  finish(world);
+  world.levels.care.points = 9;
+  assert.equal(addLand(world, 'nw'), false);
+  assert.equal(landSize(world.levels), 20);
+  world.levels.care.points = 10;
+  assert.ok(addLand(world, 'nw'));
+  assert.equal(world.levels.care.points, 0);
+});
+
+test('levels begun before care points take them up with the animals they have', () => {
+  const world = generateLevels(16);
+  finish(world);
+  addLand(world, 'nw');
+  delete world.levels.care;
+  assert.ok(isValidWorld(world));
+  beginCare(world);
+  assert.deepEqual(world.levels.care.homes, ['rabbit', 'deer']);
+  assert.ok(isValidWorld(world));
+  assert.ok(!isValidWorld({ ...world, levels: { ...world.levels, care: { points: -1, homes: [], done: {} } } }));
 });
 
 test('older saves continue in free play with everything unlocked', () => {

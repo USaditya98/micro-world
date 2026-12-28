@@ -4,6 +4,7 @@ import { SPECIES } from '../data/species.js';
 import { isLand } from '../world/grid.js';
 import { updateAtmosphere } from './atmosphere.js';
 import { updateBehaviour } from './animals.js';
+import { dailyPoints } from './care.js';
 import { growGrass } from './grass.js';
 import { updateLevels } from './levels.js';
 import { updateNeeds } from './needs.js';
@@ -80,7 +81,7 @@ export function tick(world, report = () => {}) {
     world.clock.hour = 0;
     world.clock.day += 1;
   }
-  updateLevels(world, ctx.born);
+  updateLevels(world, ctx.born, dailyPoints);
   if (world.clock.tick % HISTORY_EVERY === 0) recordPopulation(world);
   world.rngState = rng.state;
 }

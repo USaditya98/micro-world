@@ -2,7 +2,7 @@ import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { LAYERS } from '../data/layers.js';
 import { SPECIES } from '../data/species.js';
-import { isUnlocked } from '../simulation/levels.js';
+import { isHome } from '../simulation/levels.js';
 import { healthName, surveyWorld, WARMTH_RANGE } from '../simulation/survey.js';
 import { setIcon } from './icons.js';
 import { wording } from './touch.js';
@@ -121,7 +121,7 @@ export function createBlueprint({ panel, view, tracks, onToggle }) {
     painted = performance.now();
     for (const [node, item] of layerButtons) node.setAttribute('aria-pressed', String(item === layer));
     filterRow.hidden = layer.id !== 'animals';
-    const open = filtersFor(world).filter(([id]) => id === 'all' || id === 'fish' || isUnlocked(world, id));
+    const open = filtersFor(world).filter(([id]) => id === 'all' || id === 'fish' || isHome(world, id));
     if (filter.options.length !== open.length) filter.replaceChildren(...open.map(([value, textContent]) => el('option', { value, textContent })));
     if (!open.some(([id]) => id === species)) species = 'all';
     filter.value = species;
