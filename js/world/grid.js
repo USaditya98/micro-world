@@ -1,14 +1,20 @@
 import { WATER_LEVEL } from '../config.js';
 import { CLIMATE } from '../data/climate.js';
-import { BOARD, PIECE } from '../data/levels.js';
+import { BOARD, PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { FOREST } from '../data/trees.js';
 
 export const index = (world, x, y) => y * world.size + x;
 export const inBounds = (world, x, y) => x >= 0 && y >= 0 && x < world.size && y < world.size;
 export const pieceAt = (x, y) => Math.floor(y / PIECE) * BOARD + Math.floor(x / PIECE);
-// In levels the whole board exists from the start, but only owned pieces are land.
-export const inside = (world, x, y) => inBounds(world, x, y) && (!world.levels || world.levels.owned.includes(pieceAt(x, y)));
+export const landSize = (levels) => START_SIZE + levels.grown.length * STEP;
+const isOwned = (levels, x, y) => {
+  if (levels.owned) return levels.owned.includes(pieceAt(x, y));
+  const size = landSize(levels);
+  return x >= levels.x && y >= levels.y && x < levels.x + size && y < levels.y + size;
+};
+// In levels the whole map exists from the start, but only what the player owns is land.
+export const inside = (world, x, y) => inBounds(world, x, y) && (!world.levels || isOwned(world.levels, x, y));
 export const cellAt = (world, x, y) => (inside(world, x, y) ? world.cells[index(world, x, y)] : null);
 export const distance = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y));
 
@@ -42,10 +48,17 @@ export const canBeAt = (world, species, x, y) => (species.flies ? inBounds(world
 const navigation = new WeakMap();
 const climbing = new WeakMap();
 const water = new WeakMap();
+const ground = new WeakMap();
 export function terrainChanged(world) {
+  forestChanged(world);
+  water.delete(world.cells);
+  ground.delete(world.cells);
+}
+
+// Trees change far more often, and only get in the way of walkers.
+export function forestChanged(world) {
   navigation.delete(world.cells);
   climbing.delete(world.cells);
-  water.delete(world.cells);
 }
 
 // Joined-up water. lakeOf gives the lake at each cell, or -1.
@@ -110,32 +123,49 @@ function flowBeside(course, x, y, reach) {
   return { x: (b[0] - a[0]) / length, y: (b[1] - a[1]) / length };
 }
 
+// What is land and what stays damp, whatever grows on it: 1 or 0 for every square.
+export function groundOf(world) {
+  let found = ground.get(world.cells);
+  if (found) return found;
+  const { cells, size } = world;
+  const land = new Uint8Array(cells.length);
+  for (let i = 0; i < cells.length; i++) land[i] = inside(world, i % size, Math.floor(i / size)) ? 1 : 0;
+  found = { land, damp: dampFrom(world, land) };
+  ground.set(cells, found);
+  return found;
+}
+
 function navigationFor(world, climbs = false) {
   const known = climbs ? climbing : navigation;
   let nav = known.get(world.cells);
   if (nav) return nav;
   const { cells, size } = world;
-  // Rebuilt whenever trees or water move, so everything is looked up only once.
+  const { land } = groundOf(world);
+  const frozen = Boolean(world.water?.frozen);
   const open = new Uint8Array(cells.length), wet = new Uint8Array(cells.length);
   for (let i = 0; i < cells.length; i++) {
-    const x = i % size, y = (i - x) / size;
-    open[i] = isWalkable(world, x, y, climbs) ? 1 : 0;
-    wet[i] = isWet(world, cellAt(world, x, y)) ? 1 : 0;
+    if (!land[i]) continue;
+    const cell = cells[i];
+    wet[i] = isWet(world, cell) ? 1 : 0;
+    if (wet[i] && !(frozen && isIce(world, i % size, Math.floor(i / size)))) continue;
+    open[i] = (climbs || cell.type !== 'rock') && !blocksPath(cell.tree) ? 1 : 0;
   }
-  nav = cells.map((_, i) => {
-    const x = i % size, y = (i - x) / size;
-    const at = (list, dx, dy) => (x + dx < 0 || y + dy < 0 || x + dx >= size || y + dy >= size ? 0 : list[i + dy * size + dx]);
-    const next = [];
-    for (const [dx, dy] of ORTHOGONAL) if (at(open, dx, dy)) next.push(i + dy * size + dx);
-    // No squeezing diagonally between two blocked cells.
-    for (const [dx, dy] of DIAGONAL) if (at(open, dx, dy) && at(open, dx, 0) && at(open, 0, dy)) next.push(i + dy * size + dx);
-    // Water blocks walking, so animals drink from a land cell beside it.
-    const shore = Boolean(open[i]) && (ORTHOGONAL.some(([dx, dy]) => at(wet, dx, dy)) || DIAGONAL.some(([dx, dy]) => at(wet, dx, dy)));
-    return { x, y, land: inside(world, x, y), next, shore };
-  });
-  if (!climbs) markDamp(world, nav);
-  known.set(world.cells, nav);
+  // The ways on from each square are only worked out once something walks there.
+  nav = { open, wet, next: new Array(cells.length).fill(null) };
+  known.set(cells, nav);
   return nav;
+}
+
+function waysFrom({ size }, { open, next }, i) {
+  if (next[i]) return next[i];
+  const x = i % size, y = (i - x) / size;
+  const at = (dx, dy) => (x + dx < 0 || y + dy < 0 || x + dx >= size || y + dy >= size ? 0 : open[i + dy * size + dx]);
+  const ways = [];
+  for (const [dx, dy] of ORTHOGONAL) if (at(dx, dy)) ways.push(i + dy * size + dx);
+  // No squeezing diagonally between two blocked cells.
+  for (const [dx, dy] of DIAGONAL) if (at(dx, dy) && at(dx, 0) && at(0, dy)) ways.push(i + dy * size + dx);
+  next[i] = ways;
+  return ways;
 }
 
 const DAMP = [];
@@ -143,50 +173,68 @@ for (let dy = -CLIMATE.dampRadius; dy <= CLIMATE.dampRadius; dy++) {
   for (let dx = -CLIMATE.dampRadius; dx <= CLIMATE.dampRadius; dx++) if (Math.hypot(dx, dy) <= CLIMATE.dampRadius) DAMP.push([dx, dy]);
 }
 
-// Marks everything within reach of water.
-function markDamp({ cells, size }, nav) {
-  for (const node of nav) node.damp = false;
-  nav.forEach((node, i) => {
-    if (cells[i].type !== 'water' || !node.land) return;
+// Everything within reach of water.
+function dampFrom({ cells, size }, land) {
+  const damp = new Uint8Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    if (cells[i].type !== 'water' || !land[i]) continue;
+    const cx = i % size, cy = (i - cx) / size;
     for (const [dx, dy] of DAMP) {
-      const x = node.x + dx, y = node.y + dy;
-      if (x >= 0 && y >= 0 && x < size && y < size) nav[y * size + x].damp = true;
+      const x = cx + dx, y = cy + dy;
+      if (x >= 0 && y >= 0 && x < size && y < size) damp[y * size + x] = 1;
     }
-  });
+  }
+  return damp;
 }
 
-export const isLand = (world, i) => navigationFor(world)[i].land;
-export const isDamp = (world, i) => navigationFor(world)[i].damp;
-export const isShore = (world, x, y) => navigationFor(world)[index(world, x, y)].shore;
+export const isLand = (world, i) => groundOf(world).land[i] === 1;
+export const isDamp = (world, i) => groundOf(world).damp[i] === 1;
+// Water blocks walking, so animals drink from a land cell beside it.
+export function isShore(world, x, y) {
+  const { open, wet } = navigationFor(world);
+  const { size } = world;
+  if (!open[index(world, x, y)]) return false;
+  const beside = ([dx, dy]) => inBounds(world, x + dx, y + dy) && wet[(y + dy) * size + x + dx] === 1;
+  return ORTHOGONAL.some(beside) || DIAGONAL.some(beside);
+}
 
 export function walkableNeighbours(world, x, y, climbs) {
-  const nav = navigationFor(world, climbs);
-  return nav[index(world, x, y)].next.map((i) => ({ x: nav[i].x, y: nav[i].y }));
+  return waysFrom(world, navigationFor(world, climbs), index(world, x, y)).map((i) => ({ x: i % world.size, y: Math.floor(i / world.size) }));
 }
+
+// Used again for every search, because clearing them for a wide map takes longer than
+// most searches do. A square counts as visited when it carries the number of this search.
+let visited = new Int32Array(0), from = visited, steps = visited, queue = visited;
+let search = 0;
 
 // Breadth-first search to the nearest cell accepted by isGoal. Returns the steps
 // to take (empty when already there), or null when nothing is reachable. start may
 // be an animal, whose own way of walking then counts.
 export function findPath(world, start, isGoal, maxDistance = Infinity) {
   const nav = navigationFor(world, SPECIES[start.speciesId]?.climbs);
+  const { size } = world;
   const first = index(world, start.x, start.y);
-  const from = new Int32Array(nav.length).fill(-1);
-  const steps = new Int32Array(nav.length);
-  const queue = [first];
-  from[first] = first;
-  for (let i = 0; i < queue.length; i++) {
+  if (visited.length < world.cells.length) [visited, from, steps, queue] = [0, 0, 0, 0].map(() => new Int32Array(world.cells.length));
+  search = search > 2e9 ? 1 : search + 1;
+  if (search === 1) visited.fill(0);
+  let count = 0;
+  queue[count++] = first;
+  visited[first] = search;
+  steps[first] = 0;
+  for (let i = 0; i < count; i++) {
     const here = queue[i];
-    if (isGoal(nav[here].x, nav[here].y)) {
+    if (isGoal(here % size, Math.floor(here / size))) {
       const path = [];
-      for (let at = here; at !== first; at = from[at]) path.push({ x: nav[at].x, y: nav[at].y });
+      for (let at = here; at !== first; at = from[at]) path.push({ x: at % size, y: Math.floor(at / size) });
       return path.reverse();
     }
     if (steps[here] >= maxDistance) continue;
-    for (const key of nav[here].next) {
-      if (from[key] !== -1) continue;
+    for (const key of waysFrom(world, nav, here)) {
+      if (visited[key] === search) continue;
+      visited[key] = search;
       from[key] = here;
       steps[key] = steps[here] + 1;
-      queue.push(key);
+      queue[count++] = key;
     }
   }
   return null;
@@ -195,7 +243,12 @@ export function findPath(world, start, isGoal, maxDistance = Infinity) {
 // The middle of the land and how far it reaches, in cells.
 export function landBounds(world) {
   if (!world.levels) return { x: world.size / 2, y: world.size / 2, radius: Math.hypot(world.size, world.size) / 2 };
-  const cols = world.levels.owned.map((p) => p % BOARD), rows = world.levels.owned.map((p) => Math.floor(p / BOARD));
+  const { levels } = world;
+  if (!levels.owned) {
+    const half = landSize(levels) / 2;
+    return { x: levels.x + half, y: levels.y + half, radius: Math.hypot(half, half) };
+  }
+  const cols = levels.owned.map((p) => p % BOARD), rows = levels.owned.map((p) => Math.floor(p / BOARD));
   const left = Math.min(...cols), right = Math.max(...cols) + 1, top = Math.min(...rows), bottom = Math.max(...rows) + 1;
   return {
     x: ((left + right) / 2) * PIECE,

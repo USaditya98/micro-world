@@ -2,7 +2,7 @@ import { SAVE_VERSION, SMALL_WORLD, WATER_LEVEL, WORLD_SIZE } from '../config.js
 import { createRng } from '../core/rng.js';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
-import { BOARD, PIECE, START_PIECE } from '../data/levels.js';
+import { EXPANSIONS, FULL_SIZE, START_SIZE, STEP } from '../data/levels.js';
 import { WATER } from '../data/water.js';
 import { recordPopulation } from '../simulation/engine.js';
 import { createLevels, settle } from '../simulation/levels.js';
@@ -11,7 +11,7 @@ import { populate } from '../simulation/organism.js';
 import { createWater } from '../simulation/water.js';
 import { createWeather } from '../simulation/weather.js';
 import { createForest, grassRoom, grownTree } from '../simulation/trees.js';
-import { isShore, mainland, pieceAt } from './grid.js';
+import { isShore, mainland } from './grid.js';
 import { naturalGrass } from './ground.js';
 import { carveRiver, fromSide, mountainSide, raiseMountains, riverCells } from './mountains.js';
 import { carveStream } from './streams.js';
@@ -175,45 +175,43 @@ function isRoomy(world) {
   return world.river.length > 30 && land.length > world.cells.length * 0.58 && land.some(({ x, y }) => isShore(world, x, y));
 }
 
-// A world for levels. All nine pieces are made together, so hills and lakes run
-// straight across the joins, but only the middle one is open at first.
+// A world for levels. The whole map is made at once, so hills, lakes and the river run
+// straight across every join, but only the middle is open at first.
 export function generateLevels(seed, name = 'My Forest') {
-  const size = PIECE * BOARD;
+  const size = FULL_SIZE;
   const rng = createRng(seed);
   let land;
   for (let i = 0; i < MAX_ATTEMPTS; i++) {
     land = createLand(rng, size, digPonds, true);
-    if (isPlayable(land.cells, size, land.side)) break;
+    if (isPlayable(land.cells, size)) break;
   }
   const world = createWorld(seed, name, size, rng, land, createLevels());
   world.rngState = rng.state;
-  settle(world, START_PIECE);
+  const { x, y } = world.levels;
+  settle(world, [[x, y, START_SIZE, START_SIZE]]);
   recordPopulation(world);
   return world;
 }
 
-const PIECES = Array.from({ length: BOARD ** 2 }, (_, i) => i);
-
-// Animals need to drink, so every piece gets water of its own.
+// Animals need to drink, so no part of the map this wide goes without water.
+const POND = 20;
 function digPonds(raw, shore) {
-  const corners = PIECE * BOARD + 1;
+  const corners = FULL_SIZE + 1;
   const margin = 5;
-  for (const piece of PIECES) {
-    const left = (piece % BOARD) * PIECE, top = Math.floor(piece / BOARD) * PIECE;
+  for (let top = 0; top < FULL_SIZE; top += POND) for (let left = 0; left < FULL_SIZE; left += POND) {
     let wet = 0, lowest = null;
-    for (let y = top; y <= top + PIECE; y++) {
-      for (let x = left; x <= left + PIECE; x++) {
+    for (let y = top; y <= top + POND; y++) {
+      for (let x = left; x <= left + POND; x++) {
         const h = raw[y * corners + x];
         if (h < shore) wet += 1;
-        const central = Math.min(x - left, left + PIECE - x, y - top, top + PIECE - y) >= margin;
+        const central = Math.min(x - left, left + POND - x, y - top, top + POND - y) >= margin;
         if (central && (!lowest || h < lowest.h)) lowest = { x, y, h };
       }
     }
-    if (wet >= PIECE ** 2 * 0.06) continue;
+    if (wet >= POND ** 2 * 0.06) continue;
     const depth = lowest.h - shore + 0.08;
-    for (let y = top; y <= top + PIECE; y++) {
-      for (let x = left; x <= left + PIECE; x++) {
-        // Fades to nothing at the join, so neighbouring pieces still line up.
+    for (let y = top; y <= top + POND; y++) {
+      for (let x = left; x <= left + POND; x++) {
         const d = Math.hypot(x - lowest.x, y - lowest.y) / margin;
         if (d < 1) raw[y * corners + x] -= depth * (1 - d * d) ** 2;
       }
@@ -221,40 +219,63 @@ function digPonds(raw, shore) {
   }
 }
 
-// Every piece needs plenty of joined-up land with a shore, and a way for animals
-// to walk into each of its neighbours, whichever side the player picks.
-function isPlayable(cells, size, side) {
-  const open = (i) => (cells[i].type === 'soil' || cells[i].type === 'sand') && !cells[i].tree;
-  const largest = (pieces) => {
-    const seen = new Set();
-    let best = [];
-    cells.forEach((_, start) => {
-      const allowed = (i) => open(i) && pieces.includes(pieceAt(i % size, Math.floor(i / size)));
-      if (seen.has(start) || !allowed(start)) return;
-      const region = [start];
-      seen.add(start);
-      for (let k = 0; k < region.length; k++) {
-        const i = region[k], x = i % size;
-        for (const n of [x > 0 ? i - 1 : -1, x < size - 1 ? i + 1 : -1, i - size, i + size]) {
-          if (n < 0 || n >= cells.length || seen.has(n) || !allowed(n)) continue;
-          seen.add(n);
-          region.push(n);
+// The land must start with room and water, and whichever way the player extends it,
+// animals must be able to walk from the old land into the new.
+export function isPlayable(cells, size) {
+  const open = Uint8Array.from(cells, (cell) => (cell.type === 'soil' || cell.type === 'sand' ? 1 : 0));
+  const seen = new Int32Array(cells.length);
+  const queue = new Int32Array(cells.length);
+  let mark = 0;
+  // The largest joined-up area within a square of the map: how much of it there is,
+  // and any one place in it.
+  const largest = (left, top, wide) => {
+    const from = ++mark;
+    let best = { count: 0, at: -1, mark: 0 };
+    for (let y = top; y < top + wide; y++) {
+      for (let x = left; x < left + wide; x++) {
+        const start = y * size + x;
+        if (!open[start] || seen[start] >= from) continue;
+        mark += 1;
+        let count = 0;
+        queue[count++] = start;
+        seen[start] = mark;
+        const visit = (n) => { if (open[n] && seen[n] < from) { seen[n] = mark; queue[count++] = n; } };
+        for (let k = 0; k < count; k++) {
+          const i = queue[k], cx = i % size, cy = (i - cx) / size;
+          if (cx > left) visit(i - 1);
+          if (cx < left + wide - 1) visit(i + 1);
+          if (cy > top) visit(i - size);
+          if (cy < top + wide - 1) visit(i + size);
         }
+        if (count > best.count) best = { count, at: start, mark };
       }
-      if (region.length > best.length) best = region;
-    });
+    }
     return best;
   };
-  const alone = PIECES.map((piece) => largest([piece]));
-  // Cliffs take up much of the pieces in the mountains.
-  const middle = (piece) => fromSide(side, size, (piece % BOARD + 0.5) * PIECE, (Math.floor(piece / BOARD) + 0.5) * PIECE);
-  if (alone.some((region, piece) => region.length < PIECE ** 2 * (middle(piece) < PIECE ? 0.28 : 0.5))) return false;
-  const hasShore = (region) => region.some((i) => [i - 1, i + 1, i - size, i + size].some((n) => cells[n]?.type === 'water'));
-  if (!alone.every(hasShore)) return false;
-  return PIECES.every((a) => [a % BOARD < BOARD - 1 ? a + 1 : -1, a + BOARD].every((b) => {
-    if (b < 0 || b >= PIECES.length) return true;
-    return largest([a, b]).length >= alone[a].length + alone[b].length;
-  }));
+  const first = (size - START_SIZE) / 2;
+  const start = largest(first, first, START_SIZE);
+  if (start.count < START_SIZE ** 2 * 0.55) return false;
+  const besideWater = (i) => [i - 1, i + 1, i - size, i + size].some((n) => cells[n]?.type === 'water');
+  let shores = 0;
+  for (let y = first + 1; y < first + START_SIZE - 1; y++) for (let x = first + 1; x < first + START_SIZE - 1; x++) if (seen[y * size + x] === start.mark && besideWater(y * size + x)) shores += 1;
+  if (shores < 4) return false;
+  const half = EXPANSIONS / 2;
+  const found = new Map([['0,0,0', start]]);
+  for (let grown = 1; grown <= EXPANSIONS; grown++) {
+    const wide = START_SIZE + grown * STEP;
+    // How many of the expansions went left, and how many went up.
+    for (let left = Math.max(0, grown - half); left <= Math.min(half, grown); left++) {
+      for (let up = Math.max(0, grown - half); up <= Math.min(half, grown); up++) {
+        const now = largest(first - left * STEP, first - up * STEP, wide);
+        for (const [l, u] of [[left, up], [left - 1, up], [left, up - 1], [left - 1, up - 1]]) {
+          const before = found.get(`${l},${u},${grown - 1}`);
+          if (before && (seen[before.at] !== now.mark || now.count < before.count + (wide ** 2 - (wide - STEP) ** 2) * 0.25)) return false;
+        }
+        found.set(`${left},${up},${grown}`, now);
+      }
+    }
+  }
+  return true;
 }
 
 // Willows and alders line the water, pines and larches hold the heights, and oaks

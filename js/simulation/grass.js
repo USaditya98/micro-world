@@ -3,7 +3,7 @@ import { CLIMATE } from '../data/climate.js';
 import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
 import { GRASS } from '../data/species.js';
-import { isDamp, isLand } from '../world/grid.js';
+import { groundOf } from '../world/grid.js';
 import { grassRoom } from './trees.js';
 import { growingWarmth, lightOf } from './weather.js';
 
@@ -16,12 +16,13 @@ export function growGrass(world, report = () => {}) {
   const frost = felt(world) < 0 ? CLIMATE.frostWitherRate : 0;
   const parched = weather.water < CLIMATE.witherBelow ? CLIMATE.witherRate : 0;
 
+  const { land, damp: isDamp } = groundOf(world);
   let totalGrown = 0, totalWithered = 0;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    if (cell.grassMax === 0 || !isLand(world, i)) continue;
+    if (cell.grassMax === 0 || !land[i]) continue;
     // Lakes keep their surroundings green through a drought.
-    const damp = isDamp(world, i);
+    const damp = isDamp[i] === 1;
     const water = damp ? Math.max(weather.water, CLIMATE.dampWater) : weather.water;
     const loss = beaten + frost + (damp ? 0 : parched);
     if (loss > 0) {

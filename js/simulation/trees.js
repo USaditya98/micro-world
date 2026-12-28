@@ -4,7 +4,7 @@ import { CLIMATE, SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
 import { FOREST, SHADE, TREES, WIND } from '../data/trees.js';
-import { cellAt, index, isDamp, isLand, isWalkable, terrainChanged } from '../world/grid.js';
+import { cellAt, index, isDamp, isLand, isWalkable, forestChanged, groundOf } from '../world/grid.js';
 import { daylight } from './grass.js';
 import { growingWarmth, lightOf, seasonOf, windOf } from './weather.js';
 
@@ -289,15 +289,16 @@ export function updateTrees(world, rng, report = () => {}) {
       scatterSeed(world, x, y, tree, rng, cover);
     }
   }
-  if (world.forestChanged) terrainChanged(world);
+  if (world.forestChanged) forestChanged(world);
   delete world.forestChanged;
 }
 
 // Share of the soil that has a living tree on it.
 export function coverOf(world) {
   let soil = 0, trees = 0;
+  const { land } = groundOf(world);
   world.cells.forEach((cell, i) => {
-    if (cell.type !== 'soil' || !isLand(world, i)) return;
+    if (cell.type !== 'soil' || !land[i]) return;
     soil += 1;
     if (isAlive(cell.tree)) trees += 1;
   });

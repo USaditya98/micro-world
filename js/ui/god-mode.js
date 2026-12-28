@@ -279,6 +279,8 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   }
 
   function toggle(next = !on) {
+    // Not in levels, which have to be won without it.
+    if (next && world?.levels) return;
     finish();
     on = next;
     panel.hidden = !on;

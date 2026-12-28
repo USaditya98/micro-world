@@ -5,7 +5,7 @@ import { tick } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
 import { createTracks } from './simulation/survey.js';
 import { census } from './simulation/organism.js';
-import { addLand, availablePieces } from './simulation/levels.js';
+import { addLand, availableSpots } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
@@ -149,6 +149,8 @@ function showWorld(next) {
   edgesShown = '';
   view.setWorld(world);
   godMode.setWorld(world);
+  // Levels have to be won without it.
+  $('edit').hidden = world.levels !== null;
   blueprint.setWorld(world);
   dashboard.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
@@ -172,13 +174,14 @@ function updatePanels() {
   updateEdges();
 }
 
-// The squares appear once a level is complete, and make way for God Mode.
+// The glowing areas appear once a level is complete, and make way for God Mode.
 function updateEdges() {
-  const pieces = godMode.on || blueprint.on ? [] : availablePieces(world);
-  if (edgesShown === pieces.join()) return;
-  edgesShown = pieces.join();
-  view.showEdges(pieces);
-  if (!pieces.length && !godMode.on) view.hoverEdge(null);
+  const spots = godMode.on || blueprint.on ? [] : availableSpots(world);
+  const ids = spots.map((spot) => spot.id).join();
+  if (edgesShown === ids) return;
+  edgesShown = ids;
+  view.showEdges(spots);
+  if (!spots.length && !godMode.on) view.hoverEdge(null);
 }
 
 function growLand(piece) {
@@ -186,6 +189,7 @@ function growLand(piece) {
   kept = false;
   const wasRunning = running;
   const speed = world.speed;
+  view.hoverEdge(null);
   showWorld(world);
   setSpeed(speed);
   setRunning(wasRunning);
@@ -311,7 +315,7 @@ function watchCards() {
 function bindControls() {
   updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext });
   soilCard = createSoilCard({ panel: $('soil'), onClose: () => { soilCard.show(world, null); showCard(); } });
-  updateLevel = createLevelPanel({ button: $('level'), panel: $('goal') });
+  updateLevel = createLevelPanel({ button: $('level'), panel: $('goal'), onGrow: growLand, onPoint: (id) => view.hoverEdge(id) });
   let resume = false;
   const saveMenu = createSaveMenu({
     dialog: $('saves'),

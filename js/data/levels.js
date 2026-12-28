@@ -1,4 +1,13 @@
-// Levels start on one piece of a 3 by 3 board and add a piece each time.
+// The land starts as a square in the middle of the map. Each of ten expansions makes it
+// this much longer on two sides that meet in a corner, until it fills the whole map.
+export const START_SIZE = 20;
+export const STEP = 8;
+export const EXPANSIONS = 10;
+export const FULL_SIZE = START_SIZE + STEP * EXPANSIONS;
+export const CORNERS = { nw: [-1, -1], ne: [1, -1], se: [1, 1], sw: [-1, 1] };
+
+// Worlds saved before that grow by whole pieces of a 3 by 3 board, over nine levels.
+export const OLD_LEVELS = 9;
 export const PIECE = 20;
 export const BOARD = 3;
 export const START_PIECE = 4;
@@ -16,6 +25,8 @@ export const LEVELS = [
   { unlocks: 'duck', arrivals: 6, goal: { births: 'duck', count: 12 } },
   { unlocks: 'goat', arrivals: 6, goal: { births: 'goat', count: 5 } },
   { unlocks: 'wolf', arrivals: 3, goal: { keep: { deer: 1, goat: 1, fox: 1, wolf: 1 }, days: 20 } },
-  // The last piece brings no new animal: the whole land has to hold together.
   { unlocks: null, arrivals: 0, goal: { keep: Object.fromEntries(ALL.map((id) => [id, 1])), days: 60 } },
+  { unlocks: null, arrivals: 0, goal: { births: 'wolf', count: 6 } },
+  // The land is whole, and has to hold together through a winter.
+  { unlocks: null, arrivals: 0, goal: { keep: Object.fromEntries(ALL.map((id) => [id, 1])), days: 15, season: 'winter' } },
 ];

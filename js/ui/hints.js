@@ -20,7 +20,7 @@ const HINTS = [
   { id: 'hungry', text: 'Many animals are hungry. Blueprint Mode shows where the grass is.', when: ({ world }) => { const alive = world.organisms.filter((o) => o.alive); return alive.length > 10 && alive.filter((o) => o.hunger > 75).length > alive.length * 0.25; } },
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
   { id: 'snow', text: 'In the snow, animals leave tracks and drink where the ice is open.', when: ({ world }) => isSnowing(world.weather) && world.weather.snow > 0.2 },
-  { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.weather.type === 'drought' },
+  { id: 'drought', text: 'Grass far from water withers in a drought. Rain in God Mode brings it back.', when: ({ world }) => world.levels === null && world.weather.type === 'drought' },
   { id: 'counts', text: 'Click a species in the top bar for its graph over time.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.population },
   { id: 'blueprint', text: isTouch ? 'The layers button colours the map by grass, water, food and more.' : 'Press B to colour the map by grass, water, food and more.', when: ({ world }) => world.clock.day >= 3, done: (s) => s.blueprint },
   { id: 'god', text: 'The pencil button lets you add animals, plant trees and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },

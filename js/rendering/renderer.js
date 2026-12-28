@@ -5,6 +5,7 @@ import { cellAt, landBounds } from '../world/grid.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
 import { createContact } from './contact.js';
+import { EXPANSIONS } from '../data/levels.js';
 import { createEdges } from './edges.js';
 import { createFishView } from './fish.js';
 import { createHeatmap } from './heatmap.js';
@@ -61,6 +62,9 @@ const NO_FOG = 100000;
 const BLUEPRINT_HOUR = 12;
 const BLUEPRINT_SKY = '#0f2a44';
 
+// Space beside the land for the places where it can grow.
+const roomBeside = (levels) => (!levels ? 0 : levels.owned ? 7 : levels.grown.length < EXPANSIONS ? 10 : 0);
+
 export function createRenderer(canvas, { onLightning }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
@@ -97,6 +101,7 @@ export function createRenderer(canvas, { onLightning }) {
   let world = null, terrain = null, pond = null, grass = null, mushrooms = null, rocks = null, trees = null, herd = null;
   let groundChanged = false;
   let builtAt = 0;
+  let sunAway = 55;
   let following = false;
   const shift = new THREE.Vector3();
   const projected = new THREE.Vector3();
@@ -272,7 +277,13 @@ export function createRenderer(canvas, { onLightning }) {
     const reach = radius + 2;
     sun.target.position.set(x - world.size / 2, 0, y - world.size / 2);
     Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach });
+    sunAway = Math.max(55, radius * 1.3);
+    Object.assign(sun.shadow.camera, { near: 1, far: Math.max(130, sunAway + radius * 1.3) });
     sun.shadow.camera.updateProjectionMatrix();
+    // The widest land needs a step further back.
+    controls.maxDistance = Math.max(170, radius * 4);
+    camera.far = Math.max(300, radius * 7);
+    camera.updateProjectionMatrix();
   }
 
   // Looks towards the mountains, or they would stand in front of everything.
@@ -290,8 +301,8 @@ export function createRenderer(canvas, { onLightning }) {
     const { x, y, radius } = landBounds(world);
     // Step back to fit the slab. Narrow phones crop its corners slightly so it stays readable.
     // In levels, leave room beside the land for the squares that can be added.
-    const fit = (radius + (world.levels ? 7 : 0)) * 2.62;
-    const distance = Math.min(160, fit * Math.max(1, 1.65 / camera.aspect));
+    const fit = (radius + roomBeside(world.levels)) * 2.62;
+    const distance = Math.min(controls.maxDistance * 0.94, fit * Math.max(1, 1.65 / camera.aspect));
     controls.target.set(x - world.size / 2, 0, y - world.size / 2);
     camera.position.copy(viewFrom()).normalize().multiplyScalar(distance).add(controls.target);
     controls.update();
@@ -345,7 +356,7 @@ export function createRenderer(canvas, { onLightning }) {
     applyWeather();
     const day = hour >= DAWN && hour < DUSK ? (hour - DAWN) / (DUSK - DAWN) : ((hour - DUSK + 24) % 24) / (24 - DUSK + DAWN);
     const angle = Math.PI * (0.16 + day * 0.68);
-    sun.position.set(Math.cos(angle) * 55, Math.sin(angle) * 55, 22).add(sun.target.position);
+    sun.position.set(Math.cos(angle), Math.sin(angle), 0.4).multiplyScalar(sunAway).add(sun.target.position);
   }
 
   // Clouds, drought haze and lightning, layered over the time of day.
@@ -467,6 +478,10 @@ export function createRenderer(canvas, { onLightning }) {
     pace.last = now;
     keepSmooth(now);
     pace.frame += 1;
+    if (pace.frame % 12 === 0) {
+      trees.lookFrom(camera);
+      grass.lookFrom(camera.position.distanceTo(controls.target));
+    }
     if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
       water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, air.group, brush, marker, heatmap.mesh]);
     }
@@ -648,7 +663,7 @@ export function createRenderer(canvas, { onLightning }) {
     pickCell,
     pickEdge,
     hoverEdge,
-    showEdges: (pieces) => edges.show(world, pieces),
+    showEdges: (spots) => edges.show(world, spots),
     showBrush,
     setBlueprint,
     paintHeatmap,

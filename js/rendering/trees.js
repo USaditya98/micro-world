@@ -3,7 +3,7 @@ import { biomeOf } from '../data/biomes.js';
 import { SEASON_DAYS, SEASONS } from '../data/climate.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
 import { leafage, stageOf } from '../simulation/trees.js';
-import { cellAt, isLand, isWet, streamNear } from '../world/grid.js';
+import { cellAt, isLand, isWet, landBounds, streamNear } from '../world/grid.js';
 import { NATIVE_BARK, NATIVE_LEAVES } from './native-colours.js';
 import { surfaceHeight } from './terrain.js';
 import { treeShapes, VARIANTS } from './tree-shapes.js';
@@ -37,6 +37,15 @@ export function fadeTrees(on) {
 // Shapes are made the first time a kind of tree is needed.
 const DETAIL = globalThis.matchMedia?.('(pointer: coarse)').matches ? 0.5 : 1;
 const SHAPES = new Proxy({}, { get: (made, kind) => (made[kind] ??= treeShapes(kind, DETAIL)) });
+// Lands wider than this draw trees far from the camera with fewer leaves and twigs, and
+// leave out those that are well out of sight.
+const WIDE = 60;
+// Each step further out has a lighter shape. Trees change back a little nearer, so that
+// none keeps switching.
+const STEPS = [{ from: 0, detail: DETAIL }, { from: 44, detail: 0.5 }, { from: 105, detail: 0.3 }].filter(({ from, detail }) => !from || detail < DETAIL);
+const NEARER = 0.87;
+const OUTSIDE = 12;
+const LIGHT = STEPS.map(({ from, detail }) => (from ? new Proxy({}, { get: (made, kind) => (made[kind] ??= treeShapes(kind, detail)) }) : SHAPES));
 const BARK = { maple: '#7d6350', larch: '#8a6650', alder: '#665a4e', pine: '#7b5340', oak: '#80644c', birch: '#ece8dd', willow: '#7c6c52' };
 Object.assign(BARK, NATIVE_BARK);
 const variantOf = (tree) => Math.floor(hash(tree.turn) * VARIANTS);
@@ -88,6 +97,7 @@ const EASE = 2.2;
 
 export function createTrees(world) {
   const group = new THREE.Group();
+  const wide = landBounds(world).radius * Math.SQRT2 > WIDE + 1;
   const cells = [];
   world.cells.forEach((cell, i) => { if (cell.type === 'soil' && isLand(world, i)) cells.push(i); });
   const sorts = [];
@@ -96,8 +106,7 @@ export function createTrees(world) {
     shapes.forEach((shape, variant) => {
       const now = cells.filter((i) => { const { tree } = world.cells[i]; return tree?.kind === kind && variantOf(tree) === variant; }).length;
       const capacity = Math.min(cells.length, now + SPARE) || 1;
-      const look = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-      const make = (geometry, material, shadow) => {
+      const make = (geometry, material, shadow, look) => {
         // The shape is shared; only what each tree looks like belongs to this build.
         const own = new THREE.BufferGeometry();
         for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute);
@@ -114,7 +123,11 @@ export function createTrees(world) {
         group.add(mesh);
         return mesh;
       };
-      sorts.push({ kind, variant, shape, capacity, look, trees: [], wood: make(shape.wood, WOOD, WOOD_SHADOW), leaves: make(shape.leaves, LEAVES, LEAF_SHADOW) });
+      const layer = (drawn) => {
+        const look = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
+        return { look, trees: [], wood: make(drawn.wood, WOOD, WOOD_SHADOW, look), leaves: make(drawn.leaves, LEAVES, LEAF_SHADOW, look) };
+      };
+      sorts.push({ kind, variant, shape, capacity, trees: [], layers: wide ? LIGHT.map((made) => layer(made[kind][variant])) : [layer(shape)] });
     });
   }
   const sortOf = (tree) => sorts.find((sort) => sort.kind === tree.kind && sort.variant === variantOf(tree));
@@ -163,8 +176,7 @@ export function createTrees(world) {
     dummy.updateMatrix();
   }
 
-  function draw(view, sort, k) {
-    const { wood, leaves, look } = sort;
+  function draw(view, { wood, leaves, look }, k) {
     const { tree } = view;
     stand(view);
     wood.setMatrixAt(k, dummy.matrix);
@@ -199,42 +211,71 @@ export function createTrees(world) {
       sort.trees.push(view);
     }
     views = next;
+    paint();
+  }
 
+  // Shares the trees out over the layers, and draws them as they are now.
+  function paint() {
     const snow = world.weather.snow;
     const today = Object.fromEntries(biomeOf(world).trees.map((kind) => [kind, coloursOf(world, kind)]));
     for (const sort of sorts) {
       const colours = today[sort.kind];
       const bark = new THREE.Color(BARK[sort.kind]);
-      sort.trees.forEach((view, k) => {
-        const { tree } = view;
-        draw(view, sort, k);
-        color.copy(bark);
-        if (tree.cause === 'lightning') color.lerp(CHARRED, 0.85);
-        else if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
-        sort.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
-        const dry = Math.min(1, Math.max(0, (70 - tree.health) / 50));
-        const own = hash(tree.turn * 6.1) * 2, first = Math.min(1, Math.floor(own));
-        color.copy(colours[first]).lerp(colours[first + 1], own - first);
-        color.lerp(PARCHED, dry * 0.75).lerp(SICKLY, Math.min(0.7, tree.disease * 1.2)).lerp(SNOW, snow * 0.55);
-        sort.leaves.setColorAt(k, color.multiplyScalar(1.04 + hash(tree.turn * 9.2) * 0.2));
-      });
-      for (const mesh of [sort.wood, sort.leaves]) {
-        mesh.count = sort.trees.length;
-        mesh.instanceColor.needsUpdate = true;
-        mesh.userData.cells = sort.trees.map((view) => view.cell);
-        // Clicks look at where the trees are now.
-        mesh.boundingSphere = null;
+      for (const layer of sort.layers) layer.trees = wide ? [] : sort.trees;
+      if (wide) for (const view of sort.trees) if (!view.hidden) sort.layers[view.step ?? 0].trees.push(view);
+      for (const layer of sort.layers) {
+        layer.trees.forEach((view, k) => {
+          const { tree } = view;
+          draw(view, layer, k);
+          color.copy(bark);
+          if (tree.cause === 'lightning') color.lerp(CHARRED, 0.85);
+          else if (tree.dead) color.lerp(DEADWOOD, 0.8).lerp(ROTTEN, Math.max(0, 1 - tree.wood) * 0.8);
+          layer.wood.setColorAt(k, color.lerp(SNOW, snow * 0.35));
+          const dry = Math.min(1, Math.max(0, (70 - tree.health) / 50));
+          const own = hash(tree.turn * 6.1) * 2, first = Math.min(1, Math.floor(own));
+          color.copy(colours[first]).lerp(colours[first + 1], own - first);
+          color.lerp(PARCHED, dry * 0.75).lerp(SICKLY, Math.min(0.7, tree.disease * 1.2)).lerp(SNOW, snow * 0.55);
+          layer.leaves.setColorAt(k, color.multiplyScalar(1.04 + hash(tree.turn * 9.2) * 0.2));
+        });
+        for (const mesh of [layer.wood, layer.leaves]) {
+          mesh.count = layer.trees.length;
+          mesh.visible = mesh.count > 0;
+          mesh.instanceColor.needsUpdate = true;
+          mesh.userData.cells = layer.trees.map((view) => view.cell);
+          // Clicks look at where the trees are now.
+          mesh.boundingSphere = null;
+        }
+        touched(layer);
       }
-      touched(sort);
     }
+  }
+
+  // Called now and then with the camera. Does nothing on smaller lands.
+  const frustum = new THREE.Frustum(), sight = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), OUTSIDE);
+  function lookFrom(camera) {
+    if (!wide) return;
+    frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    let changed = false;
+    for (const view of views.values()) {
+      ball.center.set(view.x, view.h, view.z);
+      const hidden = !frustum.intersectsSphere(ball);
+      const away = camera.position.distanceTo(ball.center), now = view.step ?? 0;
+      let step = STEPS.findLastIndex(({ from }) => away >= from);
+      if (step < now && away > STEPS[now].from * NEARER) step = now;
+      if (hidden === Boolean(view.hidden) && step === now) continue;
+      Object.assign(view, { hidden, step });
+      changed = true;
+    }
+    if (changed) paint();
   }
 
   // Growing, shedding and falling happen smoothly between the hours.
   function animate(dt) {
     const step = 1 - Math.exp(-dt * EASE);
-    for (const sort of sorts) {
+    // The trees out of sight only need their numbers.
+    for (const layer of sorts.flatMap((sort) => sort.layers)) {
       let moved = false;
-      sort.trees.forEach((view, k) => {
+      layer.trees.forEach((view, k) => {
         let moving = false;
         for (const key of ['size', 'leaves', 'limbs', 'girth', 'fallen']) {
           const gap = view.goal[key] - view[key];
@@ -242,9 +283,9 @@ export function createTrees(world) {
           view[key] = Math.abs(gap) < 0.002 ? view.goal[key] : view[key] + gap * step;
           moving = true;
         }
-        if (moving) { draw(view, sort, k); moved = true; }
+        if (moving) { draw(view, layer, k); moved = true; }
       });
-      if (moved) touched(sort);
+      if (moved) touched(layer);
     }
   }
 
@@ -253,6 +294,7 @@ export function createTrees(world) {
     group,
     update,
     animate,
+    lookFrom,
     // True when more trees have grown than there was room for, and a rebuild is due.
     get full() { return full; },
     // Everything standing, with how wide and how dark it shades the ground.

@@ -1,7 +1,7 @@
 import { SAVE_VERSION } from '../config.js';
 import { BIOMES } from '../data/biomes.js';
 import { WEATHER } from '../data/climate.js';
-import { BOARD, LEVELS, PIECE, START_PIECE } from '../data/levels.js';
+import { BOARD, CORNERS, EXPANSIONS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { NESTS } from '../data/nests.js';
 import { FISH } from '../data/fish.js';
 import { SPECIES } from '../data/species.js';
@@ -28,11 +28,21 @@ const isValidFish = (world, o) => Object.hasOwn(FISH, o.speciesId)
   && finite(o.x, o.y, o.age, o.lifespan, o.health, o.hunger, o.breedingRest, o.deadFor)
   && cellAt(world, o.x, o.y) !== null;
 
-const isValidLevels = ({ size, levels }) => levels === null || (size === PIECE * BOARD
-  && levels.number >= 1 && levels.number <= LEVELS.length
+const isValidPieces = ({ size, levels }) => size === PIECE * BOARD && levels.number <= OLD_LEVELS
   && levels.owned.length === levels.number && levels.owned[0] === START_PIECE
   && new Set(levels.owned).size === levels.number
-  && levels.owned.every((p) => Number.isInteger(p) && p >= 0 && p < BOARD ** 2)
+  && levels.owned.every((p) => Number.isInteger(p) && p >= 0 && p < BOARD ** 2);
+
+// The land must be where its expansions put it.
+function isValidLand({ size, levels: { number, x, y, grown } }) {
+  if (size !== FULL_SIZE || grown.length !== number - 1 || grown.length > EXPANSIONS || !grown.every((id) => Object.hasOwn(CORNERS, id))) return false;
+  const corner = [0, 1].map((axis) => (FULL_SIZE - START_SIZE) / 2 - STEP * grown.filter((id) => CORNERS[id][axis] < 0).length);
+  const now = START_SIZE + STEP * grown.length;
+  return x === corner[0] && y === corner[1] && Math.min(x, y) >= 0 && Math.max(x, y) + now <= size;
+}
+
+const isValidLevels = (world) => world.levels === null || ((world.levels.owned ? isValidPieces : isValidLand)(world) && isValidProgress(world.levels));
+const isValidProgress = (levels) => (Number.isInteger(levels.number) && levels.number >= 1 && levels.number <= LEVELS.length
   && Number.isInteger(levels.progress) && levels.progress >= 0 && typeof levels.ready === 'boolean');
 
 // A damaged save must be rejected, not half-loaded.

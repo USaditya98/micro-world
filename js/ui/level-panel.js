@@ -1,10 +1,12 @@
 import { wording } from './touch.js';
-import { LEVELS } from '../data/levels.js';
+import { EXPANSIONS, LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
-import { goalOf, goalTarget, isLastLevel } from '../simulation/levels.js';
+import { availableSpots, goalOf, goalTarget, habitatOf, isLastLevel, lastLevel } from '../simulation/levels.js';
+import { landSize } from '../world/grid.js';
 import { countPopulation } from '../simulation/organism.js';
 import { setIcon } from './icons.js';
 
+const WAYS = { nw: 'North-west', ne: 'North-east', se: 'South-east', sw: 'South-west' };
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
@@ -23,20 +25,21 @@ function describe(goal) {
 function advice(world, goal) {
   const counts = countPopulation(world);
   if (goal.births) {
-    return counts[goal.births] ? '' : `There are no ${plural(goal.births)} left. Add a few with Edit world.`;
+    return counts[goal.births] ? '' : `There are no ${plural(goal.births)} left. One will wander in before long.`;
   }
   const short = Object.entries(goal.keep).filter(([id, least]) => counts[id] < least);
   if (!short.length) return '';
   const gone = short.filter(([id]) => !counts[id]).map(([id]) => plural(id));
-  if (gone.length) return `There are no ${listed(gone)} left. Add a few with Edit world.`;
+  if (gone.length) return `There are no ${listed(gone)} left. Some will wander in before long.`;
   const [[id, least]] = short;
   return `The count starts once you have ${least} ${plural(id)}. You have ${counts[id]}.`;
 }
 
 // The level button in the top bar, and the goal card it opens. Hidden in free play.
-export function createLevelPanel({ button, panel }) {
+export function createLevelPanel({ button, panel, onGrow, onPoint }) {
   let isOpen = false;
   let shown = '';
+  let offered = '';
   const label = el('span');
   const mini = el('i');
   button.append(label, el('span', { className: 'meter' }, mini));
@@ -48,7 +51,25 @@ export function createLevelPanel({ button, panel }) {
   const amount = el('p', { className: 'note' });
   const tip = el('p', { className: 'tip' });
   tip.setAttribute('role', 'status');
-  panel.append(el('div', { className: 'heading' }, title, close), goalText, el('div', { className: 'meter' }, fill), amount, tip);
+  const land = el('p', { className: 'land' });
+  const ways = el('div', { className: 'ways' });
+  panel.append(el('div', { className: 'heading' }, title, close), land, goalText, el('div', { className: 'meter' }, fill), amount, tip, ways);
+
+  // The same choices as the glowing areas, with what lies there.
+  function offer(world) {
+    const spots = world.levels.owned ? [] : availableSpots(world);
+    const key = `${world.seed}:${spots.map((spot) => spot.id).join()}:${world.levels.number}`;
+    if (key === offered) return;
+    offered = key;
+    ways.hidden = !spots.length;
+    ways.replaceChildren(...spots.map((spot) => {
+      const way = el('button', { type: 'button', textContent: `${WAYS[spot.id]}: ${habitatOf(world, spot).toLowerCase()}` });
+      for (const type of ['pointerenter', 'focus']) way.addEventListener(type, () => onPoint(spot.id));
+      for (const type of ['pointerleave', 'blur']) way.addEventListener(type, () => onPoint(null));
+      way.addEventListener('click', () => onGrow(spot.id));
+      return way;
+    }));
+  }
 
   const setOpen = (on) => {
     isOpen = on;
@@ -73,7 +94,11 @@ export function createLevelPanel({ button, panel }) {
     }
     const goal = goalOf(world);
     const target = goalTarget(goal);
-    const next = LEVELS[levels.number];
+    const next = isLastLevel(world) ? null : LEVELS[levels.number];
+    const size = levels.owned ? null : landSize(levels);
+    land.textContent = size ? `Land ${size} × ${size}, ${levels.grown.length} of ${EXPANSIONS} expansions` : '';
+    land.hidden = !size;
+    offer(world);
     label.textContent = `Level ${levels.number}`;
     title.textContent = levels.ready ? (isLastLevel(world) ? 'All levels complete' : `Level ${levels.number} complete`) : `Level ${levels.number}`;
     goalText.textContent = describe(goal);
@@ -84,8 +109,8 @@ export function createLevelPanel({ button, panel }) {
     button.classList.toggle('done', levels.ready);
     let text = advice(world, goal);
     if (levels.ready) {
-      text = next ? wording(`Click a glowing square to add land there.${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
-    } else if (!text && next) text = next.unlocks ? `Next: more land and ${plural(next.unlocks)}.` : 'Next: the last piece of land.';
+      text = next ? wording(`${size ? 'Click a glowing area to add land there, or choose below.' : 'Click a glowing square to add land there.'}${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
+    } else if (!text && next) text = next.unlocks ? `Next: more land and ${plural(next.unlocks)}.` : levels.number === lastLevel(world) - 1 ? 'Next: the last piece of land.' : 'Next: more land.';
     if (tip.textContent !== text) tip.textContent = text;
     return undefined;
   };

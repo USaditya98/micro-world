@@ -2,7 +2,7 @@ import { HOME } from '../js/data/biomes.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LAND } from '../js/data/land.js';
-import { LEVELS } from '../js/data/levels.js';
+import { EXPANSIONS, LEVELS } from '../js/data/levels.js';
 import { SPECIES } from '../js/data/species.js';
 import { TREES } from '../js/data/trees.js';
 import { hunt } from '../js/simulation/hunting.js';
@@ -115,7 +115,7 @@ test('a version 11 save keeps its land and animals, and does not list newcomers'
   assert.equal(index(old, 0, 1), old.size);
 });
 
-test('nine levels unlock every animal once', () => {
-  assert.equal(LEVELS.length, 9);
+test('ten goals open ten expansions, one more ends the game, and every animal is unlocked once', () => {
+  assert.equal(LEVELS.length, EXPANSIONS + 1);
   assert.deepEqual(LEVELS.map((l) => l.unlocks).filter(Boolean).sort(), [...HOME.animals].sort());
 });

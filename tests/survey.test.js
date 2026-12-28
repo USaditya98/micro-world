@@ -26,7 +26,8 @@ test('every layer covers the land with values from 0 to 1, and changes nothing',
         shown += 1;
         return undefined;
       });
-      assert.ok(shown > 250, id);
+      // Tree health leaves open land clear, and a small land may be mostly open.
+      assert.ok(shown > (id === 'forest' ? 60 : 250), id);
     }
     assert.deepEqual(world, before);
   }

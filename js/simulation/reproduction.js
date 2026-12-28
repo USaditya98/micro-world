@@ -1,6 +1,7 @@
 import { biomeOf, felt } from '../data/biomes.js';
 import { BODY, SPECIES } from '../data/species.js';
 import { cellAt, distance, inside, isIce, isWalkable, mainland } from '../world/grid.js';
+import { isUnlocked } from './levels.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
 import { isShelter } from './trees.js';
@@ -122,7 +123,9 @@ export function welcomeStrays(ctx) {
   if (world.clock.hour !== ARRIVAL_HOUR) return;
   for (const species of biomeOf(world).animals.map((id) => SPECIES[id])) {
     const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
-    if (male + female === 0 || (male && female && male + female > FEW)) continue;
+    // In levels nobody can add animals by hand, so a kind that died out finds its way back.
+    if (male + female === 0 && !(world.levels && isUnlocked(world, species.id))) continue;
+    if ((male && female && male + female > FEW)) continue;
     if (rng.next() >= (male && female ? JOINING_CHANCE : ARRIVAL_CHANCE)) continue;
     const edge = mainland(world).filter(({ x, y }) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([i, j]) => !inside(world, i, j)));
     if (!edge.length) continue;

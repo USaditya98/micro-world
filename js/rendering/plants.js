@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { isLand } from '../world/grid.js';
+import { isLand, landBounds } from '../world/grid.js';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
 import { dryness, steepness, surfaceHeight } from './terrain.js';
@@ -77,7 +77,7 @@ const TUFTS_PER_CELL = 3;
 function createTuft() {
   const blades = [];
   for (const [x, z, height, lean] of [[0, 0, 0.34, 0.1], [0.07, 0.04, 0.26, -0.3], [-0.06, 0.05, 0.24, 0.35]]) {
-    const blade = new THREE.ConeGeometry(0.035, height, 3).translate(0, height / 2, 0).rotateZ(lean).translate(x, 0, z).toNonIndexed();
+    const blade = new THREE.ConeGeometry(0.035, height, 3, 1, true).translate(0, height / 2, 0).rotateZ(lean).translate(x, 0, z).toNonIndexed();
     blades.push(...blade.getAttribute('position').array);
   }
   const geometry = new THREE.BufferGeometry();
@@ -89,9 +89,13 @@ const TUFT = createTuft().scale(0.8, 0.6, 0.8);
 
 export function createGrass(world) {
   const tufts = [];
-  world.cells.forEach((cell, i) => {
+  // First one tuft for every square, then the others, so that a part of the list still
+  // covers all the land.
+  const wide = landBounds(world).radius > 43;
+  for (const part of wide ? [0, 1, 2] : [null]) world.cells.forEach((cell, i) => {
     if (cell.grassMax === 0 || !isLand(world, i)) return;
     for (let k = 0; k < TUFTS_PER_CELL; k++) {
+      if (part !== null && k !== part) continue;
       const seed = i * TUFTS_PER_CELL + k;
       const x = (i % world.size) + 0.12 + hash(seed) * 0.76;
       const y = Math.floor(i / world.size) + 0.12 + hash(seed + 0.31) * 0.76;
@@ -102,19 +106,29 @@ export function createGrass(world) {
   const mesh = new THREE.InstancedMesh(TUFT, material(GRASS_COLOR, GRASS_FLEX), tufts.length);
   mesh.receiveShadow = true;
   mesh.frustumCulled = false;
-  const dummy = new THREE.Object3D();
+  // Written straight into the list of matrices: there are tens of thousands of tufts, and
+  // only their size changes from hour to hour.
+  const { array } = mesh.instanceMatrix;
+  tufts.forEach((t, i) => {
+    t.cos = Math.cos(t.turn);
+    t.sin = Math.sin(t.turn);
+    array.set([t.x, t.h, t.z, 1], i * 16 + 12);
+  });
   const update = () => {
-    tufts.forEach((t, i) => {
-      dummy.position.set(t.x, t.h, t.z);
-      dummy.rotation.y = t.turn;
-      dummy.scale.setScalar(t.cell.grass < 0.08 ? 0 : t.size * (0.35 + t.cell.grass));
-      dummy.updateMatrix();
-      mesh.setMatrixAt(i, dummy.matrix);
-    });
+    for (let i = 0, at = 0; i < tufts.length; i++, at += 16) {
+      const t = tufts[i], { grass } = t.cell;
+      const scale = grass < 0.08 ? 0 : t.size * (0.35 + grass);
+      array[at] = array[at + 10] = t.cos * scale;
+      array[at + 2] = -t.sin * scale;
+      array[at + 5] = scale;
+      array[at + 8] = t.sin * scale;
+    }
     mesh.instanceMatrix.needsUpdate = true;
   };
   update();
-  return { group: mesh, update };
+  // From far away on wide lands nobody can tell single tufts apart.
+  const lookFrom = (far) => { if (wide) mesh.count = Math.ceil(tufts.length * (far > 150 ? 1 / 3 : far > 90 ? 2 / 3 : 1)); };
+  return { group: mesh, update, lookFrom };
 }
 
 const MUSHROOM = [

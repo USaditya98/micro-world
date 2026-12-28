@@ -2,7 +2,7 @@ import { felt } from '../data/biomes.js';
 import { CLIMATE } from '../data/climate.js';
 import { SOIL } from '../data/soil.js';
 import { SPECIES } from '../data/species.js';
-import { cellAt, isDamp, isLand } from '../world/grid.js';
+import { cellAt, groundOf, isLand } from '../world/grid.js';
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
@@ -50,13 +50,14 @@ export function updateSoil(world) {
   const { cells, size } = world;
   const pace = [rotting(world, false), rotting(world, true)];
 
+  const { land, damp } = groundOf(world);
   for (let i = 0; i < cells.length; i++) {
+    if (!land[i]) continue;
     const cell = cells[i];
-    if (!isLand(world, i)) continue;
     cell.nutrients += (cell.fertility - cell.nutrients) * SOIL.weathering;
     if (cell.litter < 0.0005 && cell.fungi < 0.001) continue;
 
-    const speed = pace[isDamp(world, i) ? 1 : 0];
+    const speed = pace[damp[i]];
     const thriving = Math.min(1, cell.litter / SOIL.fungiFood);
     cell.fungi += (thriving - cell.fungi) * SOIL.fungiGrowth * speed;
     const freed = cell.litter * SOIL.decay * speed * (1 + SOIL.fungiBoost * cell.fungi);

@@ -1,5 +1,5 @@
 import { RAIN } from '../data/rain.js';
-import { inside, isLand, isWet } from '../world/grid.js';
+import { groundOf, inside, isWet } from '../world/grid.js';
 import { isSnowing } from './weather.js';
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
@@ -11,7 +11,7 @@ function courseOf(world) {
   const { cells, size } = world;
   const known = courses.get(cells);
   // Comparing the heights is far cheaper than finding every course again.
-  const shape = cells.reduce((sum, cell, i) => sum + cell.elevation * (i % 97 + 1), world.levels?.owned.length ?? 0);
+  const shape = cells.reduce((sum, cell, i) => sum + cell.elevation * (i % 97 + 1), world.levels?.number ?? 0);
   if (known?.shape === shape) return known;
   const to = new Int32Array(cells.length).fill(-1);
   const steep = new Float32Array(cells.length);
@@ -40,11 +40,12 @@ export function updateRunoff(world) {
   if (poured < 0.002 && !world.puddled) return;
   const { to, steep, moved } = courseOf(world);
   const warmth = clamp(weather.temperature / 15, 0.2, 2) * (rain > 0.05 ? 0.2 : 1);
+  const { land } = groundOf(world);
   moved.fill(0);
   let left = false;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
-    if (!isLand(world, i) || isWet(world, cell)) { cell.puddle = 0; continue; }
+    if (!land[i] || isWet(world, cell)) { cell.puddle = 0; continue; }
     if (poured === 0 && cell.puddle === 0 && cell.soak === 0) continue;
     let lying = cell.puddle + poured;
     // Ground that is already full takes in less.

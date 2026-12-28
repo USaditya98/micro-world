@@ -69,6 +69,10 @@ header {
 #goal { width: 248px; font-size: 14px; }
 #goal .meter { margin: 8px 0 4px; }
 #goal .note { margin: 0; }
+#goal .land { margin: 0 0 6px; opacity: 0.75; font-size: 13px; }
+#goal .ways { display: grid; gap: 6px; margin-top: 8px; }
+#goal .ways button { width: 100%; min-height: 34px; padding: 5px 10px; text-align: left; background: rgb(255 208 92 / 0.16); }
+#goal .ways button:hover, #goal .ways button:focus-visible { background: rgb(255 208 92 / 0.34); }
 .tip { margin-top: 6px; font-size: 13px; }
 .done .tip { color: var(--accent); }
 #level .meter { width: 48px; background: rgb(0 0 0 / 0.35); }

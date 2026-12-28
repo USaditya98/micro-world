@@ -172,8 +172,8 @@ function build(kind, variant, detail) {
   // limb appears.
   const branches = [];
   if (form.tiers) {
-    const tiers = Math.max(5, Math.round(form.tiers * (detail > 0.7 ? 1 : 0.75)));
-    const points = detail > 0.7 ? 16 : 12;
+    const tiers = Math.max(5, Math.round(form.tiers * (detail > 0.7 ? 1 : detail > 0.4 ? 0.75 : 0.6)));
+    const points = detail > 0.7 ? 16 : detail > 0.4 ? 12 : 8;
     for (let i = 0; i < tiers; i++) {
       const t = i / (tiers - 1);
       const y = from + (height * 0.83 - from) * t ** 0.92;
@@ -228,9 +228,9 @@ function build(kind, variant, detail) {
     }
     perch = height * 0.86;
   } else {
-    const count = Math.max(8, Math.round(form.clumps * (detail > 0.7 ? 1 : 0.68)));
-    const size = form.clump * (detail > 0.7 ? 1 : 1.16);
-    const sprigs = detail > 0.7 ? 7 : 3;
+    const count = Math.max(8, Math.round(form.clumps * (detail > 0.7 ? 1 : detail > 0.4 ? 0.68 : 0.5)));
+    const size = form.clump * (detail > 0.7 ? 1 : detail > 0.4 ? 1.16 : 1.32);
+    const sprigs = detail > 0.7 ? 7 : detail > 0.4 ? 3 : 0;
     // One clump crowns the trunk, where birds sit, and one fills the middle.
     const crown = at(middle(top).x, height - size * form.squash, middle(top).z);
     clump(leaves, rng, crown, size, form.squash, [middle(top * 0.9), 0.05, 0.5], toneOf(0, crown.y, 0), sprigs);
@@ -251,7 +251,8 @@ function build(kind, variant, detail) {
       branches.push({ at: core.clone(), rise: own * form.squash * 0.92, order });
       const bend = at((base.x + core.x) / 2, (base.y * 0.62 + core.y * 0.38), (base.z + core.z) / 2);
       const girth = thick(base.y) * 0.62 + 0.012;
-      limb(wood, [[base, girth, 0], [bend, girth * 0.72, 0.3], [core, girth * 0.28, 0.7]], 4, { base, order: order * 0.85, shade: bark });
+      if (detail > 0.4) limb(wood, [[base, girth, 0], [bend, girth * 0.72, 0.3], [core, girth * 0.28, 0.7]], 4, { base, order: order * 0.85, shade: bark });
+      else limb(wood, [[base, girth, 0], [core, girth * 0.4, 0.7]], 3, { base, order: order * 0.85, shade: bark });
       if (detail > 0.7) {
         for (const [side, start, far] of [[0.9, bend, 0.55], [-0.8, bend, 0.5], [0.7, core, 0.32]]) {
           const twig = at(start.x + Math.cos(angle + side) * wide * far, start.y + 0.36 * far * 2, start.z + Math.sin(angle + side) * wide * far);
@@ -260,7 +261,7 @@ function build(kind, variant, detail) {
       }
     }
     // Willow twigs hang like a curtain, and swing the most at their tips.
-    for (let i = 0; i < (form.strands ?? 0) * (detail > 0.7 ? 1 : 0.6); i++) {
+    for (let i = 0; i < (form.strands ?? 0) * (detail > 0.7 ? 1 : detail > 0.4 ? 0.6 : 0.4); i++) {
       const angle = spin + i * GOLDEN, wide = reach * (0.72 + 0.42 * rng.next());
       const base = at(Math.cos(angle) * wide, height * (0.6 + rng.next() * 0.12), Math.sin(angle) * wide);
       const order = 0.2 + 0.75 * rng.next(), end = kind === 'willow' ? 0.3 + rng.next() * 0.7 : from * (0.3 + rng.next() * 0.5), tone = toneOf(order, from + 0.3, 0);
@@ -272,7 +273,6 @@ function build(kind, variant, detail) {
   return { wood: wood.geometry(), leaves: foliage, perch, reach, branches: form.tiers ? branches : exposed(branches, foliage), conifer: Boolean(form.tiers) };
 }
 
-// detail 1 is for computers. Phones get fewer, larger clumps.
 // Sets each branch's rise to where the leaves above it end, and leaves out those that
 // are buried under other clumps.
 function exposed(branches, foliage) {
@@ -291,6 +291,8 @@ function exposed(branches, foliage) {
   });
 }
 
+// detail 1 is for computers. Phones get fewer, larger clumps, and 0.3 is for trees seen
+// from very far away.
 export function treeShapes(kind, detail = 1) {
   return Array.from({ length: VARIANTS }, (_, v) => build(kind, v, detail));
 }

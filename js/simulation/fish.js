@@ -1,6 +1,6 @@
 import { biomeOf, felt } from '../data/biomes.js';
 import { FISH, FISH_BODY } from '../data/fish.js';
-import { cellAt, distance, index, inside, lakesOf } from '../world/grid.js';
+import { cellAt, distance, inBounds, index, inside, lakesOf } from '../world/grid.js';
 import { lakeConditions } from './water.js';
 
 const clamp = (v) => Math.min(100, Math.max(0, v));
@@ -172,7 +172,7 @@ function swim({ world, lake }, fish, goal, speed) {
     for (let dy = -1; dy <= 1; dy++) {
       for (let dx = -1; dx <= 1; dx++) {
         const x = fish.x + dx, y = fish.y + dy;
-        if (!cellAt(world, x, y) || lakeOf[index(world, x, y)] !== lake.id) continue;
+        if (!inBounds(world, x, y) || lakeOf[index(world, x, y)] !== lake.id) continue;
         // No cutting across the corner of a bank.
         if (dx && dy && (lakeOf[index(world, x, fish.y)] !== lake.id || lakeOf[index(world, fish.x, y)] !== lake.id)) continue;
         const score = Math.hypot(goal.x - x, goal.y - y);

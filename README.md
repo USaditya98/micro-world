@@ -21,7 +21,7 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
-- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing square to add land on that side and unlock the next animal. There are nine levels, and the land ends up 60 by 60. **Free play** opens the whole forest at once
+- **Levels** start on a 20 by 20 map with only rabbits. Reach the goal, then click a glowing area to grow the land that way and unlock the next animal. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels, and a species that dies out finds its way back in time. **Free play** opens the whole forest at once
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click a count in the top bar for its graph
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
