@@ -1,5 +1,5 @@
 // Shown on the start screen. The same number is in service-worker.js.
-export const RELEASE = 41;
+export const RELEASE = 42;
 export const SAVE_VERSION = 12;
 export const WORLD_SIZE = 60;
 // Worlds were this size before they had mountains. The start screen still is.

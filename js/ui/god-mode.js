@@ -4,17 +4,18 @@ import { withArticle } from '../data/natives.js';
 import { markOf, nicheOf, SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
-import { brushCells, createEditor } from '../world/editor.js';
+import { brushCells, createEditor, POND_RADIUS } from '../world/editor.js';
 import { setIcon } from './icons.js';
 import { isTouch, wording } from './touch.js';
 
 // Each tab holds groups of tools. Brush sizes show with the tools that use one.
 const labelled = (ids, list) => ids.map((id) => [id, list[id].name]);
 const tabsFor = ({ animals, fish, trees }) => [
-  ['Animals', [['Land and air', labelled(animals, SPECIES)], ['Water', labelled(fish, FISH)]]],
-  ['Plants', [['Ground cover', [['grass', 'Grass']]], ['Trees', labelled(trees, TREES)]]],
-  ['Land', [['Surface', [['soil', 'Soil'], ['sand', 'Sand'], ['rock', 'Rock']]], ['Shape', [['raise', 'Raise'], ['lower', 'Lower'], ['remove', 'Remove']]]]],
-  ['Weather', []],
+  ['build', 'Build', [['Place', [['pond', 'Pond'], ['rock', 'Rocks']]], ['Clear', [['remove', 'Remove']]]]],
+  ['fauna', 'Fauna', [['Land and air', labelled(animals, SPECIES)], ['Water', labelled(fish, FISH)]]],
+  ['flora', 'Flora', [['Ground cover', [['grass', 'Grass']]], ['Trees', labelled(trees, TREES)]]],
+  ['terrain', 'Terrain', [['Shape', [['raise', 'Raise'], ['lower', 'Lower']]], ['Surface', [['soil', 'Soil'], ['sand', 'Sand']]]]],
+  ['weather', 'Weather', []],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
 // null hands the weather back to the seasons.
@@ -39,6 +40,7 @@ const HINTS = {
   maple: 'Drag across soil to plant maples. They like rich soil and turn red in autumn.',
   larch: 'Drag across soil to plant larches. They stand poor, high ground and turn gold.',
   alder: 'Drag across soil to plant alders. They need wet ground, but not good soil.',
+  pond: 'Click low, open land to dig a pond.',
   soil: 'Drag to lay bare soil.',
   sand: 'Drag to lay sand.',
   rock: 'Drag to lay rock. Animals walk around it.',
@@ -54,7 +56,7 @@ const hintFor = (id) => HINTS[id]
       : `Drag across soil to plant ${TREES[id].plural}.${TREES[id].water >= 0.75 ? ' They need wet ground.' : TREES[id].water < 0.35 ? ' They stand dry ground.' : ''}`);
 const ANIMALS = Object.keys(SPECIES);
 const FISHES = Object.keys(FISH);
-const SINGLE_CELL = [...ANIMALS, ...FISHES, ...Object.keys(TREES)];
+const SINGLE_CELL = [...ANIMALS, ...FISHES, ...Object.keys(TREES), 'pond'];
 const SCULPT_EVERY_MS = 60;
 const REACH_ANIMAL_PX = 18;
 
@@ -67,21 +69,28 @@ const button = (label, onClick) => {
 // A stroke this short before a second finger lands was not meant as one.
 const SLIP_MS = 350;
 
-// The editing panel and mouse tools. onEdited runs whenever the world changes,
+// The editing panel and mouse tools. The rail chooses the page, and a tool from the dock
+// is taken up without the panel: then a slim bar says what it does. onEdited runs whenever the world changes,
 // and onStroke once a whole edit is finished.
-export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeather, onToggle }) {
+export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, onWeather, onToggle }) {
   let world = null, editor = null;
-  let on = false, tool = 'rabbit', radius = 1;
+  let on = false, slim = false, tool = 'rabbit', radius = 1;
   let pointer = null, painting = false, lastCell = null, lastSculpt = 0, strokeAt = 0;
 
   const hint = Object.assign(document.createElement('p'), { className: 'hint' });
   hint.setAttribute('role', 'status');
   const tools = new Map();
   const sizes = [];
-  const title = Object.assign(document.createElement('h2'), { textContent: 'God Mode' });
+  const title = Object.assign(document.createElement('h2'), { textContent: 'Build' });
   const undoButton = button('', () => step('undo'));
   const redoButton = button('', () => step('redo'));
   const closeButton = button('', () => toggle(false));
+  const slimUndo = button('', () => step('undo')), slimClose = button('', () => toggle(false));
+  const slimHint = document.createElement('p');
+  slimHint.setAttribute('role', 'status');
+  bar.append(slimHint, slimUndo, slimClose);
+  setIcon(slimUndo, 'undo', 'Undo (Ctrl+Z)');
+  setIcon(slimClose, 'close', 'Done (Esc)');
   setIcon(undoButton, 'undo', 'Undo (Ctrl+Z)');
   setIcon(redoButton, 'redo', 'Redo (Ctrl+Y)');
   setIcon(closeButton, 'close', 'Finish editing (Esc)');
@@ -100,26 +109,20 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     group.setAttribute('aria-label', label);
     return group;
   };
-  const bar = make('div', { className: 'tabs' });
-  bar.setAttribute('role', 'group');
-  bar.setAttribute('aria-label', 'What to change');
-  panel.append(bar);
   const pages = make('div');
   panel.append(pages);
-  let tabs = [], open = null, place = null;
+  let tabs = [], open = null, place = null, tree = null;
   // The tools follow the place: each biome has its own animals, fish and trees.
   function build(next) {
     place = next;
     tool = place.animals[0];
+    tree = place.trees[0];
     tools.clear();
-    bar.replaceChildren();
     pages.replaceChildren();
     // The tool last used in each tab, taken up again when the tab is opened.
-    tabs = tabsFor(place).map(([label, groups]) => {
+    tabs = tabsFor(place).map(([id, label, groups]) => {
     const ids = groups.flatMap(([, entries]) => entries.map(([id]) => id));
-    const tab = { label, ids, last: ids[0], page: make('div', { className: 'page' }) };
-    tab.button = button(label, () => { open = tab; if (tab.last) tool = tab.last; refresh(); });
-    bar.append(tab.button);
+    const tab = { id, label, ids, last: ids[0], page: make('div', { className: 'page' }) };
     for (const [name, entries] of groups) {
       tab.page.append(row(name, entries.map(([id, text]) => {
         const node = button('', () => choose(id));
@@ -135,7 +138,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     pages.append(tab.page);
     return tab;
     });
-    open = tabs[0];
+    open = tabs[1];
     tabs.at(-1).page.append(sky);
   }
   const brush = row('Brush size', SIZES.map(([text, value]) => {
@@ -171,17 +174,20 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     for (const tab of tabs) {
       if (tab.ids.includes(tool)) tab.last = tool;
       tab.page.hidden = tab !== open;
-      tab.button.setAttribute('aria-pressed', String(tab === open));
     }
+    title.textContent = open.label;
+    if (tool in TREES) tree = tool;
     brush.hidden = !open.ids.includes(tool) || SINGLE_CELL.includes(tool);
     for (const [id, node] of tools) node.setAttribute('aria-pressed', String(id === tool));
     for (const [node, value] of sizes) node.setAttribute('aria-pressed', String(value === radius));
     const { weather } = world ?? {};
     for (const [node, type, strength] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null) && (strength === undefined || Math.abs(strength - weather.strength) < 0.05)));
-    undoButton.disabled = !editor?.canUndo;
+    undoButton.disabled = slimUndo.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
     hint.textContent = message ?? (open.ids.length ? wording(hintFor(tool)) : 'Choose the weather. Natural hands it back to the seasons.');
     hint.classList.toggle('problem', Boolean(message));
+    slimHint.textContent = hint.textContent;
+    bar.classList.toggle('problem', Boolean(message));
   }
 
   function step(direction) {
@@ -191,7 +197,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     refresh();
   }
 
-  const brushRadius = () => (SINGLE_CELL.includes(tool) ? 0 : radius);
+  const brushRadius = () => (tool === 'pond' ? POND_RADIUS : SINGLE_CELL.includes(tool) ? 0 : radius);
 
   function apply(cell) {
     const cells = brushCells(world, cell.x, cell.y, brushRadius());
@@ -203,7 +209,8 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     } else if (FISHES.includes(tool)) {
       problem = editor.placeFish(tool, cell.x, cell.y);
       ground = false;
-    } else if (tool in TREES) problem = editor.plantTree(tool, cell.x, cell.y);
+    } else if (tool === 'pond') problem = editor.digPond(cell.x, cell.y);
+    else if (tool in TREES) problem = editor.plantTree(tool, cell.x, cell.y);
     else if (tool === 'raise') problem = editor.sculpt(cell.x, cell.y, radius, 1);
     else if (tool === 'lower') problem = editor.sculpt(cell.x, cell.y, radius, -1);
     else if (tool === 'remove') problem = editor.clear(cells);
@@ -225,7 +232,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   }
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (!on || event.button !== 0) return;
+    if (!on || event.button !== 0 || !open.ids.length) return;
     // A second finger moves the view, so whatever the first one just did is undone.
     if (event.pointerType === 'touch' && !event.isPrimary) {
       const slipped = painting && performance.now() - strokeAt < SLIP_MS;
@@ -252,7 +259,7 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     lastCell = cell;
     lastSculpt = performance.now();
     refresh(problem);
-    if (ANIMALS.includes(tool) || FISHES.includes(tool)) finish();
+    if (tool === 'pond' || ANIMALS.includes(tool) || FISHES.includes(tool)) finish();
     return undefined;
   });
   canvas.addEventListener('pointermove', (event) => { if (event.pointerType !== 'touch' || painting) pointer = [event.clientX, event.clientY]; });
@@ -283,11 +290,30 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
     if (next && world?.levels) return;
     finish();
     on = next;
-    panel.hidden = !on;
+    if (!on) slim = false;
+    panel.hidden = !on || slim;
+    bar.hidden = !on || !slim;
     view.setEditing(on);
     if (!on) view.showBrush(null);
     refresh();
     onToggle(on);
+  }
+
+  // Opens the panel at one page, and closes it when that page is open already.
+  function show(id) {
+    if (on && !slim && open.id === id) return toggle(false);
+    slim = false;
+    open = tabs.find((tab) => tab.id === id);
+    if (open.last) tool = open.last;
+    return toggle(true);
+  }
+  // Takes up one tool without the panel.
+  function take(id) {
+    if (on && slim && tool === id) return toggle(false);
+    slim = true;
+    open = tabs.find((tab) => tab.ids.includes(id));
+    tool = id;
+    return toggle(true);
   }
 
   window.addEventListener('keydown', (event) => {
@@ -303,7 +329,13 @@ export function createGodMode({ panel, canvas, view, onEdited, onStroke, onWeath
   return {
     update,
     toggle,
+    show,
+    take,
     get on() { return on; },
+    // The page that is open, and the tool in hand without one.
+    get tab() { return on && !slim ? open.id : null; },
+    get held() { return on && slim ? tool : null; },
+    get tree() { return tree; },
     setWorld(next) {
       world = next;
       if (biomeOf(world) !== place) build(biomeOf(world));

@@ -1,7 +1,7 @@
 import { wording } from './touch.js';
 import { WORKS } from '../data/care.js';
 import { canPay, nextLandCost } from '../simulation/care.js';
-import { EXPANSIONS, LEVELS } from '../data/levels.js';
+import { EXPANSIONS, FULL_SIZE, LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { availableSpots, goalOf, goalTarget, habitatOf, holding, isLastLevel, lastLevel, worksLeft } from '../simulation/levels.js';
 import { landSize } from '../world/grid.js';
@@ -56,28 +56,26 @@ function advice(world, goal) {
   return `The count starts once you have ${least} ${plural(id)}. You have ${counts[id]}.`;
 }
 
-// The level button in the top bar, and the goal card it opens. Hidden in free play.
-export function createLevelPanel({ button, panel, onGrow, onPoint }) {
+// The goal card of a level, and in land the ways to grow. Hidden in worlds without levels.
+export function createLevelPanel({ panel, land: ground, onGrow, onPoint, onToggle }) {
   let isOpen = false;
   let shown = '';
   let offered = '';
   let listedTasks = '';
-  const label = el('span');
-  const mini = el('i');
-  const purse = el('span', { className: 'purse' });
-  button.append(label, purse, el('span', { className: 'meter' }, mini));
   const title = el('h2');
   const close = el('button', { type: 'button' });
   setIcon(close, 'close', 'Close goal');
   const goalText = el('p');
   const fill = el('i');
-  const amount = el('p', { className: 'note' });
+  const amount = el('span', { className: 'quest-count' });
   const tasks = el('ul', { className: 'tasks' });
   const tip = el('p', { className: 'tip' });
   tip.setAttribute('role', 'status');
   const land = el('p', { className: 'land' });
   const ways = el('div', { className: 'ways' });
-  panel.append(el('div', { className: 'heading' }, title, close), land, goalText, el('div', { className: 'meter' }, fill), amount, tasks, tip, ways);
+  const price = el('p', { className: 'note' });
+  panel.append(el('div', { className: 'heading' }, title, close), goalText, el('div', { className: 'quest-foot' }, el('div', { className: 'meter' }, fill), amount), tasks, tip);
+  ground.append(land, price, ways);
 
   // The same choices as the glowing areas, with what lies there.
   function offer(world) {
@@ -101,20 +99,18 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
   const setOpen = (on) => {
     isOpen = on;
     panel.hidden = !on;
-    button.setAttribute('aria-expanded', String(on));
+    onToggle();
   };
-  button.addEventListener('click', () => setOpen(!isOpen));
-  close.addEventListener('click', () => { setOpen(false); button.focus(); });
+  close.addEventListener('click', () => setOpen(false));
 
   const update = (world) => {
     const { levels } = world;
-    button.hidden = !levels;
     if (!levels) {
       shown = '';
-      return setOpen(false);
+      return isOpen ? setOpen(false) : undefined;
     }
     // Opens by itself whenever there is something new to say.
-    const stage = `${world.seed}:${levels.number}:${levels.ready}`;
+    const stage = `${world.seed}:${levels.number}:${levels.ready}:${levels.care?.trouble?.day ?? ''}:${levels.care?.news?.day ?? ''}`;
     if (stage !== shown) {
       shown = stage;
       setOpen(true);
@@ -126,17 +122,13 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
     land.textContent = size ? `Land ${size} × ${size}, ${levels.grown.length} of ${EXPANSIONS} expansions` : '';
     land.hidden = !size;
     offer(world);
-    label.textContent = `Level ${levels.number}`;
-    purse.hidden = !levels.care;
-    purse.textContent = levels.care ? `★ ${levels.care.points}` : '';
-    purse.title = 'Care points';
     title.textContent = levels.ready ? (isLastLevel(world) ? 'All levels complete' : `Level ${levels.number} complete`) : `Level ${levels.number}`;
     goalText.textContent = describe(goal);
-    mini.style.width = `${(levels.progress / target) * 100}%`;
-    fill.style.width = mini.style.width;
+    fill.style.width = `${(levels.progress / target) * 100}%`;
+    const last = levels.care && !isLastLevel(world) && size !== FULL_SIZE;
+    price.textContent = last ? `More land costs ${nextLandCost(world)} Bio-Points${levels.ready ? '. Choose where to grow:' : ', once the goal is reached.'}` : levels.ready ? '' : 'Land grows when the goal is reached.';
     amount.textContent = goal.births ? `${levels.progress} of ${target} born` : `${Math.floor(levels.progress / 24)} of ${goal.days} days`;
     panel.classList.toggle('done', levels.ready);
-    button.classList.toggle('done', levels.ready);
     const todo = tasksOf(world, goal);
     const key = todo.map(({ text }) => text).join();
     if (key !== listedTasks) {
@@ -147,13 +139,15 @@ export function createLevelPanel({ button, panel, onGrow, onPoint }) {
     let text = advice(world, goal);
     if (levels.ready && levels.care && next) {
       const cost = nextLandCost(world);
-      text = canPay(world, cost) ? wording(`Click a glowing area to add land there, or choose below. It costs ${cost} points.${next.unlocks ? ` You can then bring in ${plural(next.unlocks)}.` : ''}`) : `More land costs ${cost} points. You have ${levels.care.points}.`;
+      text = canPay(world, cost) ? wording(`Click a glowing area to add land there, or open Terrain. It costs ${cost} Bio-Points.${next.unlocks ? ` You can then bring in ${plural(next.unlocks)}.` : ''}`) : `More land costs ${cost} Bio-Points. You have ${levels.care.points}.`;
     } else if (levels.ready) {
-      text = next ? wording(`${size ? 'Click a glowing area to add land there, or choose below.' : 'Click a glowing square to add land there.'}${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
+      text = next ? wording(`${size ? 'Click a glowing area to add land there, or open Terrain.' : 'Click a glowing square to add land there.'}${next.unlocks ? ` ${SPECIES[next.unlocks].plural} will move in.` : ''}`) : 'Your forest is whole. Keep it going for as long as you like.';
     } else if (!text && next) text = next.unlocks ? `Next: more land and ${plural(next.unlocks)}.` : levels.number === lastLevel(world) - 1 ? 'Next: the last piece of land.' : 'Next: more land.';
     if (tip.textContent !== text) tip.textContent = text;
     return undefined;
   };
   update.close = () => setOpen(false);
+  update.toggle = () => setOpen(!isOpen);
+  update.isOpen = () => isOpen;
   return update;
 }

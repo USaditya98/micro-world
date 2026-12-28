@@ -1,8 +1,11 @@
-import { HEARTS, RANGES, RESEARCH, SPECIES_COST, STRAIN, TREE_COST, TREE_HINTS, TROUBLES, WORKS } from '../data/care.js';
+import { HEARTS, RANGES, RESEARCH, SPECIES_COST, STRAIN, TREE_COST, TREE_HINTS, TROUBLE, TROUBLES, WORKS } from '../data/care.js';
+import { SEASON_DAYS } from '../data/climate.js';
 import { PICTURES } from '../data/pictures.js';
 import { SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { canPay, careFor, costOf, dailyPoints, groupSize, openLevel } from '../simulation/care.js';
+import { seasonAt, seasonDays } from '../simulation/calendar.js';
+import { seasonOf, weatherName, windOf } from '../simulation/weather.js';
 import { goalOf, worksLeft } from '../simulation/levels.js';
 import { moveAway, rangeOf, startResearch, stateOf } from '../simulation/management.js';
 import { countPopulation } from '../simulation/organism.js';
@@ -21,10 +24,13 @@ const kin = (id) => SPECIES[id].plural.toLowerCase();
 const days = (n) => (n === 1 ? '1 day' : `${n} days`);
 const hintOf = (id) => WORKS[id]?.hint ?? (id in TREE_COST ? `Click soil to plant. ${TREE_HINTS[id]}` : `Click your land to bring in ${groupSize(id)} ${kin(id)}.`);
 const byLevel = (ids) => ids.sort((a, b) => openLevel(a) - openLevel(b));
+// The same names as the tools of the rail.
 const TABS = {
-  animals: ['Animals', byLevel(Object.keys(SPECIES_COST))],
-  trees: ['Trees', byLevel(['tree', ...Object.keys(TREE_COST)])],
-  land: ['Land', byLevel(Object.keys(WORKS).filter((id) => id !== 'tree'))],
+  build: ['Build', byLevel(Object.keys(WORKS).filter((id) => id !== 'tree'))],
+  fauna: ['Fauna', byLevel(Object.keys(SPECIES_COST))],
+  flora: ['Flora', byLevel(['tree', ...Object.keys(TREE_COST)])],
+  terrain: ['Terrain', []],
+  weather: ['Weather', []],
 };
 
 // Who eats what, among the animals of the levels.
@@ -33,7 +39,7 @@ function foodOf(id) {
   const { diet } = SPECIES[id];
   const prey = [...diet.prey, ...(diet.young ?? [])];
   const eats = [...Object.keys(FOODS).filter((food) => diet[food]).map((food) => FOODS[food]), ...prey.map((other) => [PICTURES[other], `${diet.young?.includes(other) ? 'young ' : ''}${kin(other)}`])];
-  const hunters = TABS.animals[1].filter((other) => [...SPECIES[other].diet.prey, ...(SPECIES[other].diet.young ?? [])].includes(id)).map((other) => [PICTURES[other], kin(other)]);
+  const hunters = TABS.fauna[1].filter((other) => [...SPECIES[other].diet.prey, ...(SPECIES[other].diet.young ?? [])].includes(id)).map((other) => [PICTURES[other], kin(other)]);
   return { eats, hunters };
 }
 const inWords = (list) => list.map(([, word]) => word).join(', ');
@@ -51,11 +57,12 @@ function newsText({ type, id }) {
   }
 }
 
-// The shop and the state of every kind, inside the goal card. One thing is taken up at a
-// time, and a click on the land then spends the points.
-// onChange(ground) runs after something was bought, and onPick when a choice is taken up.
-export function createCarePanel({ panel, bar, view, onChange, onPick }) {
-  let world = null, picked = null, note = '', tab = 'animals';
+// The shop and the state of every kind. The rail chooses its page. One thing is taken up at
+// a time, and a click on the land then spends the points. News and trouble show on the goal card.
+// land: what the terrain page shows. onChange(ground) runs after something was bought,
+// onPick when a choice is taken up, and onToggle when the shop opens or closes.
+export function createCarePanel({ goal, panel, land, bar, view, onChange, onPick, onToggle }) {
+  let world = null, picked = null, note = '', tab = null, chained = false, flagged = new Set();
   const hearts = el('span', { className: 'hearts' });
   const news = el('p', { className: 'news' });
   news.setAttribute('role', 'status');
@@ -66,15 +73,17 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
   troubleButton.addEventListener('click', () => pick(TROUBLES[world.levels.care.trouble.type].work));
   const points = el('strong');
   const daily = el('small');
-  const tabs = el('div', { className: 'care-tabs' });
-  tabs.setAttribute('role', 'group');
-  tabs.setAttribute('aria-label', 'Shop');
-  const root = el('section', { className: 'care' }, news, trouble, el('div', { className: 'care-head' }, el('span', { textContent: 'Shop' }), points, daily), tabs);
-  root.setAttribute('aria-label', 'Shop');
-  panel.append(root);
-  panel.querySelector('h2').after(hearts);
+  const title = el('h2'), close = el('button', { type: 'button' });
+  setIcon(close, 'close', 'Close (Esc)');
+  close.addEventListener('click', () => open(null));
+  const head = el('div', { className: 'care-head' }, points, daily);
+  const root = el('section', { className: 'care' }, head);
+  const alerts = el('div', { className: 'alerts' }, news, trouble);
+  panel.append(el('div', { className: 'heading' }, title, close), root);
+  goal.querySelector('.heading').after(alerts);
+  goal.querySelector('h2').after(hearts);
 
-  const tabButtons = new Map(), grids = new Map(), buttons = new Map(), rows = new Map();
+  const grids = new Map(), buttons = new Map(), rows = new Map();
   const wares = (id) => {
     const cost = el('b');
     const node = el('button', { type: 'button' }, el('span', { className: 'picture', textContent: pictureOf(id) }), el('span', { textContent: nameOf(id) }), cost);
@@ -99,18 +108,14 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
     rows.set(id, { row, count, fill, well, meter, side });
     return row;
   };
-  for (const [key, [name, ids]] of Object.entries(TABS)) {
-    const button = el('button', { type: 'button', textContent: name });
-    button.addEventListener('click', () => { tab = key; update(world); });
-    tabButtons.set(key, button);
-    tabs.append(button);
-    const grid = el('div', { className: key === 'animals' ? 'care-list' : 'care-grid' }, ...ids.map(key === 'animals' ? animal : wares));
+  for (const [key, [, ids]] of Object.entries(TABS)) {
+    const grid = key === 'terrain' ? land : el('div', { className: key === 'fauna' ? 'care-list' : key === 'weather' ? 'care-sky' : 'care-grid' }, ...ids.map(key === 'fauna' ? animal : wares));
     grids.set(key, grid);
     root.append(grid);
   }
 
   // The food chain: what each kind eats, and what hunts it.
-  const chain = el('table', { className: 'chain' }, el('tr', {}, ...['', 'Eats', 'Hunted by'].map((textContent) => el('th', { textContent }))), ...TABS.animals[1].map((id) => {
+  const chain = el('table', { className: 'chain' }, el('tr', {}, ...['', 'Eats', 'Hunted by'].map((textContent) => el('th', { textContent }))), ...TABS.fauna[1].map((id) => {
     const { eats, hunters } = foodOf(id);
     const cell = (list) => {
       const node = el('td', { textContent: inPictures(list) || 'Nothing', title: inWords(list) });
@@ -120,12 +125,36 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
     return el('tr', {}, el('td', { textContent: `${PICTURES[id]} ${SPECIES[id].plural}` }), cell(eats), cell(hunters));
   }));
   const chainBox = el('div', { className: 'care-list' }, chain, el('p', { className: 'chain-note', textContent: 'Without hunters, plant eaters keep growing in number until they are crowded and fall ill.' }));
-  const chainButton = el('button', { type: 'button', textContent: 'Food chain' });
-  chainButton.addEventListener('click', () => { tab = 'chain'; update(world); });
-  tabButtons.set('chain', chainButton);
-  grids.set('chain', chainBox);
-  tabs.append(chainButton);
+  const chainButton = el('button', { type: 'button', className: 'chain-button' });
+  chainButton.addEventListener('click', () => { chained = !chained; update(world); panel.scrollTop = 0; });
+  head.append(chainButton);
   root.append(chainBox);
+
+  function showSky() {
+    const { clock, weather, levels: { care } } = world;
+    const left = Math.max(1, Math.ceil((1 - seasonAt(clock, clock.day, clock.hour).into / SEASON_DAYS) * seasonDays(clock)));
+    const lines = [
+      ['Season', `${seasonOf(clock.day, world).name}, ${days(left)} left`],
+      ['Sky', weatherName(weather)],
+      ['Temperature', `${Math.round(weather.temperature)} °C`],
+      ['Wind', `${Math.round(windOf(weather) * 100)}%`],
+      ...(care ? [['Ahead', care.trouble ? `${TROUBLES[care.trouble.type].name} in ${days(Math.max(1, care.trouble.day - clock.day))}` : 'No trouble in sight']] : []),
+    ];
+    grids.get('weather').replaceChildren(
+      el('dl', {}, ...lines.flatMap(([term, text]) => [el('dt', { textContent: term }), el('dd', { textContent: text })])),
+      el('p', { className: 'note', textContent: `In Levels the weather goes its own way. Trouble is announced ${TROUBLE.WARNING} days ahead.` }),
+    );
+  }
+
+  // Opens a page of the shop, or closes it.
+  function open(id) {
+    tab = id;
+    chained = false;
+    panel.hidden = !tab;
+    panel.scrollTop = 0;
+    if (world) update(world);
+    onToggle();
+  }
 
   // Says what a click does now, above the land.
   const message = el('p');
@@ -171,11 +200,21 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
   function update(next) {
     if (next !== world) { world = next; picked = null; }
     const care = world.levels?.care;
-    root.hidden = !care;
+    if (tab && !world.levels) return open(null);
+    alerts.hidden = !care;
+    if (tab) {
+      title.textContent = chained ? 'Food chain' : TABS[tab][0];
+      for (const [key, grid] of grids) grid.hidden = chained || key !== tab;
+      chainBox.hidden = !chained;
+      if (tab === 'weather') showSky();
+    }
+    head.hidden = !care || tab === 'weather';
+    chainButton.hidden = tab !== 'fauna';
+    chainButton.textContent = chained ? 'Back to animals' : 'Food chain';
     hearts.hidden = !care;
     if (!care) picked = null;
     bar.hidden = !picked;
-    if (!care) return;
+    if (!care) { flagged.clear(); return undefined; }
     const { number, ready } = world.levels;
     const counts = countPopulation(world), wanted = new Set(ready ? [] : worksLeft(world, goalOf(world)).map(([id]) => id));
     hearts.textContent = '❤️'.repeat(care.hearts) + '🤍'.repeat(HEARTS - care.hearts);
@@ -199,10 +238,10 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
       troubleButton.textContent = `${WORKS[work].name} ${costOf(work)}`;
       if (!met) wanted.add(work);
     }
-    points.textContent = `★ ${care.points}`;
+    points.textContent = `${care.points} Bio-Points`;
     daily.textContent = `+${dailyPoints(world)} a day`;
     daily.title = 'One more each day for every kind of animal in its healthy range';
-    const flagged = new Set();
+    flagged = new Set();
     for (const [id, { node, cost }] of buttons) {
       const locked = openLevel(id) > number, animalId = id in SPECIES_COST, lost = care.lost.includes(id);
       const call = !locked && !lost && (wanted.has(id) || (animalId && !ready && !counts[id]));
@@ -217,26 +256,30 @@ export function createCarePanel({ panel, bar, view, onChange, onPick }) {
       const strained = animalId && ((care.homes.includes(id) && stateOf(world, id, counts[id]) !== 'well') || (lost && !care.research));
       if (call || strained) flagged.add(Object.keys(TABS).find((key) => TABS[key][1].includes(id)));
     }
-    for (const [key, button] of tabButtons) {
-      button.setAttribute('aria-pressed', String(key === tab));
-      button.classList.toggle('flag', flagged.has(key));
-      grids.get(key).hidden = key !== tab;
-    }
     if (picked) {
       const cost = costOf(picked);
       message.textContent = note || (canPay(world, cost) ? wording(`${hintOf(picked)} It costs ${cost} of your ${care.points} points.`) : `This costs ${cost} points. You have ${care.points}, and earn ${dailyPoints(world)} a day.`);
     }
     bar.classList.toggle('problem', Boolean(note));
+    return undefined;
   }
 
   window.addEventListener('keydown', (event) => {
-    if (event.key !== 'Escape' || !picked || document.querySelector('dialog[open]')) return;
+    if (event.key !== 'Escape' || (!picked && !tab) || document.querySelector('dialog[open]')) return;
     event.stopImmediatePropagation();
-    pick(null);
+    if (picked) pick(null);
+    else open(null);
   });
 
   return {
     update,
+    open,
+    // Takes up one thing, as if it were chosen in the shop.
+    take(id) { pick(picked === id ? null : id); },
+    get tab() { return tab; },
+    get chained() { return chained; },
+    // The pages that need a look.
+    get flagged() { return [...flagged]; },
     get picked() { return picked; },
     drop() { if (picked) pick(null); },
     hover(cell) { if (picked) view.showBrush(cell, { water: 4, hay: 6, pond: 2, grass: 1 }[picked] ?? 0); },

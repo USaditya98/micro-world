@@ -155,7 +155,7 @@ export const NATIVE_TREES = {
     pongam: { like: 'alder', name: 'Pongam', plural: 'Pongams', evergreen: true, height: 3.2 },
   },
   savanna: {
-    umbrella_thorn: { like: 'birch', name: 'Umbrella thorn', plural: 'Umbrella thorns', height: 3.1, water: 0.36, soil: 0.35, lifespan: 260 * DAY },
+    umbrella_thorn: { like: 'birch', name: 'Umbrella thorn', short: 'Acacia', plural: 'Umbrella thorns', height: 3.1, water: 0.36, soil: 0.35, lifespan: 260 * DAY },
     baobab: { like: 'oak', name: 'Baobab', plural: 'Baobabs', height: 4, water: 0.34, soil: 0.4 },
     marula: { like: 'maple', name: 'Marula', plural: 'Marulas', height: 3.4, water: 0.4, soil: 0.45 },
     sausage_tree: { like: 'willow', name: 'Sausage tree', plural: 'Sausage trees', height: 3.3 },
@@ -198,7 +198,7 @@ export const NATIVE_TREES = {
   },
   desert: {
     date_palm: { like: 'willow', name: 'Date palm', plural: 'Date palms', evergreen: true, height: 3.8, soil: 0.35 },
-    twisted_acacia: { like: 'birch', name: 'Twisted acacia', plural: 'Twisted acacias', evergreen: true, height: 2.4, water: 0.24, soil: 0.25, lifespan: 260 * DAY },
+    twisted_acacia: { like: 'birch', name: 'Twisted acacia', short: 'Acacia', plural: 'Twisted acacias', evergreen: true, height: 2.4, water: 0.24, soil: 0.25, lifespan: 260 * DAY },
     tamarisk: { like: 'alder', name: 'Tamarisk', plural: 'Tamarisks', evergreen: true, height: 2.2, soil: 0.22, water: 0.4 },
     ghaf: { like: 'pine', name: 'Ghaf', plural: 'Ghafs', height: 2.9, water: 0.22, soil: 0.25 },
     jujube: { like: 'oak', name: 'Christ’s thorn jujube', plural: 'Jujubes', evergreen: true, height: 2.7, water: 0.32, soil: 0.35 },

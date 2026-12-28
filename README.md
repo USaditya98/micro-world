@@ -24,25 +24,28 @@ npm start
 
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
-- The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
-- **Levels** start on a 20 by 20 map with only rabbits, and you manage it. Every kind of animal has a healthy range: too many fall ill, and too few hold up the goal. Droughts, storms and bitter cold are announced three days ahead and need watering, trees or hay by then. Losing three hearts restarts the goal. Care points come in every day, more for each kind within its range, and the shop sells animals, tree species, land care and more land, opening level by level. A kind that dies out must be researched before it can come back. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels.
+- The **start screen** continues your world, starts a new one and holds the volume settings. Start screen in the menu returns to it
+- **Levels** start on a 20 by 20 map with only rabbits, and you manage it. Every kind of animal has a healthy range: too many fall ill, and too few hold up the goal. Droughts, storms and bitter cold are announced three days ahead and need watering, trees or hay by then. Losing three hearts restarts the goal. Bio-Points come in every day, more for each kind within its range, and the shop sells animals, tree species, land care and more land, opening level by level. A kind that dies out must be researched before it can come back. Ten expansions add 8 squares each, up to 100 by 100.
 - **Wildfires** can start in hot, dry weather, mostly in summer droughts. They spread slowly through dry grass and trees, stop at water, rock and rain, and leave ash that makes the soil richer and the grass grow back faster. Watering puts them out
 - **Crows**, vultures or ravens gather on dead animals, and hungry foxes and wolves eat them too, mostly in winter
 - **Every animal is a little different** in size, shade and character. Antlers grow with age, and old animals turn grey
 - **Young take after both parents.** Each has two copies of every gene and passes on one, and now and then something new appears. Traits that help spread over the generations: thick coats in the cold, thin ones in the heat, swift and shy animals where hunters are common. Click a species in the Animals list to see how it is changing
-- **Free Play** starts as empty land with grass and water. Everything else is brought in with God Mode.
-- **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
+- **Free Play** starts as empty land with grass and water. Everything else is brought in with the tools on the left.
+- **The screen** keeps the land free. The top shows the day, time, temperature, speed, Eco-Health, number of animals and, in Levels, Bio-Points. The tools on the left (Build, Fauna, Flora, Terrain, Weather, Quests) open one panel at a time, and fold away with the arrow. The buttons below are the quickest way to inspect, plant, dig a pond, bring in animals, open the maps, walk or take a photo
+- **Quests** suggest what to do next in Free Play and Real World Biomes, such as bringing back a species that is nearly gone. They give no reward, and closing the card hides it until there is a new one. In Levels the same card shows the goal
+- **Photo Mode** (**P**) clears the screen and saves a picture of your world
+- **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger uses the tool in hand and two turn and zoom the view
 - **Explore Animals** on the start screen shows every species up close in 3D, standing, walking, running, flying, eating or resting, with facts about it in nature and in the game
 - **Tutorial**, on the start screen, teaches the whole game in seven short lessons. They take place in a practice world, so your own is not changed
 - **Settings, Time** sets how long a day lasts (12 seconds to 10 minutes), how quickly nights pass, and how long seasons and years last (10 to 25 days a season). Levels keep seasons of 15 days
-- **Walk in the forest** (the walking figure, or V) to explore the same living world as a hiker, seen from behind or through their eyes: W A S D or arrows to walk, mouse to look, Shift to run, Space to jump, E to observe an animal, C to switch the camera, the wheel to move it closer or further away, Esc to leave. Animals look up, hide or run when you come close, and forget you when you stand still. On phones the left thumb walks and the right one looks around
-- **Click** an animal to see how it is doing, or click **Animals** in the top bar for a list of every species and their graphs
+- **Walk in the forest** (Walk, or V) to explore the same living world as a hiker, seen from behind or through their eyes: W A S D or arrows to walk, mouse to look, Shift to run, Space to jump, E to observe an animal, C to switch the camera, the wheel to move it closer or further away, Esc to leave. Animals look up, hide or run when you come close, and forget you when you stand still. On phones the left thumb walks and the right one looks around
+- **Click** an animal to see how it is doing, or click the paw in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
-- The chart button (**D**) opens the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
-- The layers button (**B**) opens **Blueprint Mode**: 14 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
-- **Edit world** opens God Mode: place animals, fish, grass and seven kinds of tree, paint the ground, raise or lower land, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes
-- **Space** plays and pauses. The note button mutes the music, and the speaker button mutes nature sounds: wind, rain, thunder, birds and crickets
-- The disk button (**Ctrl+S**) keeps named copies of a world, which you can open or delete later
+- **Eco-Health** is the average health of the whole land. Click it (**D**) to open the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
+- **Maps** (**B**) opens **Blueprint Mode**: 14 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
+- **In Free Play and Real World Biomes** the tools change anything at no cost: place animals, fish, grass and seven kinds of tree, paint the ground, raise or lower land, dig ponds, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes. In Levels they are the shop
+- **Space** plays and pauses. The menu at the top right mutes the music, or nature sounds: wind, rain, thunder, birds and crickets
+- Save or open a world in the menu (**Ctrl+S**) keeps named copies of a world, which you can open or delete later
 - The world saves on pause, every 30 seconds while running, and when the page is hidden. No time passes while it is closed or while the start screen is open.
 
 ## Test
@@ -57,7 +60,7 @@ npm test
 |---|---|
 | `js/world` | Seeded world generation, grid, pathfinding, save validation |
 | `js/simulation` | One tick = one simulated hour. No graphics code. |
-| `js/data` | Balancing values for land, species, fish, trees, nests, climate, rain, soil, water, levels and care points, and the heatmap colours |
+| `js/data` | Balancing values for land, species, fish, trees, nests, climate, rain, soil, water, levels and Bio-Points, and the heatmap colours |
 | `js/ui` | Menus, cards, graphs, the dashboard and Blueprint Mode |
 | `js/audio` | Music, weather, birds and crickets, all made in code |
 | `js/rendering` | Three.js scene, built entirely from code-made models |

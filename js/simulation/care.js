@@ -1,9 +1,8 @@
-import { WATER_LEVEL } from '../config.js';
 import { createRng } from '../core/rng.js';
 import { CARE, landCost, OPENS, SPECIES_COST, TREE_COST, WORKS } from '../data/care.js';
 import { LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
-import { brushCells, createEditor } from '../world/editor.js';
+import { brushCells, createEditor, POND_RADIUS } from '../world/editor.js';
 import { canBeAt, cellAt, inside, mainland } from '../world/grid.js';
 import { putOut } from './fire.js';
 import { stockFish } from './fish.js';
@@ -14,9 +13,6 @@ import { countPopulation, createAnimal, placesFor } from './organism.js';
 const WATER_REACH = 4;
 const HAY_REACH = 6;
 const RELEASE_REACH = 5; // How far from the chosen place a group may spread out.
-const POND_RADIUS = 2;
-const POND_HIGHEST = 2.4; // Ponds are dug on low ground only.
-const POND_STEPS = 24;
 
 export const costOf = (id) => WORKS[id]?.cost ?? TREE_COST[id] ?? SPECIES_COST[id];
 export const openLevel = (id) => OPENS[id] ?? levelOf(id);
@@ -70,17 +66,6 @@ function leaveHay(world, x, y) {
   return null;
 }
 
-function dig(world, editor, x, y) {
-  const around = brushCells(world, x, y, POND_RADIUS + 1);
-  const r = POND_RADIUS + 1;
-  if (![[-r, 0], [r, 0], [0, -r], [0, r]].every(([dx, dy]) => inside(world, x + dx, y + dy))) return 'Dig a little further from the edge of your land.';
-  const cells = around.map((p) => cellAt(world, p.x, p.y));
-  if (cells.some((cell) => cell.type === 'water')) return 'There is water here already.';
-  if (cells.some((cell) => cell.type === 'rock' || cell.elevation > POND_HIGHEST)) return 'This ground is too high or rocky. Choose lower land.';
-  for (let i = 0; i < POND_STEPS && cellAt(world, x, y).elevation > WATER_LEVEL - 0.35; i++) editor.sculpt(x, y, POND_RADIUS, -1);
-  return null;
-}
-
 // Spends points on one thing at one place. Returns null, or why nothing happened.
 export function careFor(world, id, x, y) {
   const cost = costOf(id);
@@ -99,7 +84,7 @@ export function careFor(world, id, x, y) {
     else if (id === 'tree' || id in TREE_COST) problem = editor.plantTree(id === 'tree' ? kindFor(cell) : id, x, y);
     else if (id === 'grass') problem = cell.type === 'soil' ? editor.paint('grass', brushCells(world, x, y, 1).filter((p) => cellAt(world, p.x, p.y).type === 'soil')) : 'Grass needs soil to grow on.';
     else {
-      problem = dig(world, editor, x, y);
+      problem = editor.digPond(x, y);
       if (!problem) {
         const fish = createRng(world.rngState);
         stockFish(world, fish, (p) => Math.hypot(p.x - x, p.y - y) <= POND_RADIUS + 1);

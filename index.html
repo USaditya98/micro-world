@@ -18,66 +18,80 @@
   <p id="message" role="alert" hidden></p>
 
   <div id="hud">
-    <header class="panel">
+    <header>
       <h1 id="name" class="sr-only">My Forest</h1>
-      <div class="cluster" role="group" aria-label="Time">
-        <button type="button" id="play"></button>
-        <div id="speeds" role="group" aria-label="Speed"></div>
+      <div class="group">
+        <div class="panel chip" id="now">
+          <span id="time"><span class="picture" id="time-picture" aria-hidden="true"></span><span id="clock"></span></span>
+          <span id="weather"><span class="picture" aria-hidden="true"></span><span class="warmth"></span></span>
+        </div>
+        <div class="panel chip" id="pace" role="group" aria-label="Time">
+          <button type="button" id="play"></button>
+          <button type="button" id="speed" aria-controls="speeds"></button>
+          <div class="panel popover" id="speeds" role="group" aria-label="Speed" hidden></div>
+        </div>
       </div>
-      <button type="button" id="level" class="chip" aria-controls="goal" hidden></button>
-      <div class="cluster" id="counts" role="group" aria-label="Population"></div>
-      <div class="cluster" id="now">
-        <span id="time"><span class="picture" id="time-picture" aria-hidden="true"></span><span id="clock"></span></span>
-        <span id="weather"><span class="picture" aria-hidden="true"></span><span class="long"></span><span class="warmth"></span></span>
-      </div>
-      <div class="cluster" id="menu-bar" role="group" aria-label="Menu">
-        <span id="save" role="status"></span>
-        <button type="button" id="saves-button"></button>
-        <button type="button" id="music"></button>
-        <button type="button" id="sound"></button>
-        <button type="button" id="dashboard-button" aria-pressed="false"></button>
-        <button type="button" id="blueprint-button" aria-pressed="false"></button>
-        <button type="button" id="walk-button"></button>
-        <button type="button" id="edit" aria-pressed="false"></button>
-        <button type="button" id="home"></button>
+      <div class="group" id="status">
+        <button type="button" class="panel chip" id="eco" aria-pressed="false" title="Ecosystem dashboard (D)"><span>Eco-Health</span><strong></strong></button>
+        <div id="counts" role="group" aria-label="Population"></div>
+        <button type="button" class="panel chip" id="points" hidden><span>Bio-Points</span><strong></strong></button>
+        <div class="panel chip" id="menu-bar">
+          <button type="button" id="more" aria-controls="menu"></button>
+          <div class="panel popover" id="menu" role="group" aria-label="Menu" hidden>
+            <span id="save" role="status"></span>
+            <button type="button" id="saves-button"></button>
+            <button type="button" id="music"></button>
+            <button type="button" id="sound"></button>
+            <button type="button" id="wide"></button>
+            <button type="button" id="home"></button>
+          </div>
+        </div>
       </div>
     </header>
 
     <div id="cards">
-      <section class="panel" id="goal" aria-label="Level goal" hidden></section>
+      <nav class="panel" id="rail" aria-label="Tools"></nav>
 
-      <section class="panel" id="care-bar" aria-label="Caretaker" hidden></section>
+      <div id="left">
+        <section class="panel" id="shop" aria-label="Shop" hidden></section>
+        <section class="panel" id="god-mode" aria-label="Tools" hidden></section>
+        <section class="panel" id="blueprint" aria-label="Blueprint Mode" hidden></section>
+      </div>
 
-      <section class="panel" id="dashboard" aria-label="Ecosystem dashboard" hidden></section>
+      <div id="right">
+        <section class="panel goal" id="goal" aria-label="Level goal" hidden></section>
+        <section class="panel goal" id="quest" aria-label="Quest" hidden></section>
+        <section class="panel" id="population" aria-label="Population graph" hidden></section>
+        <section class="panel" id="dashboard" aria-label="Ecosystem dashboard" hidden></section>
+        <section class="panel" id="animal" aria-label="Selected animal" hidden>
+          <div class="heading">
+            <h2 id="animal-name"></h2>
+            <button type="button" id="follow" aria-pressed="false"></button>
+            <button type="button" id="deselect"></button>
+          </div>
+          <p id="state"></p>
+          <p id="about"></p>
+          <ul id="traits" aria-label="Traits"></ul>
+          <div class="stats" id="animal-stats">
+            <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
+            <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
+            <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
+            <span id="thirst-label">Thirst</span><div class="meter" id="thirst" role="meter" aria-labelledby="thirst-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="thirst-value" class="value"></span>
+          </div>
+        </section>
+        <section class="panel" id="soil" aria-label="Soil" hidden></section>
+      </div>
 
-      <section class="panel" id="population" aria-label="Population graph" hidden></section>
-
-      <section class="panel" id="animal" aria-label="Selected animal" hidden>
-        <div class="heading">
-          <h2 id="animal-name"></h2>
-          <button type="button" id="follow" aria-pressed="false"></button>
-          <button type="button" id="deselect"></button>
-        </div>
-        <p id="state"></p>
-        <p id="about"></p>
-        <ul id="traits" aria-label="Traits"></ul>
-        <div class="stats" id="animal-stats">
-          <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
-          <span id="energy-label">Energy</span><div class="meter" id="energy" role="meter" aria-labelledby="energy-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="energy-value" class="value"></span>
-          <span id="hunger-label">Hunger</span><div class="meter" id="hunger" role="meter" aria-labelledby="hunger-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="hunger-value" class="value"></span>
-          <span id="thirst-label">Thirst</span><div class="meter" id="thirst" role="meter" aria-labelledby="thirst-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="thirst-value" class="value"></span>
-        </div>
-      </section>
-
-      <section class="panel" id="soil" aria-label="Soil" hidden></section>
-
-      <section class="panel" id="blueprint" aria-label="Blueprint Mode" hidden></section>
-
-      <section class="panel" id="god-mode" aria-label="God Mode" hidden></section>
+      <section class="panel work-bar" id="care-bar" aria-label="Shop purchase" hidden></section>
+      <section class="panel work-bar" id="god-bar" aria-label="Tool in hand" hidden></section>
     </div>
+
+    <nav class="panel" id="dock" aria-label="Actions"></nav>
   </div>
 
   <section id="walk" aria-label="Human Forest View" hidden></section>
+
+  <section id="photo" aria-label="Photo Mode" hidden></section>
 
   <aside id="lesson" class="panel" aria-label="Tutorial" hidden></aside>
   <div id="ring" aria-hidden="true" hidden></div>

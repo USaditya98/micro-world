@@ -5,7 +5,7 @@ import { LESSONS } from '../js/data/tutorial.js';
 
 const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 // Made by scripts rather than written in the page.
-const MADE = ['animals'];
+const MADE = ['animals', 'walk-button', 'blueprint-button'];
 const steps = LESSONS.flatMap(({ steps }) => steps);
 
 test('every lesson is complete and has its own name', () => {

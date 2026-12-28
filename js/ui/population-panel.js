@@ -33,7 +33,7 @@ const isKnown = (world, id, count) => id === 'fish' || (isHome(world, id) && (co
 
 // One button in the top bar shows how many animals there are. It opens a list of every
 // species, so the bar keeps its size however many there are. Each one opens its graph.
-export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }) {
+export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore, onOpen }) {
   let history = [];
   let counts = {};
   let isOpen = false; // The card shows the list, or the graph of openId.
@@ -45,7 +45,8 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
   const total = el('strong');
   const paw = el('i', { className: 'paw' });
   setIcon(paw, 'paw', '');
-  const main = el('button', { type: 'button', className: 'chip', id: 'animals' }, paw, el('span', { textContent: 'Animals' }), total, el('i', { className: 'arrow' }));
+  const main = el('button', { type: 'button', className: 'chip', id: 'animals' }, paw, el('span', { textContent: 'Animals' }), total);
+  main.classList.add('panel');
   main.setAttribute('aria-controls', panel.id);
   main.setAttribute('aria-expanded', 'false');
   main.addEventListener('click', () => { if (isOpen) shut(); else if (shown) open(null); });
@@ -111,13 +112,12 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     if (openId) toList();
     else shut();
   });
-  window.addEventListener('resize', place);
 
   const xAt = (i) => (history.length > 1 ? (i / (history.length - 1)) * WIDTH : WIDTH);
 
   // Without a species, the list of all of them.
   function open(id) {
-    if (!isOpen) sort();
+    if (!isOpen) { sort(); onOpen(); }
     isOpen = true;
     openId = id;
     hovered = null;
@@ -127,7 +127,6 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     graph.hidden = back.hidden = !id;
     main.setAttribute('aria-expanded', 'true');
     panel.scrollTop = 0;
-    place();
     draw();
   }
   // The largest group first. Only when the list opens, so nothing moves under the mouse.
@@ -144,14 +143,6 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     const { button } = rows.find(({ species }) => species.id === openId);
     open(null);
     button.focus();
-  }
-
-  // Sits under its button, without leaving the window.
-  function place() {
-    if (!isOpen || !shown) return;
-    const area = panel.parentElement.getBoundingClientRect();
-    const left = main.getBoundingClientRect().left - area.left;
-    panel.style.left = `${Math.max(0, Math.min(left, area.width - panel.offsetWidth))}px`;
   }
 
   function hover(i) {
@@ -263,7 +254,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore }
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, button } of rows) button.hidden = !isKnown(world, species.id, counts[species.id]);
     const gone = rows.filter(({ species, button }) => !button.hidden && counts[species.id] === 0).map(({ species }) => species.plural.toLowerCase());
-    total.textContent = `(${animalsNow()})`;
+    total.textContent = String(animalsNow());
     main.classList.toggle('lost', gone.length > 0);
     main.title = gone.length ? `None left: ${gone.join(', ')}. Show all animals` : 'Show all animals';
     if (openId && !isKnown(world, openId, counts[openId])) open(null);

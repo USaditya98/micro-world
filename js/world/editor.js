@@ -13,6 +13,9 @@ import { naturalGrass, setGround } from './ground.js';
 const MAX_UNDO = 50;
 const MAX_HEIGHT = 11;
 const SCULPT_STEP = 0.16;
+export const POND_RADIUS = 2;
+const POND_HIGHEST = 2.4; // Ponds are dug on low ground only.
+const POND_STEPS = 24;
 
 // Fish and land animals are kept in separate lists.
 const listFor = ({ speciesId }) => (speciesId in FISH ? 'fish' : 'organisms');
@@ -97,7 +100,7 @@ export function createEditor(world) {
     return inverse;
   }
 
-  return {
+  const editor = {
     get canUndo() { return undoStack.length > 0; },
     get canRedo() { return redoStack.length > 0; },
 
@@ -230,6 +233,17 @@ export function createEditor(world) {
       return null;
     },
 
+    // Digs until the middle is well under water.
+    digPond(x, y) {
+      const r = POND_RADIUS + 1;
+      if (![[-r, 0], [r, 0], [0, -r], [0, r]].every(([dx, dy]) => inside(world, x + dx, y + dy))) return 'Dig a little further from the edge of your land.';
+      const cells = brushCells(world, x, y, r).map((p) => cellAt(world, p.x, p.y));
+      if (cells.some((cell) => cell.type === 'water')) return 'There is water here already.';
+      if (cells.some((cell) => cell.type === 'rock' || cell.elevation > POND_HIGHEST)) return 'This ground is too high or rocky. Choose lower land.';
+      for (let i = 0; i < POND_STEPS && cellAt(world, x, y).elevation > WATER_LEVEL - 0.35; i++) editor.sculpt(x, y, POND_RADIUS, -1);
+      return null;
+    },
+
     removeAnimal(id) {
       const animal = world.organisms.find((o) => o.id === id) ?? world.fish.find((o) => o.id === id);
       if (!animal) return 'That animal is already gone.';
@@ -260,4 +274,5 @@ export function createEditor(world) {
       return null;
     },
   };
+  return editor;
 }

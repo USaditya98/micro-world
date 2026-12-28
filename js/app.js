@@ -3,9 +3,9 @@ import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, WORLD_SIZE } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
-import { createTracks } from './simulation/survey.js';
+import { createTracks, healthName, surveyWorld } from './simulation/survey.js';
 import { census } from './simulation/organism.js';
-import { canPay, nextLandCost } from './simulation/care.js';
+import { canPay, costOf, nextLandCost, openLevel } from './simulation/care.js';
 import { addLand, availableSpots, beginCare } from './simulation/levels.js';
 import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
 import { setSeasonDays } from './simulation/calendar.js';
@@ -14,9 +14,12 @@ import { loadWorld, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
+import { createDock, createPopover, createRail } from './ui/hud.js';
+import { createPhoto } from './ui/photo.js';
+import { createQuestCard } from './ui/quest-card.js';
 import { createHints } from './ui/hints.js';
 import { createGodMode } from './ui/god-mode.js';
-import { setIcon } from './ui/icons.js';
+import { drawIcon, setIcon } from './ui/icons.js';
 import { createCarePanel } from './ui/care-panel.js';
 import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
@@ -29,6 +32,7 @@ import { WALKER } from './data/walker.js';
 import { isInside } from './simulation/nests.js';
 import { scaredFrom } from './simulation/walker.js';
 import { SPECIES } from './data/species.js';
+import { TREES } from './data/trees.js';
 import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { timePicture, weatherPicture } from './data/pictures.js';
@@ -67,6 +71,10 @@ let godMode;
 let blueprint;
 let dashboard;
 let hints;
+let rail, dock, photo, quest, menu, speeds;
+// The health of the whole land in percent. Worked out now and then, as it takes a while.
+let health = null, healthOld = true, healthAt = 0;
+const HEALTH_EVERY_MS = 2500;
 // What the analysis panels remember about the world while it runs.
 const log = createLog();
 const tracks = createTracks();
@@ -110,11 +118,14 @@ async function save() {
   if (id !== saveCount) return;
   $('save').textContent = message;
   $('save').classList.toggle('problem', unsaved);
+  $('more').classList.toggle('flag', unsaved);
+  $('more').title = unsaved ? 'Menu. Your world could not be saved' : 'Menu';
 }
 
 function setRunning(on) {
   running = on;
   setIcon($('play'), on ? 'pause' : 'play', on ? 'Pause (Space)' : 'Play (Space)');
+  photo.showPlay(on);
 }
 
 function togglePlay() {
@@ -124,6 +135,8 @@ function togglePlay() {
 
 function setSpeed(speed) {
   world.speed = speed;
+  $('speed').textContent = `${speed}×`;
+  $('speed').setAttribute('aria-label', `Speed ${speed} times. Choose another`);
   for (const button of $('speeds').children) {
     button.setAttribute('aria-pressed', String(Number(button.dataset.speed) === speed));
   }
@@ -152,6 +165,7 @@ function showCard() {
   $('animal').hidden = !animal || busy;
   if (animal) updateAnimalCard(animal, world);
   soilCard.update(world, busy);
+  showTools();
   if (!busy && !care.picked) view.showBrush(soilCard.place ? [soilCard.place] : []);
 }
 
@@ -199,8 +213,9 @@ function showWorld(next) {
   edgesShown = '';
   view.setWorld(world);
   godMode.setWorld(world);
-  // Levels have to be won without it.
-  $('edit').hidden = world.levels !== null;
+  health = null;
+  healthOld = true;
+  healthAt = 0;
   blueprint.setWorld(world);
   dashboard.setWorld(world);
   setSpeed(SPEEDS.includes(world.speed) ? world.speed : 1);
@@ -213,21 +228,26 @@ function showWorld(next) {
 function updatePanels() {
   const { day, hour } = world.clock;
   $('name').textContent = world.name;
-  $('clock').textContent = `Day ${day}, ${String(hour).padStart(2, '0')}:00`;
+  $('clock').textContent = `Day ${day} — ${String(hour % 12 || 12).padStart(2, '0')}:00 ${hour < 12 ? 'AM' : 'PM'}`;
   const { weather } = world;
-  // The words give way when the bar is full. The temperature always stays.
-  const [picture, words, warmth] = $('weather').children;
+  const [picture, warmth] = $('weather').children;
   const season = seasonOf(day, world).name, sky = weatherName(weather);
   $('time-picture').innerHTML = timePicture(world.clock);
   picture.textContent = weatherPicture(season, weather.type, sky);
-  words.textContent = `${season}, ${sky.toLowerCase()},`;
-  warmth.textContent = ` ${Math.round(weather.temperature)} °C`;
-  $('weather').title = words.textContent + warmth.textContent;
+  warmth.textContent = `${Math.round(weather.temperature)} °C`;
+  $('weather').title = `${season}, ${sky.toLowerCase()}, ${warmth.textContent}`;
+  $('time').title = season;
   if (selectedId && !selected()) select(null);
   else showCard();
   updatePopulation(world, census(world));
   updateLevel(world);
   care.update(world);
+  quest.update(world, health);
+  healthOld = true;
+  const purse = world.levels?.care;
+  $('points').hidden = !purse;
+  if (purse) $('points').lastElementChild.textContent = purse.points.toLocaleString();
+  showTools();
   // Fast time drops back when trouble is announced or a heart is lost, so there is time to act.
   const { trouble, hearts, news } = world.levels?.care ?? {};
   const next = `${world.seed}:${trouble?.day ?? ''}:${news && ['hurt', 'sick', 'gone', 'lost', 'fire'].includes(news.type) ? news.day : ''}:${hearts}`;
@@ -239,10 +259,83 @@ function updatePanels() {
   updateEdges();
 }
 
+// Which tools and actions are in use, and which are of use in this world.
+function showTools() {
+  const { levels } = world, bought = Boolean(levels?.care);
+  const page = levels ? care.tab : godMode.tab, held = levels ? care.picked : godMode.held;
+  const goalOpen = levels ? updateLevel.isOpen() : quest.on;
+  rail.show({
+    open: [page, goalOpen && 'quests'].filter(Boolean),
+    flagged: [...(levels ? care.flagged : []), ...(levels?.ready || levels?.care?.trouble ? ['quests'] : [])],
+    // Levels from before there were points have no shop.
+    hidden: levels && !bought ? ['build', 'fauna', 'flora'] : [],
+  });
+  const tree = levels ? 'tree' : godMode.tree;
+  const known = levels ? 'Tree' : TREES[tree].short ?? TREES[tree].name;
+  const locked = levels && openLevel('pond') > levels.number;
+  const hidden = Boolean(levels) && !bought;
+  dock.show({
+    inspect: { on: !godMode.on && !blueprint.on && !care.picked },
+    plant: { on: held === tree, name: `Plant ${known.includes(' ') ? 'Tree' : known}`, about: levels ? `Plant a tree: ${costOf('tree')} Bio-Points` : `Plant ${TREES[tree].plural}`, hidden },
+    pond: { on: held === 'pond', about: locked ? `Ponds open at level ${openLevel('pond')}` : levels ? `Dig a pond: ${costOf('pond')} Bio-Points` : 'Dig a pond', disabled: Boolean(locked), hidden },
+    species: { on: page === 'fauna', hidden },
+    'blueprint-button': { on: blueprint.on },
+  });
+}
+
+// Eco-Health, the same figure as in the dashboard.
+function updateHealth(now) {
+  if (!healthOld || now - healthAt < HEALTH_EVERY_MS || walk.on || photo.on) return;
+  healthOld = false;
+  healthAt = now;
+  const survey = surveyWorld(world, tracks), share = survey.mean(survey.layer('health'));
+  health = Math.round(share * 100);
+  $('eco').lastElementChild.textContent = `${health}%`;
+  $('eco').dataset.state = healthName(share).toLowerCase();
+  quest.update(world, health);
+}
+
+// Only one panel at a time beside the rail.
+function openTool(id) {
+  if (id === 'quests') return world.levels ? updateLevel.toggle() : quest.toggle();
+  blueprint.toggle(false);
+  if (world.levels) return care.open(care.tab === id ? null : id);
+  return godMode.show(id);
+}
+
+// Puts every tool down, so that a click looks at things again.
+function inspect() {
+  godMode.toggle(false);
+  blueprint.toggle(false);
+  care.drop();
+  care.open(null);
+}
+
+function act(id) {
+  if (id === 'inspect') return inspect();
+  if (id === 'blueprint-button') return blueprint.toggle();
+  if (id === 'walk-button') return goWalking();
+  if (id === 'photo-button') return photo.toggle(true);
+  if (id === 'species') return openTool('fauna');
+  if (!world.levels) return godMode.take(id === 'plant' ? godMode.tree : 'pond');
+  care.open(null);
+  return care.take(id === 'plant' ? 'tree' : 'pond');
+}
+
+function goWalking() {
+  photo.toggle(false);
+  inspect();
+  dashboard.toggle(false);
+  updatePopulation.close();
+  select(null);
+  if (following) setFollowing(false);
+  walk.start(world, view.centre);
+}
+
 // The glowing areas appear once a level is complete, and make way for God Mode.
 function updateEdges() {
   const poor = world.levels?.care && !canPay(world, nextLandCost(world));
-  const spots = walk?.on || godMode.on || blueprint.on || poor ? [] : availableSpots(world);
+  const spots = walk?.on || photo.on || godMode.on || blueprint.on || poor ? [] : availableSpots(world);
   const ids = spots.map((spot) => spot.id).join();
   if (edgesShown === ids) return;
   edgesShown = ids;
@@ -284,6 +377,7 @@ function startLesson(id) {
   const { world: kind } = LESSONS.find((lesson) => lesson.id === id);
   showWorld(kind === 'levels' ? generateLevels(PRACTICE_SEED) : generateWorld(PRACTICE_SEED, 'Practice Forest'));
   clearView();
+  rail.unfold();
   setRunning(true);
   tutorial.begin(id);
 }
@@ -315,10 +409,12 @@ function lessonState() {
     blueprint: blueprint.on,
     layer: pressed('#blueprint .layers'),
     god: godMode.on,
-    tab: pressed('#god-mode .tabs'),
+    tab: godMode.tab,
+    menu: menu.on,
     wet: Boolean(world.weather.forced) && ['rain', 'storm'].includes(world.weather.type),
     goal: !$('goal').hidden,
-    shop: pressed('#goal .care-tabs'),
+    shop: care.tab,
+    chain: care.chained,
     picked: Boolean(care.picked),
     walking: walk.on,
     third: walk.third,
@@ -335,10 +431,14 @@ function lessonState() {
 // Closes whatever is open over the land.
 function clearView() {
   walk.stop();
+  photo.toggle(false);
+  menu.close();
+  speeds.close();
   godMode.toggle(false);
   blueprint.toggle(false);
   dashboard.toggle(false);
   care.drop();
+  care.open(null);
   select(null);
   soilCard.show(world, null);
   updatePopulation.close();
@@ -348,6 +448,9 @@ function clearView() {
 // The player's world waits, saved, while the start screen is open.
 function showBackdrop() {
   walk.stop();
+  photo.toggle(false);
+  menu.close();
+  speeds.close();
   // On the first screen the player's world has not been opened yet.
   if (world && backdrop) {
     if (running || unsaved) save();
@@ -356,6 +459,7 @@ function showBackdrop() {
     blueprint.toggle(false);
     dashboard.toggle(false);
     care.drop();
+    care.open(null);
     updatePopulation.close();
     select(null);
     setFollowing(false);
@@ -421,9 +525,11 @@ function frame(now) {
   godMode.update(now);
   blueprint.update(now);
   dashboard.update(now);
+  updateHealth(now);
   tutorial.update(now);
-  hints.update(now, { running, busy: tutorial.on || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil'].some((id) => !$(id).hidden)) });
-  view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on ? null : selectedId);
+  hints.update(now, { running, busy: tutorial.on || photo.on || Boolean(care.picked) || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil', 'shop'].some((id) => !$(id).hidden)) });
+  view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on || photo.on ? null : selectedId);
+  photo.drawn();
   return undefined;
 }
 
@@ -432,7 +538,7 @@ function bindPicking(canvas) {
   let down = null;
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
-    if (!down || godMode.on || walk.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
+    if (!down || godMode.on || walk.on || photo.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
     if (care.picked) return care.use(view.pickCell(event.clientX, event.clientY));
     if (blueprint.on) return blueprint.inspect(view.pickCell(event.clientX, event.clientY));
     const piece = view.pickEdge(event.clientX, event.clientY);
@@ -443,7 +549,7 @@ function bindPicking(canvas) {
     return undefined;
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (walk.on) return;
+    if (walk.on || photo.on) return;
     if (care.picked) { if (!event.buttons && event.pointerType !== 'touch') care.hover(view.pickCell(event.clientX, event.clientY)); }
     else if (edgesShown && !event.buttons) view.hoverEdge(view.pickEdge(event.clientX, event.clientY));
   });
@@ -451,21 +557,49 @@ function bindPicking(canvas) {
 
 // On upright phones, cards open over the bottom of the map.
 function watchCards() {
-  const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode'].map($);
+  const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode', 'shop'].map($);
   const measure = () => view.setCovered(narrow.matches ? Math.max(...cards.map((card) => card.offsetHeight)) : 0);
   const observer = new ResizeObserver(measure);
   for (const card of cards) observer.observe(card);
   narrow.addEventListener('change', measure);
+  // The tools stay clear of the lesson, however long its words are.
+  new ResizeObserver(() => document.body.style.setProperty('--lesson', `${$('lesson').offsetHeight}px`)).observe($('lesson'));
 }
 
 function bindControls() {
-  updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext, onExplore: (id) => explorer.open(id) });
+  // Set up first, as everything else shows itself on them.
+  rail = createRail({ root: $('rail'), onPick: openTool });
+  dock = createDock({ root: $('dock'), onPick: act });
+  const refresh = () => { if (world && !startMenu?.isOpen) showTools(); };
+  quest = createQuestCard({ panel: $('quest'), onToggle: refresh });
+  photo = createPhoto({
+    root: $('photo'),
+    canvas: $('world'),
+    fileName: () => `micro-world-day-${world.clock.day}.png`,
+    onPlay: togglePlay,
+    onToggle(on) {
+      if (on) { inspect(); dashboard.toggle(false); updatePopulation.close(); menu.close(); speeds.close(); }
+      updateEdges();
+    },
+  });
+  setIcon($('more'), 'menu', 'Menu');
+  menu = createPopover({ button: $('more'), panel: $('menu'), canvas: $('world') });
+  speeds = createPopover({ button: $('speed'), panel: $('speeds'), canvas: $('world') });
+  $('eco').prepend(drawIcon('heart'));
+  $('points').prepend(drawIcon('coin'));
+  $('points').title = 'Bio-Points: earned each day, and spent in the shop';
+  $('points').addEventListener('click', () => { blueprint.toggle(false); care.open(care.tab ? null : 'fauna'); });
+  const land = document.createElement('div');
+  updatePopulation = createPopulationPanel({ bar: $('counts'), panel: $('population'), onSelectSpecies: selectNext, onExplore: (id) => explorer.open(id), onOpen: () => dashboard.toggle(false) });
   soilCard = createSoilCard({ panel: $('soil'), onClose: () => { soilCard.show(world, null); showCard(); } });
-  updateLevel = createLevelPanel({ button: $('level'), panel: $('goal'), onGrow: growLand, onPoint: (id) => view.hoverEdge(id) });
+  updateLevel = createLevelPanel({ panel: $('goal'), land, onToggle: refresh, onGrow: growLand, onPoint: (id) => view.hoverEdge(id) });
   care = createCarePanel({
-    panel: $('goal'),
+    goal: $('goal'),
+    panel: $('shop'),
+    land,
     bar: $('care-bar'),
     view,
+    onToggle: refresh,
     onChange(ground) {
       bought += 1;
       unsaved = true;
@@ -483,7 +617,7 @@ function bindControls() {
       soilCard.show(world, null);
       view.hoverEdge(null);
       // The card makes way for the land on phones.
-      if (narrow.matches) updateLevel.close();
+      if (narrow.matches) { care.open(null); updateLevel.close(); }
     },
   });
   let resume = false;
@@ -504,18 +638,24 @@ function bindControls() {
   const openSaves = () => {
     if (startMenu.isOpen || waiting || document.querySelector('dialog[open]')) return;
     walk.stop();
+    photo.toggle(false);
     resume = running;
     if (running) togglePlay();
     saveMenu.open();
   };
-  setIcon($('saves-button'), 'save', 'Save or open a world (Ctrl+S)');
-  $('saves-button').addEventListener('click', openSaves);
+  setIcon($('saves-button'), 'save', 'Save or open a world');
+  $('saves-button').addEventListener('click', () => { menu.close(); openSaves(); });
+  const showWide = () => setIcon($('wide'), 'wide', document.fullscreenElement ? 'Leave full screen' : 'Full screen');
+  showWide();
+  $('wide').hidden = !document.fullscreenEnabled;
+  $('wide').addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+  document.addEventListener('fullscreenchange', showWide);
   window.addEventListener('keydown', (event) => {
     if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 's') return;
     event.preventDefault();
     openSaves();
   });
-  setIcon($('home'), 'home', 'Start screen: new game and settings');
+  setIcon($('home'), 'home', 'Start screen');
   $('home').addEventListener('click', () => startMenu.open());
   const showSound = () => {
     setIcon($('sound'), sound.isMuted('weather') ? 'muted' : 'sound', sound.isMuted('weather') ? 'Turn nature sounds on' : 'Mute nature sounds');
@@ -553,7 +693,7 @@ function bindControls() {
       if (mode === 'biomes') enterWorld(generateWorld(newSeed(), BIOMES[biome].name, WORLD_SIZE, biome));
       else enterWorld((mode === 'levels' ? generateLevels : generateEmpty)(newSeed()));
       // An empty land is there to be filled.
-      if (mode === 'free') godMode.toggle(true);
+      if (mode === 'free') godMode.show('flora');
     },
     onKeepCopy: () => keepCopy(world, nameFor(world)),
   });
@@ -567,7 +707,7 @@ function bindControls() {
     button.dataset.speed = speed;
     button.textContent = `${speed}×`;
     button.setAttribute('aria-label', `Speed ${speed} times`);
-    button.addEventListener('click', () => setSpeed(speed));
+    button.addEventListener('click', () => { setSpeed(speed); speeds.close(); $('speed').focus(); });
     $('speeds').append(button);
   }
   $('play').addEventListener('click', togglePlay);
@@ -582,6 +722,7 @@ function bindControls() {
   bindPicking($('world'));
   godMode = createGodMode({
     panel: $('god-mode'),
+    bar: $('god-bar'),
     canvas: $('world'),
     view,
     onEdited({ ground }) {
@@ -603,31 +744,23 @@ function bindControls() {
       saveTimer = setTimeout(save, 600);
     },
     onToggle(on) {
-      setIcon($('edit'), 'edit', on ? 'Finish editing (Esc)' : 'Edit world');
-      $('edit').setAttribute('aria-pressed', String(on));
       if (on) blueprint.toggle(false);
       if (on && following) setFollowing(false);
       showCard();
       updateEdges();
     },
   });
-  $('edit').addEventListener('click', () => godMode.toggle());
-  setIcon($('blueprint-button'), 'layers', 'Blueprint Mode: heatmaps (B)');
   blueprint = createBlueprint({
     panel: $('blueprint'),
     view,
     tracks,
     onToggle(on) {
-      setIcon($('blueprint-button'), 'layers', on ? 'Back to normal view (Esc)' : 'Blueprint Mode: heatmaps (B)');
-      $('blueprint-button').setAttribute('aria-pressed', String(on));
-      if (on) { godMode.toggle(false); care.drop(); }
+      if (on) { godMode.toggle(false); care.drop(); care.open(null); }
       if (on && following) setFollowing(false);
       showCard();
       updateEdges();
     },
   });
-  $('blueprint-button').addEventListener('click', () => blueprint.toggle());
-  setIcon($('walk-button'), 'walk', 'Walk in the forest (V)');
   walk = createWalk({
     root: $('walk'),
     canvas: $('world'),
@@ -644,31 +777,24 @@ function bindControls() {
       updatePanels();
     },
   });
-  const goWalking = () => {
-    godMode.toggle(false);
-    blueprint.toggle(false);
-    dashboard.toggle(false);
-    care.drop();
-    select(null);
-    if (following) setFollowing(false);
-    walk.start(world, view.centre);
-  };
-  $('walk-button').addEventListener('click', goWalking);
   window.addEventListener('keydown', (event) => {
-    if (startMenu.isOpen || walk.on || event.code !== 'KeyV' || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
-    goWalking();
+    if (startMenu.isOpen || walk.on || !['KeyV', 'KeyP'].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    if (event.code === 'KeyV') goWalking();
+    else photo.toggle();
   });
-  setIcon($('dashboard-button'), 'chart', 'Ecosystem dashboard (D)');
   dashboard = createDashboard({
     panel: $('dashboard'),
     log,
     tracks,
     onShowLayer: (id, species) => blueprint.showLayer(id, species),
-    onToggle(on) { $('dashboard-button').setAttribute('aria-pressed', String(on)); },
+    onToggle(on) {
+      $('eco').setAttribute('aria-pressed', String(on));
+      if (on) updatePopulation.close();
+    },
   });
-  $('dashboard-button').addEventListener('click', () => dashboard.toggle());
+  $('eco').addEventListener('click', () => dashboard.toggle());
   window.addEventListener('keydown', (event) => {
-    if (startMenu.isOpen || walk.on || !['b', 'd'].includes(event.key.toLowerCase()) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    if (startMenu.isOpen || walk.on || photo.on || !['b', 'd'].includes(event.key.toLowerCase()) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
     (event.key.toLowerCase() === 'b' ? blueprint : dashboard).toggle();
   });
   window.addEventListener('keydown', (event) => {
