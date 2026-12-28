@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { calm } from '../core/calm.js';
 import { SPECIES } from '../data/species.js';
+import { clean, createIsland } from './diorama.js';
 import { MODELS } from './home-models.js';
 import { NATIVE_MODELS } from './native-models.js';
+import { createPedestal } from './pedestal.js';
 
 // One animal at a time, close up. The herd draws hundreds of simple bodies; here there is
 // time to round them off and to give them fur, feathers and bright eyes.
@@ -166,7 +168,6 @@ export const ACTIONS = {
 };
 export const actionsOf = (id) => Object.keys(ACTIONS).filter((action) => (SPECIES[id].flies ? action !== 'run' && (action !== 'walk' || SPECIES[id].swims) : action !== 'fly'));
 
-const SKY = new THREE.Color('#d7e6e4');
 // A soft room of light, for reflections in the eyes.
 function surroundings(renderer) {
   const scene = new THREE.Scene();
@@ -181,40 +182,65 @@ function surroundings(renderer) {
   return texture;
 }
 
-export function createPortrait(canvas) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+const HOME_RADIUS = 6.4;
+// onTurn is told when the model starts or stops turning by itself.
+export function createPortrait(canvas, onTurn = () => {}) {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   const scene = new THREE.Scene();
-  scene.background = SKY.clone();
-  scene.fog = new THREE.Fog(SKY.clone(), 7, 17);
   scene.environment = surroundings(renderer);
   scene.environmentIntensity = 0.55;
   const sun = new THREE.DirectionalLight('#fff0d8', 2.6);
-  sun.position.set(3, 5, 3.6);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
-  Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.6, bottom: -1.6, near: 1, far: 14 });
   sun.shadow.radius = 5;
   sun.shadow.normalBias = 0.02;
   const rim = new THREE.DirectionalLight('#cfe4ff', 1.3);
   rim.position.set(-3, 3, -4);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 64).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ roughness: 1 }));
-  floor.receiveShadow = true;
-  scene.add(sun, rim, floor);
+  scene.add(sun, rim);
+  // The light reaches as far as what is shown.
+  function light(reach) {
+    sun.position.set(3, 5, 3.6).multiplyScalar(reach / 2.4);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 0.1, far: reach * 6 });
+    sun.shadow.camera.updateProjectionMatrix();
+  }
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
   const controls = new OrbitControls(camera, canvas);
-  Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 2.4, maxDistance: 9, minPolarAngle: 0.35, maxPolarAngle: 1.62, autoRotate: !calm.matches, autoRotateSpeed: 0.9 });
-  controls.addEventListener('start', () => { controls.autoRotate = false; });
+  Object.assign(controls, { enableDamping: true, enablePan: false, minPolarAngle: 0.35, maxPolarAngle: 1.62, autoRotateSpeed: 0.9 });
+  const turn = (on) => { controls.autoRotate = on; onTurn(on); };
+  controls.addEventListener('start', () => turn(false));
 
-  let shown = null, action = 'stand', gait = 0, last = 0, frame = 0;
+  let shown = null, pedestal = null, habitat = null, ahead = 0, room = { wide: 1, high: 1, far: 1 }, action = 'stand', gait = 0, last = 0, frame = 0;
   const does = { ...still };
 
+  // Puts the camera where everything fits.
+  function frameOn(wide, high, middle, far, lift) {
+    room = { wide, high, far: Math.hypot(far, lift) };
+    ahead = 0;
+    controls.minDistance = room.far * 0.45;
+    controls.maxDistance = room.far * 1.5;
+    controls.target.set(0, middle, 0);
+    camera.position.set(far * 0.657, middle + lift, far * 0.754);
+    turn(!calm.matches);
+    resize();
+  }
+  const frameModel = () => { light(2.7); frameOn(3.5, shown.high + 1.35, shown.high * 0.5 - 0.3, 7.2, 1.7); };
+
+  function leaveHabitat() {
+    if (!habitat) return;
+    scene.remove(habitat.group);
+    clean(habitat.group);
+    habitat = null;
+    shown.stand.visible = pedestal.visible = true;
+  }
+
   function show(id, colour) {
+    leaveHabitat();
     if (shown) {
       scene.remove(shown.stand);
       shown.stand.traverse((node) => { if (node.isMesh) { node.geometry.dispose(); node.material.dispose(); } });
@@ -244,11 +270,22 @@ export function createPortrait(canvas) {
     model.root.position.set(0, -box.min.y, -centre.z);
     scene.add(stand);
     shown = { model, stand, scale, high: size.y * scale };
-    floor.material.color.set(colour);
-    controls.target.set(0, shown.high * 0.5, 0);
-    camera.position.set(3.4, shown.high * 0.5 + 1.1, 3.9);
-    controls.autoRotate = !calm.matches;
-    resize();
+    if (pedestal) { scene.remove(pedestal); clean(pedestal); }
+    pedestal = createPedestal(colour);
+    scene.add(pedestal);
+    frameModel();
+  }
+
+  // Shows a few of them on a piece of the place where they live, or goes back to the model.
+  function visit(place, cast) {
+    leaveHabitat();
+    if (!place) return frameModel();
+    habitat = createIsland(place, cast);
+    scene.add(habitat.group);
+    shown.stand.visible = pedestal.visible = false;
+    const radius = place === 'home' ? HOME_RADIUS : 3.5;
+    light(radius * 1.25);
+    return frameOn(radius * 2.65, radius * 1.5, radius * 0.06, radius * 3.4, radius * 1.35);
   }
 
   function resize() {
@@ -256,12 +293,9 @@ export function createPortrait(canvas) {
     if (!width || !height) return;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // A narrow picture needs a wider view to hold the whole animal.
-    camera.fov = camera.aspect < 1.05 ? Math.min(56, 30 / camera.aspect * 1.05) : 30;
-    // On a small picture the buttons cover the bottom, so the animal stands above them.
-    const covered = height < 480 ? 52 : 0;
-    camera.fov *= 1 + (covered / height) * 0.9;
-    camera.setViewOffset(width, height, 0, covered / 2, width, height);
+    // Everything fits between the buttons above and below it, however narrow the picture.
+    const free = Math.max(0.5, 1 - 112 / height), half = Math.max((room.high * (height < 420 ? 0.8 : 1)) / free, room.wide / camera.aspect) / 2;
+    camera.fov = Math.min(75, THREE.MathUtils.radToDeg(Math.atan(half / room.far)) * 2);
     camera.updateProjectionMatrix();
   }
   const watcher = new ResizeObserver(resize);
@@ -281,6 +315,12 @@ export function createPortrait(canvas) {
     model.root.position.y += (Math.sin(Math.PI * (gait % 1)) * model.hop * (1 + does.run * 0.8) * does.walk + does.fly * (0.6 + Math.sin(now / 420) * 0.04)) * model.size;
     // Open wings need more room.
     shown.stand.scale.setScalar(shown.scale * (1 - 0.42 * does.fly));
+    if (ahead) {
+      const part = Math.abs(ahead) < 0.002 ? ahead : ahead * (1 - Math.exp(-dt * 7));
+      ahead -= part;
+      camera.position.sub(controls.target).applyAxisAngle(camera.up, part).add(controls.target);
+    }
+    habitat?.update(calm.matches ? 0 : now / 1000);
     controls.update(dt);
     renderer.render(scene, camera);
   }
@@ -289,11 +329,17 @@ export function createPortrait(canvas) {
   return {
     show,
     set action(name) { action = name; },
+    visit,
+    get visiting() { return Boolean(habitat); },
     get turning() { return controls.autoRotate; },
+    set turning(on) { turn(on); },
+    // Turns the model a little to one side.
+    spin(angle) { turn(false); ahead += angle; },
     dispose() {
       cancelAnimationFrame(frame);
       watcher.disconnect();
       controls.dispose();
+      clean(scene);
       scene.environment.dispose();
       renderer.dispose();
       renderer.forceContextLoss();

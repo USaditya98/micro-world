@@ -665,7 +665,7 @@ function bindControls() {
     root: $('hint'),
     state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
   });
-  explorer = createExplorer({ dialog: $('explorer') });
+  explorer = createExplorer({ dialog: $('explorer'), sound });
   timeSettings = createTimeSettings();
   tutorial = createTutorial({
     root: $('lesson'),

@@ -86,5 +86,16 @@ export function createForest(context, output, footstep) {
     for (const [t, length, from, to] of CALLS[VOICES[caller.speciesId]].notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
   }
 
-  return { playUntil, near };
+  // One call, close by and clear. Overtones let small speakers carry the deep ones.
+  function call(notes, target) {
+    const start = context.currentTime + 0.06;
+    for (const [t, length, from, to] of notes) {
+      const deep = Math.max(from, to) < 800;
+      const tones = deep ? [[1, 0.2], [2, 0.12], [3, 0.08], [4, 0.04]] : [[1, 0.13]];
+      for (const [times, level] of tones) note(start + t, length, from * times, to * times, level, target);
+    }
+    return Math.max(...notes.map(([t, length]) => t + length));
+  }
+
+  return { playUntil, near, call };
 }

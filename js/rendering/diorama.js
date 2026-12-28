@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { createRng } from '../core/rng.js';
 import { BIOMES } from '../data/biomes.js';
 import { DIORAMAS } from '../data/dioramas.js';
+import { SPECIES } from '../data/species.js';
 import { MODELS } from './home-models.js';
 import { NATIVE_MODELS } from './native-models.js';
 import { sampleTree } from './trees.js';
@@ -41,8 +42,9 @@ const WATER = {
 };
 
 // A piece of a place, floating in the air. Everything on it is a model of the game itself.
-export function createIsland(id) {
-  const theme = DIORAMAS[id], rng = createRng(theme.seed * 97 + 11), noise = noiseOf(rng);
+// cast: [kind, size] of animals to put there in place of its usual ones.
+export function createIsland(id, cast = null) {
+  const theme = { ...DIORAMAS[id] }, rng = createRng(theme.seed * 97 + 11), noise = noiseOf(rng);
   const { radius, rings, depth, peaks = [], river, lake, width = 0.4 } = theme;
   const look = Object.fromEntries(Object.entries({ ...DIORAMAS.home.ground, ...BIOMES[id]?.look.ground }).map(([part, hex]) => [part, new THREE.Color(hex)]));
   const group = new THREE.Group(), moving = [], uniforms = { time: { value: 0 } };
@@ -77,6 +79,29 @@ export function createIsland(id) {
     if (wet && wet.off < 0.75) h = wet.off < 0 ? wet.level - 0.12 - 0.16 * smooth(-wet.off / 0.3) : THREE.MathUtils.lerp(wet.level + 0.03, h, smooth(wet.off / 0.75));
     return h;
   };
+
+  if (cast) theme.animals = settle(cast);
+
+  // Finds a place for each animal near the front: on level ground, on the water or in the air.
+  function settle(kinds) {
+    const pick = createRng(theme.seed * 31 + 5), placed = [];
+    for (const [kind, size] of kinds) {
+      const { swims, flies } = SPECIES[kind];
+      let best = null;
+      for (let tries = 0; tries < 400; tries++) {
+        const x = (pick.next() * 1.5 - 0.75) * radius, z = (pick.next() * 0.95 - 0.25) * radius;
+        if (Math.hypot(x, z) > radius * 0.78) continue;
+        const wet = wetAt(x, z), floats = wet && wet.off < -0.16;
+        const flat = Math.max(...[[0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].map(([dx, dz]) => Math.abs(height(x + dx, z + dz) - height(x, z))));
+        if (wet && !floats && wet.off < 0.3 + size * 0.2) continue;
+        const near = Math.min(9, ...placed.map(([, px, pz, , other]) => Math.hypot(px - x, pz - z) - (other + size) * 0.62));
+        const score = Math.min(0, near) * 9 - (floats && !flies ? 9 : 0) - (floats && !swims ? 3 : 0) + (floats && swims ? 3 : 0) - (floats ? 0 : flat * 5) - Math.abs(x) * 0.18 - Math.abs(z - radius * 0.32) * 0.35;
+        if (!best || score > best.score) best = { score, x, z, floats };
+      }
+      placed.push([kind, best.x, best.z, -0.2 + pick.next() * 1.8 * (best.x > 0 ? -1 : 1), size, best.floats && swims ? wetAt(best.x, best.z).level - 0.02 : null, flies && !swims]);
+    }
+    return placed;
+  }
 
   // Rings of points around the middle, joined into nearly even triangles.
   const ring = (k) => Array.from({ length: Math.max(1, 6 * k) }, (_, i) => {
@@ -131,7 +156,7 @@ export function createIsland(id) {
 
   addWater();
   addTrees();
-  const animals = theme.animals.map(([kind, x, z, turn, size]) => {
+  const animals = theme.animals.map(([kind, x, z, turn, size, level = null, soars = false]) => {
     const model = (MODELS[kind] ?? NATIVE_MODELS[kind])(), coat = solid();
     const nodes = [];
     model.root.traverse((node) => { if (node.userData.geometry) nodes.push(node); });
@@ -140,12 +165,18 @@ export function createIsland(id) {
       mesh.castShadow = mesh.receiveShadow = true;
       node.add(mesh);
     }
-    model.root.scale.setScalar(model.size * size);
-    model.root.position.set(x, height(x, z), z);
+    if (cast) {
+      // Sizes of a cast are its longest side.
+      model.pose({ ...still, gait: 0, antlered: 1, time: 0 });
+      model.root.updateMatrixWorld(true);
+      const side = new THREE.Box3().setFromObject(model.root).getSize(new THREE.Vector3());
+      model.root.scale.multiplyScalar(size / Math.max(side.x, side.y, side.z));
+    } else model.root.scale.setScalar(model.size * size);
+    model.root.position.set(x, level ?? height(x, z), z);
     model.root.rotation.y = turn;
     model.pose({ ...still, gait: 0, antlered: 1, time: x * 9 });
     group.add(model.root);
-    return { model, phase: rng.next() * 20 };
+    return { model, soars, home: model.root.position.clone(), phase: rng.next() * 20 };
   });
 
   function addWater() {
@@ -217,7 +248,15 @@ export function createIsland(id) {
     update(time) {
       uniforms.time.value = time;
       for (const act of moving) act(time);
-      for (const { model, phase } of animals) {
+      for (const { model, phase, soars, home } of animals) {
+        if (soars) {
+          // Birds of prey circle above the land.
+          const turn = time * 0.32 + phase;
+          model.root.position.set(Math.cos(turn) * radius * 0.5, 1.9 + Math.sin(time * 0.5 + phase) * 0.12, Math.sin(turn) * radius * 0.42 + home.z * 0.3);
+          model.root.rotation.y = -turn;
+          model.pose({ ...still, fly: 1, gait: time * 0.4, antlered: 1, time: time + phase });
+          continue;
+        }
         // Now and then they graze.
         const down = smooth(Math.sin(time * 0.35 + phase) * 2.2 - 0.9);
         model.pose({ ...still, down, eat: down, gait: 0, antlered: 1, time: time + phase });
@@ -235,7 +274,7 @@ function lights(scene, reach, size) {
   sun.shadow.normalBias = 0.03;
   scene.add(sun, new THREE.HemisphereLight('#dcecf5', '#6d5a48', 1.45));
 }
-const clean = (scene) => scene.traverse((node) => { if (node.isMesh || node.isPoints) { if (!node.userData.shared) node.geometry.dispose(); node.material.dispose(); } });
+export const clean = (scene) => scene.traverse((node) => { if (node.isMesh || node.isPoints) { if (!node.userData.shared) node.geometry.dispose(); node.material.dispose(); } });
 
 // The island behind the title, with its clouds and drifting lights. Draws until it is disposed.
 export function createSplash(canvas, calm) {

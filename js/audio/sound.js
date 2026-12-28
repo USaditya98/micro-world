@@ -33,8 +33,8 @@ export function createSound() {
   const silent = () => muted.weather && muted.music;
 
   // Browsers only allow sound after a click or key press, so this runs from one.
-  function unlock() {
-    if (silent()) return;
+  function unlock(asked) {
+    if (silent() && asked !== true) return;
     try {
       if (!context) {
         context = new AudioContext();
@@ -103,6 +103,12 @@ export function createSound() {
       if (key === last) return;
       last = key;
       mixer.set(levels);
+    },
+    // Plays an animal's call because someone asked to hear it, even with nature sounds off.
+    // Returns how many seconds it lasts, or 0 if there is no sound.
+    call(notes) {
+      unlock(true);
+      return context ? forest.call(notes, mixer.output) : 0;
     },
     // Thunder follows its flash, later the further away it struck.
     thunder(distance) {
