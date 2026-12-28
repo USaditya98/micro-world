@@ -11,17 +11,24 @@ const el = (tag, props = {}, ...children) => {
 };
 const KEYS = { KeyW: [0, 1], ArrowUp: [0, 1], KeyS: [0, -1], ArrowDown: [0, -1], KeyA: [-1, 0], ArrowLeft: [-1, 0], KeyD: [1, 0], ArrowRight: [1, 0] };
 const TURN = 0.0023, SWIPE = 0.0055, TILT = 1.35;
+// The camera behind the person: how far away it is, at least and at most, and how far it tilts up.
+const BACK = { usual: 3.4, least: 1.8, most: 6.5, tilt: 0.55 };
+const KEY = 'micro-world-walk-view';
 // Length of the thumb's way on the joystick, in dots.
 const STICK = 52;
 
-// The Human Forest View: the same living world, seen through the eyes of someone walking in it.
+// The Human Forest View: the same living world, seen by someone walking in it. Either from
+// just behind them or through their own eyes.
 // onObserve is told which animal was chosen, or null. onToggle is told when it begins and ends.
 export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) {
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const held = new Set();
   let world = null, on = false, running = false, last = 0, seen = null, observed = null;
   let stick = null, swipe = null, drag = null, locks = false, lockedAt = 0;
-  const me = { x: 0, y: 0, h: 0, up: 0, yaw: 0, tilt: 0, grounded: true, step: 0, speed: 0, wet: false };
+  const me = { x: 0, y: 0, h: 0, up: 0, yaw: 0, tilt: 0, grounded: true, step: 0, speed: 0, wet: false, facing: 0, far: 0 };
+  // How far behind the camera should be, and is. 0 is through their own eyes.
+  let third = true, back = BACK.usual, away = 0;
+  try { third = localStorage.getItem(KEY) !== 'eyes'; } catch { /* From behind, then. */ }
 
   const status = el('p', { className: 'walk-status' });
   const prompt = el('p', { className: 'walk-prompt', hidden: true });
@@ -34,12 +41,24 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
   const leave = el('button', { type: 'button', className: 'walk-leave' });
   setIcon(leave, 'close', 'Return to the ecosystem view (Esc)');
   leave.addEventListener('click', () => stop());
+  const swap = el('button', { type: 'button', className: 'walk-leave walk-swap' });
+  const showSwap = () => setIcon(swap, third ? 'eye' : 'person', third ? 'See through their eyes (C)' : 'See them from behind (C)');
+  function change(on) {
+    third = on;
+    root.classList.toggle('behind', third);
+    if (third) me.tilt = Math.min(me.tilt, BACK.tilt);
+    showSwap();
+    try { localStorage.setItem(KEY, third ? 'behind' : 'eyes'); } catch { /* Lasts until the page closes. */ }
+  }
+  showSwap();
+  root.classList.toggle('behind', third);
+  swap.addEventListener('click', () => { change(!third); swap.blur(); });
   const knob = el('i'), pad = el('div', { className: 'walk-stick' }, knob);
   pad.setAttribute('aria-hidden', 'true');
   const help = el('p', { className: 'walk-help' });
-  help.innerHTML = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>E</kbd> observe <kbd>Esc</kbd> leave';
+  help.innerHTML = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>Space</kbd> jump <kbd>E</kbd> observe <kbd>C</kbd> camera <kbd>Esc</kbd> leave';
   const buttons = el('div', { className: 'walk-buttons' }, press('Observe', '', () => observe()), press('Jump', '', () => jump()));
-  root.append(el('div', { className: 'walk-top' }, status, leave), el('i', { className: 'walk-aim' }), prompt, ...(isTouch ? [pad, buttons] : [help]));
+  root.append(el('div', { className: 'walk-top' }, status, swap, leave), el('i', { className: 'walk-aim' }), prompt, ...(isTouch ? [pad, buttons] : [help]));
 
   const jump = () => { if (me.grounded) { me.up = WALKER.jump; me.grounded = false; } };
   function observe() {
@@ -72,6 +91,8 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     return true;
   }
 
+  const face = (way, much) => { me.facing += Math.atan2(Math.sin(way - me.facing), Math.cos(way - me.facing)) * (1 - Math.exp(-much)); };
+
   function move(dt) {
     let side = 0, ahead = 0;
     for (const code of held) if (KEYS[code]) { side += KEYS[code][0]; ahead += KEYS[code][1]; }
@@ -82,13 +103,15 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     running = strength > 0 && (held.has('ShiftLeft') || held.has('ShiftRight') || (stick && push > 0.95));
     const goal = strength * (running ? WALKER.runs : WALKER.walks) * (me.wet ? WALKER.wades : 1);
     me.speed += (goal - me.speed) * (1 - Math.exp(-dt * 10));
+    me.far = 0;
     if (push > 0.05) {
       const way = Math.atan2(side, ahead) + me.yaw, far = me.speed * dt;
       const dx = Math.sin(way) * far, dy = -Math.cos(way) * far;
       // Slides along whatever is in the way.
-      if (step(dx, dy) || step(dx, 0) || step(0, dy)) me.step += far;
+      if (step(dx, dy) || step(dx, 0) || step(0, dy)) { me.step += far; me.far = far; }
       else me.speed = 0;
-    }
+      face(way, dt * 9);
+    } else if (away < 0.5 || observed) face(me.yaw, dt * 5);
     const place = footing(me.x, me.y) ?? view.footing(me.x, me.y);
     if (!place) return;
     me.wet = place.deep > 0.08;
@@ -105,7 +128,7 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
 
   function turn(dx, dy) {
     me.yaw += dx;
-    me.tilt = Math.max(-TILT, Math.min(TILT, me.tilt - dy));
+    me.tilt = Math.max(-TILT, Math.min(third ? BACK.tilt : TILT, me.tilt - dy));
   }
 
   // Once per frame, before the world is drawn.
@@ -119,7 +142,12 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     walker.y = Math.floor(me.y);
     walker.pace = me.speed < 0.3 ? 0 : running ? 2 : 1;
     const bob = calm.matches || !me.grounded ? 0 : Math.sin(me.step * 4.4) * 0.022 * Math.min(1, me.speed);
-    view.look({ x: me.x, y: me.y, h: me.h + WALKER.eyes + bob, yaw: me.yaw, tilt: me.tilt });
+    const goal = third ? back : 0;
+    away = calm.matches || Math.abs(goal - away) < 0.01 ? goal : away + (goal - away) * (1 - Math.exp(-dt * 7));
+    view.look({
+      x: me.x, y: me.y, h: me.h + WALKER.eyes + bob * (1 - Math.min(1, away)), yaw: me.yaw, tilt: me.tilt, away,
+      body: { h: me.h, facing: me.facing, speed: me.speed, far: me.far, running: walker.pace === 2, grounded: me.grounded, wet: me.wet, watching: Boolean(observed) },
+    });
     status.textContent = `${clock}, ${sky}`;
     seen = view.ahead(WALKER.observes);
     const name = seen && nameOf(seen);
@@ -151,7 +179,8 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     on = true;
     held.clear();
     stick = swipe = drag = seen = observed = null;
-    Object.assign(me, { x: at.x + 0.5, y: at.y + 0.5, up: 0, tilt: -0.04, yaw: from.yaw, grounded: true, step: 0, speed: 0 });
+    Object.assign(me, { x: at.x + 0.5, y: at.y + 0.5, up: 0, tilt: third ? -0.14 : -0.04, yaw: from.yaw, facing: from.yaw, far: 0, grounded: true, step: 0, speed: 0 });
+    away = third ? back : 0;
     me.h = view.footing(me.x, me.y)?.h ?? 0;
     setWalker(world, { x: at.x, y: at.y, pace: 0, alive: true });
     last = performance.now();
@@ -180,6 +209,7 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     if (event.code === 'Escape') stop();
     else if (event.code === 'Space') { if (!event.repeat) jump(); }
     else if (event.code === 'KeyE') { if (!event.repeat) observe(); }
+    else if (event.code === 'KeyC') { if (!event.repeat) change(!third); }
     else if (KEYS[event.code] || event.code.startsWith('Shift')) held.add(event.code);
     else return;
     event.preventDefault();
@@ -196,6 +226,15 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     locks = mine;
   });
   document.addEventListener('mousemove', (event) => { if (on && locks) turn(event.movementX * TURN, event.movementY * TURN); });
+
+  // Closer and closer, until it is through their eyes, and back out again.
+  canvas.addEventListener('wheel', (event) => {
+    if (!on) return;
+    event.preventDefault();
+    if (!third) { if (event.deltaY > 0) { back = BACK.least; change(true); } return; }
+    const next = back * Math.exp(Math.sign(event.deltaY) * 0.13);
+    if (next < BACK.least) { back = BACK.usual; change(false); } else back = Math.min(BACK.most, next);
+  }, { passive: false });
 
   canvas.addEventListener('pointerdown', (event) => {
     if (!on) return;
@@ -237,5 +276,5 @@ export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) 
     if (drag?.id === event.pointerId) drag = null;
   });
 
-  return { get on() { return on; }, get place() { return me; }, start, stop, update };
+  return { get on() { return on; }, get third() { return third; }, get place() { return me; }, start, stop, update };
 }

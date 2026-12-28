@@ -23,14 +23,15 @@ import { createPond } from './pond.js';
 import { createPrecipitation } from './precipitation.js';
 import { createSky } from './sky.js';
 import { createSongbirds } from './songbirds.js';
-import { createTracks } from './tracks.js';
+import { createPerson } from './person.js';
+import { createTracks, PRINTS } from './tracks.js';
 import { createRiverView } from './river.js';
 import { createTerrain, surfaceHeight } from './terrain.js';
 import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
 import { waterUniforms } from './water-light.js';
-import { createWind } from './wind.js';
+import { clearUniforms, createWind } from './wind.js';
 
 // Sky and light at key hours; values in between are blended.
 const SKY = [
@@ -168,7 +169,10 @@ export function createRenderer(canvas, { onLightning }) {
   let menu = false;
   // Seen through the eyes of someone in the forest: where they stand and look.
   let walking = false;
-  const eyes = { x: 0, y: 0, h: 0, yaw: 0, tilt: 0 };
+  const eyes = { x: 0, y: 0, h: 0, yaw: 0, tilt: 0, away: 0, body: null };
+  // Seen from behind: how far away the camera is now, and where the last footprint was.
+  const person = createPerson(), behind = { far: 0, print: null };
+  scene.add(person.group);
   const beyond = createBeyond();
   scene.add(beyond.group);
   let trunks = null;
@@ -482,7 +486,7 @@ export function createRenderer(canvas, { onLightning }) {
       tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 + sun.intensity * 0.25));
       if (menu) tracks.mesh.visible = false;
       const dt = sky.passed ?? 0;
-      contact.tread(herd.walkers(), dt);
+      contact.tread(walking ? [...herd.walkers(), { position: shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2), tread: eyes.body?.grounded ? 0.3 : 0 }] : herd.walkers(), dt);
       songbirds.group.visible = !calm.matches;
       crows.group.visible = !calm.matches;
       flames.animate(time, dt, calm.matches, night);
@@ -562,7 +566,9 @@ export function createRenderer(canvas, { onLightning }) {
   // The camera becomes a pair of eyes, and shadows are drawn finely around them.
   function setWalking(on, from) {
     walking = on;
-    beyond.group.visible = on;
+    beyond.group.visible = person.group.visible = on;
+    clearUniforms.clearWide.value = 0;
+    Object.assign(behind, { far: 0, print: null });
     controls.enabled = !on;
     camera.fov = on ? 62 : 32;
     camera.near = on ? 0.08 : 1;
@@ -589,11 +595,49 @@ export function createRenderer(canvas, { onLightning }) {
     const flat = Math.cos(eyes.tilt), half = world.size / 2;
     ahead.set(Math.sin(eyes.yaw) * flat, Math.sin(eyes.tilt), -Math.cos(eyes.yaw) * flat);
     camera.position.set(eyes.x - half, eyes.h, eyes.y - half);
+    stepBack(half);
     controls.target.copy(camera.position).addScaledVector(ahead, 5);
     camera.lookAt(controls.target);
+    showPerson(half);
     // Moves in steps, so that shadows do not shimmer.
     sun.target.position.set(Math.round(camera.position.x / 2) * 2, 0, Math.round(camera.position.z / 2) * 2);
     sun.target.updateMatrixWorld();
+  }
+
+  // From behind, the camera looks over the right shoulder, and comes closer where a hill or a boulder is in the way.
+  function stepBack(half) {
+    const dt = sky.passed ?? 0, { away } = eyes, over = Math.min(1, away / 2);
+    if (away < 0.05) { behind.far = 0; return; }
+    const water = waterUniforms.waterHeight.value;
+    camera.position.x += Math.cos(eyes.yaw) * 0.34 * over;
+    camera.position.z += Math.sin(eyes.yaw) * 0.34 * over;
+    camera.position.y += 0.16 * over;
+    const edge = world.size - 0.01, boulders = rocks.userData.shades;
+    let free = away;
+    for (let t = 0.3; t <= away + 0.2; t += 0.15) {
+      shift.copy(camera.position).addScaledVector(ahead, -t);
+      const ground = surfaceHeight(world, Math.max(0, Math.min(edge, shift.x + half)), Math.max(0, Math.min(edge, shift.z + half)));
+      if (shift.y < Math.max(ground + 0.22, water + 0.12) || boulders.some(([x, z, r]) => shift.y < ground + r * 1.3 && Math.hypot(x - shift.x, z - shift.z) < r * 0.85)) { free = Math.max(0.2, t - 0.2); break; }
+    }
+    behind.far = free < behind.far ? Math.max(free, behind.far - dt * 14) : behind.far + (free - behind.far) * (1 - Math.exp(-dt * 5));
+    camera.position.addScaledVector(ahead, -behind.far);
+  }
+
+  function showPerson(half) {
+    const { body } = eyes;
+    if (!body) return;
+    const x = eyes.x - half, z = eyes.y - half, seen = behind.far > 0.75;
+    person.update({ ...body, x, z, yaw: eyes.yaw, tilt: eyes.tilt }, sky.passed ?? 0);
+    person.show(seen);
+    camera.updateMatrixWorld();
+    clearUniforms.clearTo.value.set(x, body.h + 0.85, z).applyMatrix4(camera.matrixWorldInverse);
+    clearUniforms.clearWide.value = seen ? 0.95 : 0;
+    const { print } = behind;
+    if (body.grounded && !body.wet && (!print || Math.hypot(print.x - x, print.z - z) > PRINTS.person.step)) {
+      if (print && tracks.marks(world, eyes.x, eyes.y)) tracks.add(world, 'person', eyes.x, eyes.y, body.h, Math.PI - body.facing);
+      if (print && body.running && !calm.matches) particles.kick(world, eyes.x, eyes.y, shift.set(x, body.h, z));
+      behind.print = { x, z };
+    }
   }
 
   // The height of the ground at a place, and how deep the water over it is. Null beyond the land.
@@ -615,7 +659,8 @@ export function createRenderer(canvas, { onLightning }) {
       if (cellAt(world, Math.floor(x), Math.floor(y)) && surfaceHeight(world, x, y) > shift.y) return true;
     }
     return trunksNow().some((trunk) => {
-      const ax = trunk.x - eyes.x, ay = trunk.y - eyes.y, bx = to.x + half - eyes.x, by = to.z + half - eyes.y, along = (ax * bx + ay * by) / (bx * bx + by * by);
+      const from = camera.position.x + half, down = camera.position.z + half;
+      const ax = trunk.x - from, ay = trunk.y - down, bx = to.x + half - from, by = to.z + half - down, along = (ax * bx + ay * by) / (bx * bx + by * by);
       return along > 0.03 && along < 0.97 && Math.hypot(ax - bx * along, ay - by * along) < trunk.r * 0.7;
     });
   }
@@ -629,7 +674,7 @@ export function createRenderer(canvas, { onLightning }) {
       projected.copy(position).sub(camera.position);
       projected.y += 0.4;
       const far = projected.length();
-      if (far > reach) continue;
+      if (far > reach + behind.far) continue;
       const off = projected.angleTo(ahead) - Math.min(0.2, 0.35 / Math.max(0.5, far));
       if (off < best && !isHidden(spotAt.copy(position).setY(position.y + 0.4))) { best = off; found = id; }
     }

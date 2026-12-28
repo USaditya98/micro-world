@@ -17,6 +17,7 @@ export const PRINTS = {
   goat: { size: 0.15, shape: 1, step: 0.32 },
   wolf: { size: 0.19, shape: 2, step: 0.36 },
 };
+PRINTS.person = { size: 0.26, shape: 3, step: 0.62 };
 PRINTS.giant = { size: 0.26, shape: 1, step: 0.5 };
 // Relatives leave the same prints, larger or smaller.
 for (const id of Object.keys(SPECIES)) if (!PRINTS[id] && PRINTS[nicheOf(id)]) PRINTS[id] = PRINTS[nicheOf(id)];
@@ -67,6 +68,12 @@ export function createTracks() {
           float foot = vAt.y > 0.0 ? 0.4 : -0.4;
           vec2 at = vAt - vec2(foot, foot * 1.2);
           mark = smoothstep(1.0, 0.65, length(vec2(abs(at.x) - 0.12, at.y) / vec2(0.1, 0.34)));
+        }
+        // Boots: a sole and a heel, left and right.
+        else if (vShape > 2.5) {
+          float foot = vAt.y > 0.0 ? 0.2 : -0.2;
+          vec2 at = vAt - vec2(foot, foot * 2.5);
+          mark = smoothstep(1.0, 0.7, length((at - vec2(0.0, 0.1)) / vec2(0.15, 0.24))) + smoothstep(1.0, 0.7, length((at + vec2(0.0, 0.25)) / vec2(0.12, 0.13)));
         }
         // Fox: neat single paws in a line.
         else mark = oval(vec2(0.0, -0.2), vec2(0.3, 0.26)) + smoothstep(1.0, 0.65, length((side - vec2(0.17, 0.32)) / vec2(0.13, 0.2))) + smoothstep(1.0, 0.65, length((side - vec2(0.38, 0.08)) / vec2(0.12, 0.18)));

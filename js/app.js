@@ -319,6 +319,7 @@ function lessonState() {
     shop: pressed('#goal .care-tabs'),
     picked: Boolean(care.picked),
     walking: walk.on,
+    third: walk.third,
     gaze: place.yaw,
     atX: place.x,
     atY: place.y,

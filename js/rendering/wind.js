@@ -14,6 +14,10 @@ export const windUniforms = {
   windDirection: { value: WIND_DIRECTION },
 };
 
+// While someone is seen from behind: where they are, as the camera sees it, and how far
+// things between them and the camera fade.
+export const clearUniforms = { clearTo: { value: new THREE.Vector3(0, 0, -1) }, clearWide: { value: 0 } };
+
 // Makes instanced plants bend with the wind, more towards the top. The bend is
 // worked out on the graphics card, so it costs the same for one tree or hundreds.
 // flutter shakes leaves on top of that. Low plants also give way to animals.
@@ -106,7 +110,20 @@ export function moveTree(material, { leafy }) {
           ${leafy ? `float shiver = 0.012 + 0.032 * sqrt(windStrength) + 0.03 * raining;
           transformed += shiver * size * sin(windPhase * vec3(4.1, 5.3, 4.7) + own * 2.0 + position.yzx * 7.0);` : ''}
         #endif`);
-    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet');
+    if (!material.isMeshStandardMaterial) return;
+    wetPlants(shader, 'vWet');
+    // Leaves and trunks in front of the person thin out, dot by dot.
+    Object.assign(shader.uniforms, clearUniforms);
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', '#include <common>\nuniform vec3 clearTo;\nuniform float clearWide;')
+      .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
+        if (clearWide > 0.0) {
+          vec3 here = -vViewPosition;
+          float along = dot(here, clearTo) / dot(clearTo, clearTo);
+          float off = length(here - clearTo * clamp(along, 0.0, 1.0));
+          float left = max(smoothstep(clearWide * 0.55, clearWide, off), smoothstep(0.86, 1.0, along));
+          if (left < 1.0 && left < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + 0.02) discard;
+        }`);
   };
   material.customProgramCacheKey = () => `tree${material.type}${leafy}`;
   return material;

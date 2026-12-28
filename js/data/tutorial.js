@@ -68,12 +68,13 @@ export const LESSONS = [
     ],
   },
   {
-    id: 'walk', name: 'Walk in the forest', about: 'See your world through your own eyes', world: 'forest',
+    id: 'walk', name: 'Walk in the forest', about: 'See your world on foot', world: 'forest',
     steps: [
       { text: 'Click the walking figure, or press V, to step into the forest.', touch: 'Tap the walking figure to step into the forest.', target: '#walk-button', done: (now) => now.walking },
       { text: 'Move the mouse to look around. If that does nothing, hold the button and drag.', touch: 'Swipe on the right side of the screen to look around.', needs: WALKING, done: (now, before) => turned(now.gaze, before.gaze) > 0.6 },
       { text: 'Walk with W A S D or the arrow keys.', touch: 'Walk with your left thumb, in the circle.', target: '.walk-stick', needs: WALKING, done: (now, before) => Math.hypot(now.atX - before.atX, now.atY - before.atY) > 1.5 },
       { text: 'Hold Shift while you walk to run. Animals hear a runner from much further away.', touch: 'Push your thumb all the way out to run. Animals hear a runner from much further away.', needs: WALKING, done: (now) => now.pace === 2 },
+      { text: 'Press C to see through your own eyes, and again to see yourself from behind. The mouse wheel moves the camera closer or further away.', touch: 'Tap the button beside the cross to see through your own eyes. Tap it again to see yourself from behind.', target: '.walk-swap', needs: WALKING, done: (now, before) => now.third !== before.third },
       { text: 'Press Space to jump.', touch: 'Tap Jump.', needs: WALKING, done: (now) => now.jumping },
       { text: 'Go slowly towards an animal, and stand still when it looks up. When its name appears, press E to observe it.', touch: 'Go slowly towards an animal, and stand still when it looks up. When its name appears, tap Observe.', needs: WALKING, done: (now) => now.selected },
       { text: 'Press Esc to return to the view from above.', touch: 'Tap the cross to return to the view from above.', target: '.walk-leave', done: (now) => !now.walking },
