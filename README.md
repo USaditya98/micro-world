@@ -21,7 +21,8 @@ npm start
 Then open http://localhost:5173. There is no build step, and `npm install` is not needed to play.
 
 - The **start screen** continues your world, starts a new one and holds the volume settings. The house button returns to it
-- **Levels** start on a 20 by 20 map with only rabbits, and you look after it. Care points come in every day, more for each kind of animal that does well. Spend them on trees, grass and ponds, on bringing in the animals you have unlocked, and, once a goal is reached, on more land in a glowing area of your choice. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels, and a species that dies out stays gone until you bring it back. **Free play** opens the whole forest at once
+- **Levels** start on a 20 by 20 map with only rabbits, and you manage it. Every kind of animal has a healthy range: too many fall ill, and too few hold up the goal. Droughts, storms and bitter cold are announced three days ahead and need watering, trees or hay by then. Losing three hearts restarts the goal. Care points come in every day, more for each kind within its range, and the shop sells animals, tree species, land care and more land, opening level by level. A kind that dies out must be researched before it can come back. Ten expansions add 8 squares each, up to 100 by 100. God Mode is off in levels.
+- **Free Play** starts as empty land with grass and water. Everything else is brought in with God Mode.
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger edits in God Mode and two turn and zoom the view
 - **Click** an animal to see how it is doing, or click **Animals** in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish

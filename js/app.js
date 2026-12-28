@@ -24,7 +24,7 @@ import { timePicture, weatherPicture } from './data/pictures.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { BIOMES } from './data/biomes.js';
 import { advanceBackdrop, createBackdrop, createMiniature } from './world/backdrop.js';
-import { generateLevels, generateWorld } from './world/generator.js';
+import { generateEmpty, generateLevels, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -39,6 +39,7 @@ let view;
 let updatePopulation;
 let updateLevel;
 let care;
+let alarm = null;
 let edgesShown = '';
 let godMode;
 let blueprint;
@@ -183,6 +184,14 @@ function updatePanels() {
   updatePopulation(world, census(world));
   updateLevel(world);
   care.update(world);
+  // Fast time drops back when trouble is announced or a heart is lost, so there is time to act.
+  const { trouble, hearts, news } = world.levels?.care ?? {};
+  const next = `${world.seed}:${trouble?.day ?? ''}:${news && ['hurt', 'sick', 'gone', 'lost'].includes(news.type) ? news.day : ''}:${hearts}`;
+  if (next !== alarm) {
+    const same = alarm?.startsWith(`${world.seed}:`);
+    alarm = next;
+    if (same && (trouble || news) && world.speed > 1) setSpeed(1);
+  }
   updateEdges();
 }
 
@@ -405,7 +414,9 @@ function bindControls() {
     onCreate(mode, biome) {
       showSound();
       if (mode === 'biomes') enterWorld(generateWorld(newSeed(), BIOMES[biome].name, WORLD_SIZE, biome));
-      else enterWorld((mode === 'levels' ? generateLevels : generateWorld)(newSeed()));
+      else enterWorld((mode === 'levels' ? generateLevels : generateEmpty)(newSeed()));
+      // An empty land is there to be filled.
+      if (mode === 'free') godMode.toggle(true);
     },
     onKeepCopy: () => keepCopy(world, nameFor(world)),
   });

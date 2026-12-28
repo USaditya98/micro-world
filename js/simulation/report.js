@@ -26,7 +26,7 @@ import { cloudName, cloudOf, isSnowing, windOf, lightOf, seasonOf, weatherName }
 
 const NAMES = { ...SPECIES, ...FISH };
 const CAUSES = {
-  cold: 'Cold',
+  cold: 'Cold', sick: 'Sickness from crowding',
   hot: 'Heat',
   hunger: 'Hunger', thirst: 'Thirst', age: 'Old age', fox: 'Caught by a fox', owl: 'Caught by an owl', wolf: 'Caught by a wolf', perch: 'Eaten by a perch',
   oxygen: 'Too little oxygen', heat: 'Water too warm', stranded: 'Stranded by low water', light: 'Too much shade', water: 'Too little water', soil: 'Poor soil', disease: 'Disease', trampled: 'Trampled on a path', storm: 'Blown over by a storm', lightning: 'Struck by lightning',

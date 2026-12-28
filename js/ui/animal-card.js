@@ -43,6 +43,8 @@ const CAUSES = {
   oxygen: 'Died from too little oxygen',
   heat: 'Died because the water was too warm',
   cold: 'Died of cold',
+  sick: 'Fell ill because its kind was too crowded',
+  storm: 'Died in a great storm',
   hot: 'Died of heat',
   stranded: 'Stranded when the water drew back',
 };

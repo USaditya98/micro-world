@@ -3,7 +3,7 @@ import { WORKS } from '../data/care.js';
 import { canPay, nextLandCost } from '../simulation/care.js';
 import { EXPANSIONS, LEVELS } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
-import { availableSpots, goalOf, goalTarget, habitatOf, isLastLevel, lastLevel, worksLeft } from '../simulation/levels.js';
+import { availableSpots, goalOf, goalTarget, habitatOf, holding, isLastLevel, lastLevel, worksLeft } from '../simulation/levels.js';
 import { landSize } from '../world/grid.js';
 import { countPopulation } from '../simulation/organism.js';
 import { setIcon } from './icons.js';
@@ -39,7 +39,9 @@ function advice(world, goal) {
   if (care) {
     const asked = goal.births ? [goal.births] : Object.keys(goal.keep);
     const missing = asked.filter((id) => !counts[id]);
-    if (missing.length && !ready) return `${missing.length === 1 && LEVELS[number - 1].unlocks === missing[0] && !care.homes.includes(missing[0]) ? 'New: bring' : 'Bring'} in ${listed(missing.map(plural))} below.`;
+    if (missing.length && !ready) return `${missing.length === 1 && LEVELS[number - 1].unlocks === missing[0] && !care.homes.includes(missing[0]) ? 'New: bring' : 'Bring'} in ${listed(missing.map(plural))} from the shop.`;
+    const held = holding(world, goal);
+    if (held.length && !ready) return `The goal is waiting: ${listed(held.map(plural))} must be back in the healthy range.`;
     const few = goal.births ? undefined : Object.entries(goal.keep).find(([id, least]) => counts[id] < least);
     return few ? `The count starts once you have ${few[1]} ${plural(few[0])}. You have ${counts[few[0]]}.` : '';
   }

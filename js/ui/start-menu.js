@@ -18,8 +18,8 @@ const button = (text, onClick, { hint, primary } = {}) => {
 };
 const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const MODES = {
-  levels: ['Levels', 'Start with rabbits. Earn care points and spend them on animals, trees, ponds and land.'],
-  free: ['Free Play', 'The whole forest and every animal, with no goals.'],
+  levels: ['Levels', 'Start with rabbits. Keep nature in balance, get ready for storms and drought, and buy animals, trees and land.'],
+  free: ['Free Play', 'Empty land with no trees or animals. Build your own forest, with no goals.'],
   biomes: ['Real World Biomes', 'Eight real places, each with its own land, wildlife, plants and weather.'],
 };
 const SOUNDS = [['music', 'Music'], ['weather', 'Nature sounds']];

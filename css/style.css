@@ -90,7 +90,7 @@ header {
 .species .gone { color: var(--muted); }
 .species .gone .picture { opacity: 0.45; }
 .species .gone strong { color: #ffd98a; }
-#goal { width: 248px; font-size: 14px; }
+#goal { width: 286px; font-size: 14px; }
 #goal .meter { margin: 8px 0 4px; }
 #goal .note { margin: 0; }
 #goal .land { margin: 0 0 6px; opacity: 0.75; font-size: 13px; }
@@ -105,13 +105,47 @@ header {
 .care-head { display: flex; align-items: baseline; gap: 6px; font-variant-numeric: tabular-nums; }
 .care-head strong { color: var(--accent); font-size: 17px; }
 .care-head small { margin-left: auto; color: var(--muted); font-size: 12px; }
-.care-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; margin-top: 6px; }
+.care-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
 .care-grid button { display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 5px; min-height: 34px; padding: 0 7px; border: 1px solid transparent; background: var(--raised); font-size: 13px; font-weight: 400; text-align: left; }
 .care-grid .picture { font-size: 15px; }
 .care-grid b { color: var(--accent); font-variant-numeric: tabular-nums; }
 .care-grid .poor { opacity: 0.55; }
 .care-grid .wanted { border-color: var(--accent); }
 .care-grid button[aria-pressed="true"] { background: #3d7f79; border-color: #7cc7bd; opacity: 1; }
+#goal .heading h2 { margin-right: auto; }
+.hearts { font-size: 13px; letter-spacing: 1px; margin-right: 6px; }
+.care .news { margin: 0 0 8px; padding: 6px 9px; border-radius: 8px; background: rgb(214 92 72 / 0.28); font-size: 13px; }
+.care .news.good { background: rgb(110 170 90 / 0.28); }
+.trouble { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 6px 6px 9px; border: 1px solid var(--accent); border-radius: 8px; font-size: 13px; }
+.trouble p { flex: 1; margin: 0; }
+.trouble.met { border-color: #8fc46a; }
+.trouble button { flex: none; min-height: 32px; padding: 0 9px; font-size: 13px; background: var(--accent); color: #1c2b24; }
+.care-tabs { display: grid; grid-template-columns: auto auto auto auto; gap: 4px; margin-top: 7px; }
+.care-tabs button { position: relative; min-height: 32px; padding: 0 4px; font-size: 13px; background: transparent; border: 1px solid var(--line); }
+.care-tabs button[aria-pressed="true"] { background: #3d7f79; border-color: #7cc7bd; }
+.care-tabs .flag::after { content: ''; position: absolute; top: 4px; right: 4px; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+.care-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; margin-top: 6px; }
+.care-grid[hidden], .care-list[hidden], .animal [hidden], .trouble[hidden] { display: none; }
+.animal { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 3px 6px; }
+.animal.wide, .chain, .chain-note { grid-column: 1 / -1; }
+.animal > button:first-child { grid-column: 1 / -1; display: grid; grid-template-columns: 20px 1fr auto; align-items: center; gap: 5px; min-height: 32px; padding: 0 9px 0 7px; border: 1px solid transparent; background: var(--raised); font-size: 13px; font-weight: 400; text-align: left; }
+.animal b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.animal .poor { opacity: 0.6; }
+.animal .wanted { border-color: var(--accent); }
+.animal button[aria-pressed="true"] { background: #3d7f79; border-color: #7cc7bd; opacity: 1; }
+.animal.act > button:first-child { grid-column: 1 / 3; }
+.animal .side { grid-column: 3; min-height: 32px; padding: 0 8px; background: var(--accent); color: #1c2b24; font-size: 12.5px; }
+.animal small { grid-column: 2 / -1; padding: 0; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.animal .range[hidden] + small { grid-column: 1 / -1; padding-left: 7px; }
+.animal small.few, .animal small.many { color: var(--accent); }
+.range { position: relative; grid-column: 1; height: 4px; margin-left: 7px; border-radius: 2px; background: rgb(0 0 0 / 0.35); }
+.range u { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: #6fa35a; }
+.range i { position: absolute; top: -2px; width: 4px; height: 8px; margin-left: -2px; border-radius: 2px; background: #fff; }
+.chain { width: 100%; border-collapse: collapse; font-size: 13px; }
+.chain th { padding: 2px 4px; color: var(--muted); font-size: 12px; font-weight: 400; text-align: left; }
+.chain td { padding: 5px 4px; border-top: 1px solid var(--line); }
+.chain-note { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; }
+.care .locked b { color: var(--muted); font-size: 11.5px; font-weight: 400; }
 #cards #care-bar { position: absolute; z-index: 2; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; width: max-content; max-width: min(460px, 100%); padding: 6px 6px 6px 16px; border: 1px solid #5b9690; }
 #care-bar.problem p { color: var(--accent); }
 #care-bar .icon { flex: none; }
@@ -323,7 +357,7 @@ header .cluster:last-child .icon { width: 34px; }
   #hint .icon { width: 44px; min-height: 44px; }
   #cards { margin-bottom: calc(var(--menu) + 8px); align-items: flex-start; }
   #cards .panel { border-radius: 14px; }
-  #goal { width: min(248px, 72vw); }
+  #goal { width: min(300px, 86vw); max-height: 72%; }
   #cards #population, #cards #dashboard, #cards #animal, #cards #soil, #cards #blueprint, #cards #god-mode {
     position: absolute; left: 0; right: 0; bottom: 0; width: auto; max-height: min(46vh, 100%); overscroll-behavior: contain;
   }
@@ -340,7 +374,7 @@ header .cluster:last-child .icon { width: 34px; }
   .heading .icon { width: 44px; min-height: 40px; }
   .tools button, .tabs button, .layers button, .small { min-height: 40px; }
   .layers { display: flex; margin-inline: -14px; padding-inline: 14px; overflow-x: auto; scrollbar-width: none; }
-  .care-grid button { min-height: 40px; }
+  .care-grid button, .care-tabs button, .trouble button, .animal > button:first-child, .animal .side { min-height: 40px; }
   .layers button { flex: none; padding: 0 12px; }
   .dash-row, .species button { min-height: 40px; }
   #dashboard summary { min-height: 44px; }

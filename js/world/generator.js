@@ -169,6 +169,15 @@ export function generateWorld(seed, name = 'My Forest', size = WORLD_SIZE, biome
   return world;
 }
 
+// Free Play starts with land, grass and water only. The player brings in everything else.
+export function generateEmpty(seed) {
+  const world = generateWorld(seed);
+  Object.assign(world, { organisms: [], fish: [], nests: [], history: [] });
+  for (const cell of world.cells) cell.tree = null;
+  recordPopulation(world);
+  return world;
+}
+
 // Most of the ground must be joined up, with a river running down to a lake.
 function isRoomy(world) {
   const land = mainland(world);

@@ -1,5 +1,5 @@
 import { createRng } from '../core/rng.js';
-import { CARE, landCost } from '../data/care.js';
+import { CARE, HEARTS, landCost, STRAIN, TROUBLE, TROUBLES } from '../data/care.js';
 import { BOARD, CORNERS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { SPECIES } from '../data/species.js';
 import { mainland, terrainChanged } from '../world/grid.js';
@@ -9,7 +9,9 @@ import { seasonOf } from './weather.js';
 
 // Worlds made since the player looks after the land have care: the points left, homes (the
 // kinds brought in so far) and done (how often each work was done during this level).
-export const createCare = (homes = ['rabbit']) => ({ points: CARE.START, homes, done: {} });
+// hearts are lost when trouble finds the land unprepared. strain counts the days that each kind
+// has been too few or too many. lost kinds have died out, and research brings one back. trouble is on its way, or else due on the day next.
+export const createCare = (homes = ['rabbit'], day = 1) => ({ points: CARE.START, homes, done: {}, hearts: HEARTS, strain: {}, trouble: null, next: day + TROUBLE.FIRST, calm: 0, news: null, lost: [], research: null });
 
 // world.levels is null in free play. progress counts hours, or births.
 // x and y are the corner of the land, and grown lists the ways it has been extended.
@@ -18,8 +20,9 @@ export const createLevels = () => ({ number: 1, x: (FULL_SIZE - START_SIZE) / 2,
 // Levels begun before care points carry on with them, with the animals they have.
 export function beginCare(world) {
   const { levels } = world;
-  if (!levels || levels.owned || levels.care) return;
-  levels.care = createCare(LEVELS.slice(0, levels.number).map((level) => level.unlocks).filter(Boolean));
+  if (!levels || levels.owned || levels.care?.strain) return;
+  const homes = LEVELS.slice(0, levels.number).map((level) => level.unlocks).filter((id) => id && world.organisms.some((o) => o.alive && o.speciesId === id));
+  levels.care = { ...createCare(homes, world.clock.day), ...levels.care, homes };
 }
 
 export const goalOf = (world) => LEVELS[world.levels.number - 1].goal;
@@ -44,9 +47,15 @@ function checkGoal(world) {
   if (levels.care) earn(world, CARE.GOAL);
 }
 
+// The kinds that hold up a goal, by being too few or too many for some days.
+export const holding = ({ levels: { care } }, goal) => (care ? (goal.births ? [goal.births] : Object.keys(goal.keep)).filter((id) => (care.strain[id] ?? 0) >= STRAIN.PAUSE) : []);
+const held = (world, goal) => holding(world, goal).length > 0 && world.levels.progress < goalTarget(goal);
+
 export function addWork(world, id) {
   const { done } = world.levels.care;
   done[id] = (done[id] ?? 0) + 1;
+  const { trouble } = world.levels.care;
+  if (trouble && TROUBLES[trouble.type].work === id) trouble.done += 1;
   checkGoal(world);
 }
 
@@ -56,6 +65,7 @@ export function updateLevels(world, born, daily) {
   if (levels.care && world.clock.hour === 0) earn(world, daily(world));
   if (levels.ready) return;
   const goal = goalOf(world);
+  if (held(world, goal)) return;
   if (goal.births) {
     // Strays arrive as adults, so they do not count as births.
     levels.progress += born.filter((o) => o.speciesId === goal.births && o.age === 0).length;
@@ -153,7 +163,7 @@ export function addLand(world, id) {
     const cost = landCost(levels.grown.length);
     if (levels.care.points < cost) return false;
     levels.care.points -= cost;
-    levels.care.done = {};
+    Object.assign(levels.care, { done: {}, hearts: HEARTS, trouble: null, next: world.clock.day + TROUBLE.FIRST, news: null });
   }
   if (levels.owned) levels.owned.push(id);
   else {

@@ -1,5 +1,6 @@
 import { SAVE_VERSION } from '../config.js';
 import { BIOMES } from '../data/biomes.js';
+import { SPECIES_COST, TROUBLES } from '../data/care.js';
 import { WEATHER } from '../data/climate.js';
 import { BOARD, CORNERS, EXPANSIONS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { NESTS } from '../data/nests.js';
@@ -44,7 +45,7 @@ function isValidLand({ size, levels: { number, x, y, grown } }) {
 const isValidLevels = (world) => world.levels === null || ((world.levels.owned ? isValidPieces : isValidLand)(world) && isValidProgress(world.levels));
 const isValidProgress = (levels) => (Number.isInteger(levels.number) && levels.number >= 1 && levels.number <= LEVELS.length
   && Number.isInteger(levels.progress) && levels.progress >= 0 && typeof levels.ready === 'boolean' && (levels.care === undefined || isValidCare(levels.care)));
-const isValidCare = ({ points, homes, done }) => Number.isInteger(points) && points >= 0 && homes.every((id) => Object.hasOwn(SPECIES, id)) && Object.values(done).every((n) => Number.isInteger(n) && n >= 0);
+const isValidCare = ({ points, homes, done, strain = {}, hearts = 1, next = 0, calm = 0, trouble = null, lost = [], research = null }) => lost.every((id) => Object.hasOwn(SPECIES_COST, id)) && (research === null || (lost.includes(research.id) && finite(research.day))) && finite(next, calm, ...Object.values(strain)) && hearts > 0 && (trouble === null || (Object.hasOwn(TROUBLES, trouble.type) && finite(trouble.day, trouble.done, trouble.need))) && Number.isInteger(points) && points >= 0 && homes.every((id) => Object.hasOwn(SPECIES, id)) && Object.values(done).every((n) => Number.isInteger(n) && n >= 0);
 
 // A damaged save must be rejected, not half-loaded.
 export function isValidWorld(w) {
