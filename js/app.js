@@ -35,7 +35,7 @@ import { timePicture, weatherPicture } from './data/pictures.js';
 import { createPopulationPanel } from './ui/population-panel.js';
 import { BIOMES } from './data/biomes.js';
 import { cellAt } from './world/grid.js';
-import { advanceBackdrop, createBackdrop, createMiniature } from './world/backdrop.js';
+import { advanceBackdrop, createBackdrop } from './world/backdrop.js';
 import { generateEmpty, generateLevels, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
@@ -262,6 +262,8 @@ function growLand(piece) {
   save();
 }
 
+// Pictures drawn since the forest behind the menu was covered.
+let settled = 0;
 function drawStart(elapsed) {
   accumulator += elapsed;
   elapsedRunning += elapsed / 1000;
@@ -365,14 +367,6 @@ function showBackdrop() {
   view.setMenu(true);
 }
 
-// Shows a biome behind the menu, or the forest again.
-function previewBiome(id) {
-  accumulator = 0;
-  backdrop = id ? createMiniature(id) : createBackdrop();
-  view.setWorld(backdrop);
-  view.setMenu(true, id && BIOMES[id]);
-}
-
 function enterWorld(next) {
   view.setMenu(false);
   const known = next === world;
@@ -393,6 +387,9 @@ function frame(now) {
   if (explorer.isOpen) return undefined;
   if (startMenu.isOpen) {
     $('hint').hidden = true;
+    // Under the first screen the forest is drawn a few times, to have it ready, and then rests.
+    if (startMenu.isCovered && (settled += 1) > 24) return sound.update(backdrop, true);
+    if (!startMenu.isCovered) settled = 0;
     return drawStart(elapsed);
   }
   if (running) {
@@ -548,9 +545,9 @@ function bindControls() {
     veil: $('veil'),
     sound,
     summary: () => (world ? describeWorld(world) : null),
+    mine: () => (world?.biome ? { biome: world.biome, day: world.clock.day } : null),
     onShow: showBackdrop,
     onContinue() { showSound(); enterWorld(world); },
-    onPreview: previewBiome,
     onCreate(mode, biome) {
       showSound();
       if (mode === 'biomes') enterWorld(generateWorld(newSeed(), BIOMES[biome].name, WORLD_SIZE, biome));

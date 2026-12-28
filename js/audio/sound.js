@@ -80,6 +80,11 @@ export function createSound() {
       unlock();
       applyVolume(kind);
     },
+    // Everything off, or everything on again.
+    toggleAll() {
+      const quiet = muted.music && muted.weather;
+      for (const kind of ['weather', 'music']) if (muted[kind] === quiet) this.toggle(kind);
+    },
     // around: what someone walking in the forest hears, or null from above.
     update({ weather, clock }, isRunning, around = null) {
       running = isRunning;

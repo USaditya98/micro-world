@@ -1,18 +1,20 @@
+import { RELEASE } from '../config.js';
+import { calm } from '../core/calm.js';
 import { BIOMES } from '../data/biomes.js';
-import { FISH } from '../data/fish.js';
-import { nicheOf, SPECIES } from '../data/species.js';
-import { TREES } from '../data/trees.js';
+import { createBiomeMap, drawIslands } from './biome-map.js';
 import { wording } from './touch.js';
-import { setIcon } from './icons.js';
+import { drawIcon, setIcon } from './icons.js';
+import { openSplash } from './splash.js';
 
 const el = (tag, props = {}, ...children) => {
   const node = Object.assign(document.createElement(tag), props);
   node.append(...children);
   return node;
 };
-const button = (text, onClick, { hint, primary } = {}) => {
+const button = (text, onClick, { hint, primary, icon } = {}) => {
   const node = el('button', { type: 'button', className: primary ? 'choice primary' : 'choice' }, el('span', { textContent: text }));
   if (hint) node.append(el('small', { textContent: hint }));
+  if (icon) node.prepend(drawIcon(icon));
   node.addEventListener('click', onClick);
   return node;
 };
@@ -24,29 +26,9 @@ const MODES = {
 };
 const SOUNDS = [['music', 'Music'], ['weather', 'Nature sounds']];
 
-// What makes a biome different, for its card.
-function describeBiome({ name, place, about, weather, seasons, animals, fish, trees }) {
-  const named = (ids, list) => ids.map((id) => list[id].name).join(', ');
-  const grazer = animals.find((id) => nicheOf(id) === 'deer'), hunter = animals.find((id) => nicheOf(id) === 'wolf');
-  const small = animals.find((id) => nicheOf(id) === 'rabbit'), fox = animals.find((id) => nicheOf(id) === 'fox');
-  const seasonal = el('ul', { className: 'biome-seasons' }, ...seasons.map((season) => el('li', {}, el('span', { textContent: season.name }), el('strong', { textContent: `${season.temperature} °C` }))));
-  const facts = [
-    ['Climate', weather],
-    ['Wildlife', named(animals, SPECIES)],
-    ['Fish', named(fish, FISH)],
-    ['Trees', named(trees, TREES)],
-    ['Food chain', `Grass → ${SPECIES[small].name} → ${SPECIES[fox].name}. Grass → ${SPECIES[grazer].name} → ${SPECIES[hunter].name}.`],
-  ];
-  return [
-    el('h3', { textContent: name }), el('p', { className: 'biome-place', textContent: place }), el('p', { textContent: about }), seasonal,
-    el('dl', {}, ...facts.flatMap(([label, value]) => [el('dt', { textContent: label }), el('dd', { textContent: value })])),
-  ];
-}
-
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, onPreview, onExplore, tutorial, onLesson }) {
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, mine, onExplore, tutorial, onLesson }) {
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
   let letter = 0;
@@ -61,22 +43,33 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
   }
   const view = el('div', { className: 'menu-view' });
   const listen = el('p', { className: 'listen', textContent: wording('Click anywhere to hear the forest') });
-  root.append(el('div', { className: 'menu-column' }, title, view), listen);
+  const quiet = el('button', { type: 'button' }), wide = el('button', { type: 'button' });
+  const corner = el('div', { className: 'menu-corner' }, el('span', { textContent: `Version ${RELEASE}` }), quiet, wide);
+  const showCorner = () => {
+    const off = sound.isMuted('music') && sound.isMuted('weather');
+    setIcon(quiet, off ? 'muted' : 'sound', off ? 'Turn sound on' : 'Turn sound off');
+    setIcon(wide, 'wide', document.fullscreenElement ? 'Leave full screen' : 'Full screen');
+    wide.setAttribute('aria-pressed', String(Boolean(document.fullscreenElement)));
+  };
+  quiet.addEventListener('click', () => { sound.toggleAll(); showCorner(); if (view.dataset.view === 'settings') settings(); });
+  wide.hidden = !document.fullscreenEnabled;
+  wide.addEventListener('click', () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {}));
+  document.addEventListener('fullscreenchange', showCorner);
+  root.append(el('div', { className: 'menu-column' }, title, view), corner, listen);
 
   let isOpen = false;
   let busy = false;
   let back = null;
   let problem = '';
-  // The biome in the preview, and the last one picked.
-  let previewed = null;
-  let picked = 'ghats';
+  // The last biome picked on the map.
+  let picked = null;
 
   function show(name, content, goBack = null) {
     back = goBack;
     view.replaceChildren(...content);
     view.dataset.view = name;
     root.dataset.view = name;
-    if (name !== 'biomes' && name !== 'confirm') preview(null);
+    showCorner();
     // Restarts the entrance animation for each view.
     view.style.animation = 'none';
     void view.offsetWidth;
@@ -88,15 +81,15 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
 
   function home() {
     const current = summary();
-    const proceed = button('Continue Game', () => leave(onContinue), { hint: current ?? 'No saved world yet', primary: Boolean(current) });
+    const proceed = button('Continue Game', () => leave(onContinue), { hint: current ?? 'No saved world yet', primary: Boolean(current), icon: 'resume' });
     proceed.disabled = !current;
     const content = [
-      button('Start Game', () => chooseMode(home, (mode, biome) => (summary() ? confirmReplace(() => pickAgain(mode), () => create(mode, biome)) : create(mode, biome))), { primary: !current }),
+      button('Start Game', () => chooseMode(home, (mode, biome) => (summary() ? confirmReplace(() => pickAgain(mode), () => create(mode, biome)) : create(mode, biome))), { primary: !current, icon: 'play' }),
       proceed,
-      button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create))),
-      button('Tutorial', lessons, { hint: learnt() }),
-      button('Explore Animals', onExplore, { hint: 'Every species up close in 3D, with facts' }),
-      button('Settings', settings),
+      button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create)), { icon: 'sprig' }),
+      button('Tutorial', lessons, { hint: learnt(), icon: 'book' }),
+      button('Explore Animals', onExplore, { hint: 'Every species up close in 3D, with facts', icon: 'paw' }),
+      button('Settings', settings, { icon: 'gear' }),
     ];
     if (problem) content.push(text(problem, 'menu-problem'));
     show('home', content);
@@ -120,7 +113,7 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
         }
         return node;
       }),
-      button('Back', home),
+      button('Back', home, { icon: 'back' }),
     ], home);
   }
 
@@ -130,58 +123,36 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
   const pickAgain = (mode) => (mode === 'biomes' ? chooseBiome(chooseModeAgain, askThenCreate) : chooseModeAgain());
 
   function chooseMode(goBack, onPick) {
+    picked ??= mine()?.biome ?? 'savanna';
+    drawIslands(picked);
     show('modes', [
       heading('How do you want to play?'),
       ...Object.entries(MODES).map(([mode, [name, hint]]) => {
-        if (mode !== 'biomes') return button(name, () => onPick(mode), { hint, primary: mode === 'levels' });
-        const node = button(name, () => chooseBiome(() => chooseMode(goBack, onPick), onPick), { hint });
+        if (mode !== 'biomes') return button(name, () => onPick(mode), { hint, primary: mode === 'levels', icon: mode });
+        const node = button(name, () => chooseBiome(() => chooseMode(goBack, onPick), onPick), { hint, icon: 'globe' });
         node.classList.add('worlds');
         const colours = el('span', { className: 'swatches' }, ...Object.values(BIOMES).map(({ look }) => { const dot = el('i'); dot.style.background = look.accent; return dot; }));
         colours.setAttribute('aria-hidden', 'true');
         node.append(colours);
         return node;
       }),
-      button('Back', goBack),
+      button('Back', goBack, { icon: 'back' }),
     ], goBack);
   }
 
-  // Swaps the land behind the menu while it is faded out. Only the last of several quick
-  // choices is built.
-  let previewTimer = 0;
-  function preview(id) {
-    if (previewed === id) return;
-    previewed = id;
-    clearTimeout(previewTimer);
-    document.body.classList.add('swapping');
-    previewTimer = setTimeout(() => {
-      if (isOpen) onPreview(id);
-      requestAnimationFrame(() => requestAnimationFrame(() => document.body.classList.remove('swapping')));
-    }, calm.matches ? 0 : 260);
-  }
-
   function chooseBiome(goBack, onPick) {
-    const details = el('section', { className: 'biome-card' });
-    details.setAttribute('aria-live', 'polite');
-    const cards = Object.values(BIOMES).map((biome) => {
-      const node = el('button', { type: 'button', className: 'biome' }, el('strong', { textContent: biome.name }), el('small', { textContent: biome.place }));
-      node.style.setProperty('--accent-biome', biome.look.accent);
-      node.addEventListener('click', () => choose(biome.id));
-      return [biome.id, node];
+    picked ??= mine()?.biome ?? 'savanna';
+    drawIslands(picked);
+    const map = createBiomeMap({
+      picked,
+      mine: mine(),
+      onPick(id) { picked = id; },
+      onEnter: (id) => onPick('biomes', id),
+      onContinue: () => leave(onContinue),
+      onClose: goBack,
     });
-    const go = button('Start Playing', () => onPick('biomes', picked), { primary: true });
-    const list = el('div', { className: 'biomes' }, ...cards.map(([, node]) => node));
-    list.setAttribute('role', 'group');
-    list.setAttribute('aria-label', 'Biome');
-    function choose(id) {
-      picked = id;
-      for (const [other, node] of cards) node.setAttribute('aria-pressed', String(other === id));
-      details.replaceChildren(...describeBiome(BIOMES[id]));
-      details.style.setProperty('--accent-biome', BIOMES[id].look.accent);
-      details.scrollTop = 0;
-      preview(id);
-    }
-    choose(picked);
-    show('biomes', [heading('Real World Biomes'), list, details, el('div', { className: 'biome-actions' }, button('Back', goBack), go)], goBack);
+    show('biomes', [map.node], goBack);
+    map.focus().focus({ preventScroll: true });
   }
 
   function confirmReplace(goBack, onYes) {
@@ -203,15 +174,15 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
           busy = false;
         }
         onYes();
-      }, { hint: 'Open it later with the disk button', primary: true }),
+      }, { hint: 'Open it later with the disk button', primary: true, icon: 'save' }),
       button('Start without saving', onYes),
-      button('Back', goBack),
+      button('Back', goBack, { icon: 'back' }),
       status,
     ], goBack);
   }
 
   function times() {
-    show('settings', [heading('Time'), ...timeSettings.page(), button('Back', settings, { primary: true })], settings);
+    show('settings', [heading('Time'), ...timeSettings.page(), button('Back', settings, { primary: true, icon: 'back' })], settings);
   }
 
   function settings() {
@@ -235,10 +206,16 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
     const tips = button('', () => { hints.toggle(); name(); });
     const name = () => {
       tips.setAttribute('aria-pressed', String(hints.isOn));
-      tips.replaceChildren(el('span', { textContent: `Helpful tips: ${hints.isOn ? 'on' : 'off'}` }), el('small', { textContent: hints.isOn ? 'Short tips while you play, each shown once' : 'Turn on to see all the tips again' }));
+      tips.replaceChildren(drawIcon('bulb'), el('span', { textContent: `Helpful tips: ${hints.isOn ? 'on' : 'off'}` }), el('small', { textContent: hints.isOn ? 'Short tips while you play, each shown once' : 'Turn on to see all the tips again' }));
     };
     name();
-    show('settings', [heading('Settings'), ...rows, button('Time', times, { hint: 'How long days, seasons and years last' }), tips, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true })], home);
+    const still = button('', () => { calm.toggle(); motion(); });
+    const motion = () => {
+      still.setAttribute('aria-pressed', String(calm.matches));
+      still.replaceChildren(drawIcon('access'), el('span', { textContent: `Less movement: ${calm.matches ? 'on' : 'off'}` }), el('small', { textContent: 'Keeps the camera, weather and menus calmer' }));
+    };
+    motion();
+    show('settings', [heading('Settings'), ...rows, button('Time', times, { hint: 'How long days, seasons and years last', icon: 'clock' }), tips, still, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true, icon: 'back' })], home);
   }
 
   const create = (mode, biome) => leave(() => onCreate(mode, biome));
@@ -262,10 +239,6 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
 
   function setOpen(on) {
     isOpen = on;
-    // Whatever was shown behind the menu is replaced now.
-    clearTimeout(previewTimer);
-    previewed = null;
-    document.body.classList.remove('swapping');
     root.hidden = !on;
     document.body.classList.toggle('menu', on);
   }
@@ -279,12 +252,15 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
 
   return {
     get isOpen() { return isOpen; },
+    // Nothing behind the first screen or the map can be seen.
+    get isCovered() { return ['splash', 'biomes'].includes(root.dataset.view); },
     // Called for the first screen, where there is nothing to fade from.
     start(message = '') {
       problem = message;
       setOpen(true);
       onShow();
-      home();
+      root.dataset.view = 'splash';
+      openSplash({ root, sound, onLeave: (page) => (page === 'settings' ? settings() : home()) });
     },
     open: (page) => change(() => { problem = ''; setOpen(true); onShow(); if (page === 'tutorial') lessons(); else home(); }),
     update() { listen.classList.toggle('gone', sound.isPlaying || (sound.isMuted('music') && sound.isMuted('weather'))); },

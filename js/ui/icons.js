@@ -21,8 +21,33 @@ const ICONS = {
   walk: { d: 'M13 3.500a1.600 1.600 0 100 3.200 1.600 1.600 0 000-3.200zM12.500 9l-3 5 3.500 2.500.5 4.500M9.500 14L7 20.500M12.500 9l2.500 3 3 .5M12.500 9L9 10.500 8 13' },
   person: { d: 'M12 3.8a3.2 3.2 0 100 6.4 3.2 3.2 0 000-6.4zM5.5 20c.4-4.200 3-6.500 6.500-6.500s6.100 2.300 6.500 6.500' },
   eye: { d: 'M2.800 12C5 8.200 8.200 6.200 12 6.200s7 2 9.200 5.800C19 15.800 15.800 17.800 12 17.800S5 15.800 2.800 12zM12 9.300a2.700 2.700 0 100 5.400 2.700 2.700 0 000-5.400z' },
+  access: { d: 'M12 3.200a1.700 1.700 0 100 3.400 1.700 1.700 0 000-3.400zM4.500 8.800l5 1.200v4L7.800 20.500M19.500 8.800l-5 1.200v4l1.700 6.500M9.500 10h5M9.500 14h5' },
+  resume: { d: 'M5 6v12l8.500-6zM17.500 6v12' },
+  sprig: { d: 'M12 20v-9M12 13c0-4-2.500-6.500-7-6.500 0 4.500 2.500 6.500 7 6.500zM12 11c0-3.500 2.300-6 7-6 0 4.300-2.500 6-7 6z' },
+  book: { d: 'M12 7c-2-1.600-4.500-2-8-2v12.500c3.500 0 6 .4 8 2 2-1.600 4.500-2 8-2V5c-3.500 0-6 .4-8 2zM12 7v12.500' },
+  gear: { d: 'M12 8.800a3.200 3.200 0 100 6.400 3.200 3.200 0 000-6.400zM12 3.500v2.600M12 17.900v2.600M3.500 12h2.600M17.900 12h2.600M6 6l1.800 1.800M16.200 16.200L18 18M6 18l1.800-1.800M16.200 7.800L18 6' },
+  clock: { d: 'M12 4a8 8 0 100 16 8 8 0 000-16zM12 7.500V12l3 2' },
+  bulb: { d: 'M9.500 17.500h5M10.500 20h3M9.500 17.500c0-2-3-3.300-3-7a5.500 5.500 0 0111 0c0 3.700-3 5-3 7' },
+  wide: { d: 'M4.500 9V4.500H9M15 4.500h4.500V9M19.500 15v4.500H15M9 19.500H4.500V15' },
   follow: { d: 'M12 6.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21' },
 };
+
+// Coloured pictures for the ways to play.
+const LEAF = 'M0 0C-1-9-8-13-17-13-17-4-10 1 0 0Z';
+export const PICTURES = {
+  levels: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 39c3-7 9-9 17-9s14 2 17 9c-9 4-25 4-34 0Z" fill="#6b4229"/><path d="M13 34c4-3 18-3 22 0-6 2-16 2-22 0Z" fill="#8a5a39"/><path d="M24 33V19" stroke="#3f7d2f" stroke-width="2.600" stroke-linecap="round"/><path d="${LEAF}" transform="translate(24 23)" fill="#4f9a3a"/><path d="${LEAF}" transform="translate(24 20) scale(-1 1)" fill="#69b548"/></svg>`,
+  free: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M22 42c0-9 .5-15 2-21" stroke="#58a845" stroke-width="2.800" stroke-linecap="round" fill="none"/><path d="${LEAF}" transform="translate(23 27) scale(1.100)" fill="#59b04a"/><path d="${LEAF}" transform="translate(24 22) scale(-1.200 1.200)" fill="#8ad05f"/></svg>`,
+  globe: `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="#3f93b5"/><path d="M10 13c5-6 12-8 17-6 1 4-3 5-5 7s1 5-3 7-3 5-7 3-6-5-6-6 2-3 4-5ZM30 20c4-3 8-2 11 0 2 8-1 14-6 18-4-1-3-6-5-8s-4-7 0-10ZM15 29c4-1 8 2 7 5s-3 5-4 7c-5-2-8-6-10-10 2-1 4-2 7-2Z" fill="#6fbf6a"/><path d="M24 6a18 18 0 010 36 22 22 0 000-36Z" fill="#0b2d3a" opacity=".16"/></svg>`,
+};
+
+// An icon to stand in front of a name.
+export function drawIcon(name) {
+  const node = document.createElement('i');
+  node.className = 'mark';
+  const { d, solid } = ICONS[name] ?? {};
+  node.innerHTML = PICTURES[name] ?? `<svg viewBox="0 0 24 24" aria-hidden="true" class="${solid ? 'solid' : ''}"><path d="${d}"/></svg>`;
+  return node;
+}
 
 // Gives a button an icon, with its name as tooltip and accessible label.
 export function setIcon(button, icon, label) {

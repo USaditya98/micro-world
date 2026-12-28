@@ -1,3 +1,4 @@
+import { calm } from '../core/calm.js';
 import { WALKER } from '../data/walker.js';
 import { setWalker } from '../simulation/walker.js';
 import { isWalkable, nearestWalkable } from '../world/grid.js';
@@ -21,7 +22,6 @@ const STICK = 52;
 // just behind them or through their own eyes.
 // onObserve is told which animal was chosen, or null. onToggle is told when it begins and ends.
 export function createWalk({ root, canvas, view, nameOf, onObserve, onToggle }) {
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const held = new Set();
   let world = null, on = false, running = false, last = 0, seen = null, observed = null;
   let stick = null, swipe = null, drag = null, locks = false, lockedAt = 0;

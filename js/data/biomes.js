@@ -14,13 +14,13 @@ import { NATIVE_ANIMALS, NATIVE_FISH, NATIVE_TREES } from './natives.js';
 //            drying: how fast the ground dries. humidity: added to that of the season.
 // seasons    the year still has four parts of 15 days, in the order of climate.js, and
 //            leaves fall in the third.
-// view       where its preview is seen from, in turns around it
 // look       colours of the ground, the sky and the menu card.
+// kind, difficulty  a few words for the map: the climate, and how harsh it is.
 const season = (id, name, temperature, chances) => ({ id, name, temperature, chances });
 
 const DATA = {
   ghats: {
-    name: 'Western Ghats', place: 'India', view: 0.2,
+    name: 'Western Ghats', place: 'India', kind: 'Tropical monsoon', difficulty: 'Medium',
     about: 'Misty mountains along the west coast of India, older than the Himalayas. The monsoon breaks against them and feeds rainforest, high grassland and countless streams.',
     weather: 'Warm all year, with months of heavy monsoon rain and a dry winter.',
     land: { relief: 1.25, lakes: 0.13, moisture: 0.12, fertility: 0.08, trees: 1.45, grassland: 0.65, foothills: 2.8, peaks: 5.2, treeLine: 7.6, treesThin: 5.6, snowLine: 99, cliff: 1.6,
@@ -35,7 +35,7 @@ const DATA = {
     look: { accent: '#4fae6a', ground: { soil: '#8a4f35', richSoil: '#5d3424', poorSoil: '#a8664a', grassLow: '#8fb04c', grassHigh: '#3f8f3c', straw: '#b9a552', cliff: '#6f7470', cliffDark: '#565c5a' } },
   },
   savanna: {
-    name: 'African Savanna', place: 'East Africa', view: 0.9,
+    name: 'African Savanna', place: 'East Africa', kind: 'Dry grassland', difficulty: 'Medium',
     about: 'Wide golden grassland dotted with flat-topped acacias and rocky hills. Great herds follow the rain, and hunters follow the herds.',
     weather: 'Warm, with a green rainy half of the year and a dry, golden half.',
     land: { relief: 0.55, lakes: 0.1, moisture: 0.02, fertility: 0.1, trees: 0.62, grassland: 1.7, foothills: 1.1, peaks: 3.6, reach: 15, treeLine: 6, treesThin: 3.4, snowLine: 99, cliff: 1.2,
@@ -50,7 +50,7 @@ const DATA = {
     look: { accent: '#e0a63a', ground: { soil: '#a5643b', richSoil: '#7d4a2e', poorSoil: '#c08a56', grassLow: '#d2b65a', grassHigh: '#a9a548', straw: '#dcc06a', sand: '#dcb67c', cliff: '#a5795a', cliffDark: '#8a6248', rock: '#a98a70' } },
   },
   amazon: {
-    name: 'Amazon Rainforest', place: 'South America', view: 0.35,
+    name: 'Amazon Rainforest', place: 'South America', kind: 'Hot and wet', difficulty: 'Easy',
     about: 'The largest rainforest on Earth, flat, flooded and layered with leaves. Most of its nutrients are held by living things, not by its thin red soil.',
     weather: 'Hot and humid all year, with rain on most days.',
     land: { relief: 0.5, lakes: 0.18, moisture: 0.24, fertility: 0.1, trees: 2, grassland: 0.35, foothills: 1.2, peaks: 2.6, treeLine: 9, treesThin: 7, snowLine: 99, cliff: 1.6,
@@ -65,7 +65,7 @@ const DATA = {
     look: { accent: '#2f9e76', ground: { soil: '#8f4a2f', richSoil: '#5a3222', poorSoil: '#b06a44', grassLow: '#6fa03c', grassHigh: '#2f8238', sand: '#d9c08e', litter: '#5e3a24' } },
   },
   himalaya: {
-    name: 'Himalayan Forest', place: 'India, Nepal and Bhutan', view: 0.05,
+    name: 'Himalayan Forest', place: 'India, Nepal and Bhutan', kind: 'Cold mountains', difficulty: 'Hard',
     about: 'Cedar, pine and rhododendron climb the lower slopes of the highest mountains on Earth, below bare rock and lasting snow.',
     weather: 'Cool, with a short wet summer and a long, snowy winter.',
     land: { relief: 1.35, lakes: 0.115, moisture: 0.06, fertility: 0.02, trees: 1.15, grassland: 0.8, foothills: 3.2, peaks: 9.5, reach: 24, treeLine: 6.6, treesThin: 4.6, snowLine: 6.2, cliff: 1.8,
@@ -80,7 +80,7 @@ const DATA = {
     look: { accent: '#7fa8d6', ground: { soil: '#7f6652', richSoil: '#5a4536', poorSoil: '#a08e76', grassLow: '#a3ac64', grassHigh: '#5b8c4a', sand: '#cfc7b0', cliff: '#7b7f8a', cliffDark: '#5f636f', rock: '#8c9098' } },
   },
   temperate: {
-    name: 'Temperate Forest', place: 'Europe', view: 0.44,
+    name: 'Temperate Forest', place: 'Europe', kind: 'Mild, four seasons', difficulty: 'Easy',
     about: 'Oak and beech woods with clearings, streams and four clear seasons. Leaves open in spring, feed the soil in autumn, and leave the ground in light all winter.',
     weather: 'Mild summers, cold winters, and rain in every season.',
     land: { trees: 1.2, moisture: 0.03, fertility: 0.04, peaks: 5.6,
@@ -95,7 +95,7 @@ const DATA = {
     look: { accent: '#d7803a', ground: { soil: '#7d5b3f', richSoil: '#583c28', grassLow: '#9fb55a', grassHigh: '#588f42' } },
   },
   australia: {
-    name: 'Australian Woodland', place: 'Eastern Australia', view: 0.93,
+    name: 'Australian Woodland', place: 'Eastern Australia', kind: 'Dry and warm', difficulty: 'Medium',
     about: 'Open eucalypt woodland on old, red soil. Pouched mammals graze and climb where deer and squirrels would live elsewhere.',
     weather: 'Hot, dry summers with storms, and cool, mild winters.',
     land: { relief: 0.8, lakes: 0.115, moisture: 0.02, fertility: 0.05, trees: 0.95, grassland: 1.2, foothills: 1.9, peaks: 4.4, treeLine: 7, treesThin: 4.6, snowLine: 99, cliff: 1.4,
@@ -110,7 +110,7 @@ const DATA = {
     look: { accent: '#d2694a', ground: { soil: '#b0593a', richSoil: '#86432d', poorSoil: '#c97f55', grassLow: '#c3b566', grassHigh: '#8a9f55', straw: '#d6bd72', sand: '#e0b98a', cliff: '#b06a4a', cliffDark: '#8f533a', rock: '#a87a62' } },
   },
   tundra: {
-    name: 'Arctic Tundra', place: 'Northern Alaska and Canada', view: 0.95,
+    name: 'Arctic Tundra', place: 'Northern Alaska and Canada', kind: 'Polar', difficulty: 'Hard',
     about: 'A cold, windswept plain where trees grow no taller than a bush. Life waits out the winter and hurries through a short, bright summer.',
     weather: 'Long freezing winters, and a few cool months when the ground thaws.',
     land: { relief: 0.5, lakes: 0.16, moisture: 0.12, fertility: 0.06, trees: 0.6, grassland: 1.3, foothills: 1.6, peaks: 5, treeLine: 3.6, treesThin: 2.2, snowLine: 5, cliff: 1.5,
@@ -125,7 +125,7 @@ const DATA = {
     look: { accent: '#9fd0e6', ground: { soil: '#77695a', richSoil: '#574a3f', poorSoil: '#978b7a', grassLow: '#b3a35c', grassHigh: '#8a9a52', straw: '#bfa35e', sand: '#c3bda9', litter: '#8c5a3a', cliff: '#80858c', cliffDark: '#666b73' } },
   },
   desert: {
-    name: 'Desert Ecosystem', place: 'Sahara and Arabia', view: 0.92,
+    name: 'Desert Ecosystem', place: 'Sahara and Arabia', kind: 'Hot and arid', difficulty: 'Hard',
     about: 'Dunes and bare rock around a river oasis. Nearly everything alive keeps close to water, comes out in the cool hours, or can go without for days.',
     weather: 'Very hot days, cold nights, and rain only now and then.',
     land: { relief: 0.85, lakes: 0.12, moisture: -0.02, fertility: 0.02, trees: 0.45, grassland: 1.2, foothills: 1.6, peaks: 5, treeLine: 5, treesThin: 2.6, snowLine: 99, cliff: 1.3, dunes: 0.47,

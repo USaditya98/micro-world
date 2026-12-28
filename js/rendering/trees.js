@@ -539,3 +539,9 @@ export function createDrips() {
   }
   return { points, update, clear: () => { for (const drip of drips) drip.live = false; } };
 }
+
+// One grown tree in spring leaf, for places without a world behind them. The shapes are shared.
+export function sampleTree(kind, n) {
+  const { wood, leaves } = SHAPES[kind][n % VARIANTS], colours = PALETTE[kind].spring;
+  return { wood, leaves, bark: new THREE.Color(BARK[kind]), leaf: (t) => colours[0].clone().lerp(colours[2], t) };
+}

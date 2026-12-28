@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
+import { calm } from '../core/calm.js';
 import { cellAt, isIce, isWet, landBounds } from '../world/grid.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
@@ -176,9 +177,6 @@ export function createRenderer(canvas, { onLightning }) {
   const beyond = createBeyond();
   scene.add(beyond.group);
   let trunks = null;
-  // Set while the menu shows a biome as a miniature, seen whole and from above.
-  let miniature = null;
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const sky = { gloom: 0, haze: 0, mist: 0, last: 0, flash: 0 };
   const cloud = new THREE.Color();
   const middle = new THREE.Vector3();
@@ -455,13 +453,12 @@ export function createRenderer(canvas, { onLightning }) {
     scene.fog.color.copy(scene.background);
   }
 
-  function setMenu(on, mini = null) {
+  function setMenu(on) {
     menu = on;
-    miniature = mini;
     controls.enabled = !on;
-    ambience.group.visible = on && !mini;
-    scene.fog.near = on && !mini ? MENU_FOG.near : NO_FOG;
-    scene.fog.far = on && !mini ? MENU_FOG.far : NO_FOG + 1;
+    ambience.group.visible = on;
+    scene.fog.near = on ? MENU_FOG.near : NO_FOG;
+    scene.fog.far = on ? MENU_FOG.far : NO_FOG + 1;
   }
 
   // The last step of every frame, once light and weather are known.
@@ -523,19 +520,6 @@ export function createRenderer(canvas, { onLightning }) {
     renderer.render(scene, camera);
   }
 
-  // Swings slowly around the miniature, keeping the sun's glare off its water. It stands to the right of the menu, or above it on
-  // upright phones.
-  function circle(moved) {
-    const angle = miniature.view * Math.PI * 2 + Math.sin(moved * 0.06) * 0.5, upright = camera.aspect < 1;
-    const far = upright ? 72 / Math.max(0.42, camera.aspect) : Math.max(82, 134 / camera.aspect);
-    camera.position.set(Math.sin(angle) * far * 0.86, far * 0.52, Math.cos(angle) * far * 0.86);
-    const aside = upright ? 0 : far * 0.17;
-    controls.target.set(-Math.cos(angle) * aside, upright ? -far * 0.2 : 0.5, Math.sin(angle) * aside);
-    camera.position.x += controls.target.x;
-    camera.position.z += controls.target.z;
-    camera.lookAt(controls.target);
-  }
-
   // A slow drift from side to side. On wide screens the lake sits to the right,
   // which leaves room for the menu.
   function drawMenu(progress, time) {
@@ -543,12 +527,9 @@ export function createRenderer(canvas, { onLightning }) {
     marker.visible = false;
     const moved = calm.matches ? 0 : time;
     const wide = Math.min(1, Math.max(0, camera.aspect - 1));
-    if (miniature) circle(moved);
-    else {
     camera.position.set(1 + Math.sin(moved * 0.07) * 2.2, 7.2 + Math.sin(moved * 0.11) * 0.35, 21);
     controls.target.set(-3.4 * wide + Math.sin(moved * 0.05) * 0.8, 4, -4);
     camera.lookAt(controls.target);
-    }
     ambience.update(moved);
     moveWeather(time);
     light(MENU_HOUR);

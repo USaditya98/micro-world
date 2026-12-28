@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
+import { calm } from '../core/calm.js';
 import { SPECIES } from '../data/species.js';
 import { MODELS } from './home-models.js';
 import { NATIVE_MODELS } from './native-models.js';
@@ -181,7 +182,6 @@ function surroundings(renderer) {
 }
 
 export function createPortrait(canvas) {
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.shadowMap.enabled = true;
@@ -208,7 +208,7 @@ export function createPortrait(canvas) {
 
   const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 60);
   const controls = new OrbitControls(camera, canvas);
-  Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 2.4, maxDistance: 9, minPolarAngle: 0.35, maxPolarAngle: 1.62, autoRotate: !calm, autoRotateSpeed: 0.9 });
+  Object.assign(controls, { enableDamping: true, enablePan: false, minDistance: 2.4, maxDistance: 9, minPolarAngle: 0.35, maxPolarAngle: 1.62, autoRotate: !calm.matches, autoRotateSpeed: 0.9 });
   controls.addEventListener('start', () => { controls.autoRotate = false; });
 
   let shown = null, action = 'stand', gait = 0, last = 0, frame = 0;
@@ -247,7 +247,7 @@ export function createPortrait(canvas) {
     floor.material.color.set(colour);
     controls.target.set(0, shown.high * 0.5, 0);
     camera.position.set(3.4, shown.high * 0.5 + 1.1, 3.9);
-    controls.autoRotate = !calm;
+    controls.autoRotate = !calm.matches;
     resize();
   }
 
