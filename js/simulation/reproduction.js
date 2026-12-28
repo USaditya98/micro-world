@@ -5,7 +5,7 @@ import { cellAt, distance, inside, isIce, isWalkable, mainland } from '../world/
 import { isUnlocked } from './levels.js';
 import { approach } from './movement.js';
 import { createAnimal, isAdult } from './organism.js';
-import { fatherOf, inherit, isReady } from './traits.js';
+import { diversityOf, fatherOf, inherit, isReady, kinship } from './traits.js';
 import { isShelter } from './trees.js';
 
 const ARRIVAL_HOUR = 6;
@@ -21,7 +21,8 @@ function isCrowded(ctx, animal) {
   for (const other of ctx.living) {
     if (other !== animal && other.alive && other.speciesId === animal.speciesId && distance(animal, other) <= crowdRadius) near += 1;
   }
-  return near >= crowdLimit;
+  // Herds are used to company.
+  return near >= crowdLimit + (SPECIES[animal.speciesId].herds ? 2 : 0);
 }
 
 function hasEnoughPrey(ctx, species) {
@@ -70,11 +71,14 @@ export function canBreed(ctx, animal) {
 export function seekMate(ctx, animal) {
   if (animal.sex !== 'male' || !canBreed(ctx, animal)) return false;
   const species = SPECIES[animal.speciesId];
-  let mate = null;
+  let mate = null, least = Infinity;
   for (const other of ctx.living) {
     if (other.speciesId !== animal.speciesId || other.sex !== 'female' || !canBreed(ctx, other)) continue;
     const d = distance(animal, other);
-    if (d <= species.mateRadius && (!mate || d < distance(animal, mate))) mate = other;
+    if (d > species.mateRadius) continue;
+    // Close relatives only when there is nobody else.
+    const cost = d + kinship(animal, other) * 60;
+    if (cost < least) { mate = other; least = cost; }
   }
   if (!mate) return false;
   animal.state = 'seek_mate';
@@ -131,8 +135,14 @@ export function welcomeStrays(ctx) {
     const { male, female } = countSexes([...ctx.living, ...ctx.born], species.id);
     // In levels without care points nobody can add animals, so a kind that died out finds its way back.
     if (male + female === 0 && !(world.levels && !world.levels.care && isUnlocked(world, species.id))) continue;
-    if ((male && female && male + female > FEW)) continue;
-    if (rng.next() >= (male && female ? JOINING_CHANCE : ARRIVAL_CHANCE)) continue;
+    const group = male + female;
+    let chance = male && female ? JOINING_CHANCE : ARRIVAL_CHANCE;
+    if (male && female && group > FEW) {
+      // Small families that have become too alike are found by a stranger now and then.
+      if (group > HEREDITY.smallGroup || group >= species.maxPopulation || diversityOf(ctx.living.filter((o) => o.alive && o.speciesId === species.id)) >= HEREDITY.narrow) continue;
+      chance = HEREDITY.joining;
+    }
+    if (rng.next() >= chance) continue;
     const edge = mainland(world).filter(({ x, y }) => [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]].some(([i, j]) => !inside(world, i, j)));
     if (!edge.length) continue;
     const stray = createAnimal(world, rng, species.id, edge[rng.int(0, edge.length - 1)], { sex: male > female ? 'female' : 'male', age: species.maturity });

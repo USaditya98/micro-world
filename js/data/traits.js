@@ -10,6 +10,8 @@ export const TRAITS = {
   tireless: { gene: 'stamina', name: 'Tireless', about: 'gets tired more slowly', chance: 0.12, effort: 0.85 },
   thick: { gene: 'coat', name: 'Thick coat', about: 'suits the cold, but not the heat', chance: 0.1, cold: 0.7, heat: 1.3, coldHunger: 0.9, hotThirst: 1.15 },
   thin: { gene: 'coat', name: 'Thin coat', about: 'suits the heat, but not the cold', chance: 0.1, cold: 1.3, heat: 0.7, coldHunger: 1.1, hotThirst: 0.85 },
+  curious: { gene: 'roaming', name: 'Curious', about: 'wanders far, and finds more', chance: 0.07, roams: 1.6 },
+  homely: { gene: 'roaming', name: 'Homely', about: 'stays close to home or herd', chance: 0.07, roams: 0.6 },
 };
 export const GENES = [...new Set(Object.values(TRAITS).map(({ gene }) => gene))];
 
@@ -31,6 +33,11 @@ export const HEREDITY = {
   cold: 6, hot: 23, ready: { 1: 1, 0: 0.6, '-1': 0.2 },
   // Share of its largest number from which that counts. Below it, every birth is needed.
   full: 0.6,
+  // Places in the genes that only tell families apart, and what it costs to have the same
+  // copy twice everywhere: harm, and share of life.
+  marks: 8, weaker: 0.5, shorter: 0.15,
+  // From here on an animal counts as inbred. Below this diversity a stranger may join a small group.
+  inbred: 0.25, narrow: 0.45, smallGroup: 12, joining: 0.02,
   // Days between records of how a species is changing, how many are kept, and the
   // smallest group that says anything.
   every: 15, records: 40, group: 4,

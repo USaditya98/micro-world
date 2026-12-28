@@ -20,7 +20,7 @@ const isValidAnimal = (world, o) => Object.hasOwn(SPECIES, o.speciesId)
   && Array.isArray(o.path) && o.trail.length > 0
   && finite(o.x, o.y, o.age, o.lifespan, o.health, o.energy, o.hunger, o.thirst, o.wait, o.pregnant, o.breedingRest, o.deadFor, o.remains)
   && (o.mother === null || typeof o.mother === 'string') && (o.nest === null || typeof o.nest === 'string')
-  && isValidGenes(o.genes) && finite(o.generation ?? 1) && (o.father === undefined || (isValidGenes(o.father.genes) && finite(o.father.generation)))
+  && isValidGenes(o.genes) && finite(o.generation ?? 1, o.daunted ?? 0) && (o.father === undefined || (isValidGenes(o.father.genes) && finite(o.father.generation)))
   && canBeAt(world, SPECIES[o.speciesId], o.x, o.y);
 
 const isValidTree = (tree) => tree === null || (Object.hasOwn(TREES, tree.kind)
@@ -68,7 +68,7 @@ export function isValidWorld(w) {
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))
       && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
       && (w.fire === undefined || (finite(w.fire.burnt, w.fire.limit) && w.fire.cells.every(([i, hours]) => Number.isInteger(i) && i >= 0 && i < w.cells.length && finite(hours))))
-      && w.cells.every((cell) => finite(cell.ash ?? 0)) && finite(w.fireRest ?? 0)
+      && w.cells.every((cell) => finite(cell.ash ?? 0)) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
       && (w.evolution === undefined || w.evolution.every(({ day, kinds }) => finite(day) && Object.values(kinds).every((k) => finite(k.count, k.generation, k.size, k.shade, ...Object.values(k.traits)))))
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)

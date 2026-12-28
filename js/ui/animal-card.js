@@ -1,6 +1,6 @@
 import { scavengersOf } from '../data/scavengers.js';
 import { generationOf, isPure, natureOf, oldness } from '../simulation/traits.js';
-import { TRAITS } from '../data/traits.js';
+import { HEREDITY, TRAITS } from '../data/traits.js';
 import { FISH } from '../data/fish.js';
 import { NESTS } from '../data/nests.js';
 import { withArticle } from '../data/natives.js';
@@ -21,6 +21,11 @@ const STATES = {
   seek_mate: 'Looking for a mate',
   flee: 'Running from a predator',
   hunt: 'Hunting',
+  stalk: 'Creeping up on its prey',
+  protect: 'Protecting its young',
+  startled: 'Startled by a loud noise',
+  alert: 'Listening to a warning',
+  play: 'Playing',
   rest: 'Resting',
   sleep: 'Sleeping',
   go_home: 'Going home',
@@ -77,7 +82,7 @@ let traitsOf = null;
 function showTraits(animal) {
   if (traitsOf === animal) return;
   traitsOf = animal;
-  const { traits = [], size = 0.5, shade = 0.5 } = animal ? natureOf(animal) : {};
+  const { traits = [], size = 0.5, shade = 0.5, inbreeding = 0 } = animal ? natureOf(animal) : {};
   const looks = animal ? [size > 0.7 && 'large', size < 0.3 && 'small', shade > 0.7 && 'pale', shade < 0.3 && 'dark'].filter(Boolean).join(' and ') : '';
   const row = (name, text) => {
     const item = document.createElement('li'), strong = document.createElement('strong');
@@ -87,9 +92,10 @@ function showTraits(animal) {
   };
   $('traits').replaceChildren(
     ...traits.map((id) => row(`${TRAITS[id].name}:`, `${TRAITS[id].about}${isPure(animal, id) ? '. Passes it on to all its young' : ''}`)),
+    ...(inbreeding >= HEREDITY.inbred ? [row('Inbred:', 'weaker, because its parents were related')] : []),
     ...(looks ? [row(looks[0].toUpperCase() + looks.slice(1), 'for its kind')] : []),
   );
-  $('traits').hidden = !traits.length && !looks;
+  $('traits').hidden = !$('traits').childElementCount;
 }
 
 function updateFishCard(fish) {

@@ -131,6 +131,11 @@ export function fellTree(world, tree, cause, report) {
   tree.cause = cause;
   tree.grew = 0;
   report(`treeDeath:${cause}`);
+  // The crash scares animals nearby.
+  if (cause === 'lightning' || cause === 'storm') {
+    const at = world.cells.findIndex((cell) => cell.tree === tree);
+    if (at >= 0) world.noise = { x: at % world.size, y: Math.floor(at / world.size), tick: world.clock.tick };
+  }
 }
 
 // Takes nutrients from the soil around a tree, or gives them back.

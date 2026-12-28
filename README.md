@@ -127,10 +127,12 @@ Most of them are left out for people who ask their device for less motion.
 
 Rabbits share burrows, foxes and wolves dig dens and owls nest in trees. Animals in a burrow or den are out of sight and safe. Mothers feed their young, which stay at the nest at first and then follow her. Foxes, wolves and owls drive rivals off their territory, and deer and goats keep to a herd. Goats climb rock that stops other animals. A squirrel beside a tree and a duck on the water are out of reach of hunters on foot. Bitter cold and great heat harm animals without shelter. The numbers are in `js/data/nests.js`.
 
+Hunters on foot creep up on their prey and rush the last stretch, and tall grass hides them for longer. Packs go after the same animal and share a large catch. Prey warns others of its kind, lightning and falling trees startle animals nearby, and mothers stand up to hunters that are not much heavier than they are. The oldest female leads a herd. The numbers are in `js/data/instincts.js`. Animals avoid breeding with close relatives, because inbred young are weaker and live shorter lives.
+
 ## Analysis
 
 `js/simulation/survey.js` works out the heatmaps and `js/simulation/report.js` the dashboard. Both only read the world. `js/simulation/log.js` adds up births, deaths, meals and growth over the last day. It starts empty when a world is opened and is not saved. The simulation has one air temperature, so the temperature map estimates local differences from height, shade, bare ground and water.
 
 ## Not built yet
 
-Flowers, insects, animal illness, inherited traits, moving and cloning animals, editing an animal's stats, and exporting or importing worlds as files.
+Flowers, insects, animal illness, moving and cloning animals, editing an animal's stats, and exporting or importing worlds as files.

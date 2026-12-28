@@ -20,7 +20,7 @@ const near = (value, goal, by = 0.05) => assert.ok(Math.abs(value - goal) < by, 
 
 test('animals without known parents keep the same traits, and most have one', () => {
   const animals = Array.from({ length: 3000 }, (_, i) => ({ id: `rabbit_${i}` }));
-  near(animals.filter((animal) => natureOf(animal).traits.length).length / animals.length, 0.8);
+  near(animals.filter((animal) => natureOf(animal).traits.length).length / animals.length, 0.94);
   for (const [id, { chance }] of Object.entries(TRAITS)) near(share(animals, id), chance, 0.03);
   assert.deepEqual(genesOf({ id: 'rabbit_5' }), genesOf({ id: 'rabbit_5' }));
   assert.equal(oldness({ age: 50, lifespan: 100 }), 0);

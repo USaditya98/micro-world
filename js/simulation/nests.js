@@ -1,8 +1,10 @@
 import { felt } from '../data/biomes.js';
 import { LIFE, NESTS } from '../data/nests.js';
 import { SPECIES } from '../data/species.js';
-import { cellAt, distance, findPath, isLand, isWalkable } from '../world/grid.js';
+import { cellAt, distance, findPath, isLand, isWalkable, walkableNeighbours } from '../world/grid.js';
+import { INSTINCTS } from '../data/instincts.js';
 import { approach, fly, travel, walk } from './movement.js';
+import { ownNumber } from './traits.js';
 import { clamp } from './needs.js';
 import { isAdult } from './organism.js';
 import { isShelter, isSheltered } from './trees.js';
@@ -157,10 +159,24 @@ export function growUp(ctx, animal) {
     if (there) { animal.state = 'rest'; animal.path = []; animal.energy = clamp(animal.energy + 6); }
     return true;
   }
+  if (near <= 3 && play(ctx, animal, mother)) return true;
   if (near <= 3 || animal.energy < 25) return false;
   animal.state = 'follow';
   approach(world, animal, mother, SPECIES[animal.speciesId].speed, 24);
   return animal.trail.length > 1;
+}
+
+// Skips about beside its mother.
+function play(ctx, animal, mother) {
+  const { world } = ctx;
+  if (animal.energy < 50 || animal.hunger > 50 || SPECIES[animal.speciesId].flies || isSleepTime(animal.speciesId, world.clock.hour)) return false;
+  if (ownNumber(`${animal.id}:${world.clock.tick}`) >= INSTINCTS.plays) return false;
+  const spots = walkableNeighbours(world, animal.x, animal.y, SPECIES[animal.speciesId].climbs).filter((p) => distance(p, mother) <= 3);
+  if (!spots.length) return false;
+  animal.state = 'play';
+  animal.path = [{ ...spots[ctx.rng.int(0, spots.length - 1)] }];
+  walk(world, animal, 1);
+  return true;
 }
 
 // A mother goes back to young that are calling. Returns true when it used the turn.
@@ -221,6 +237,9 @@ export function rangeOf(ctx, animal, nest) {
   if (!SPECIES[animal.speciesId].herds) return null;
   const herd = ctx.living.filter((o) => o.alive && o.speciesId === animal.speciesId && distance(o, animal) <= LIFE.herdReach);
   if (herd.length < 2) return null;
+  // The oldest grown female leads, and the rest keep near her.
+  const [leader] = herd.filter((o) => o.sex === 'female' && isAdult(o)).sort((a, b) => b.age - a.age);
+  if (leader && leader !== animal) return { x: leader.x, y: leader.y, reach: INSTINCTS.herd };
   const mean = (key) => Math.round(herd.reduce((sum, o) => sum + o[key], 0) / herd.length);
   return { x: mean('x'), y: mean('y'), reach: LIFE.herd };
 }

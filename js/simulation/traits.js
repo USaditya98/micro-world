@@ -21,7 +21,34 @@ function founderGenes(id) {
   let roll = own;
   const found = Object.entries(TRAITS).find(([, { chance }]) => { roll -= chance; return roll < 0; });
   if (found) genes[found[1].gene] = [found[0], ''];
+  genes.line = founderLine(id);
   return genes;
+}
+
+// Marks that no two unrelated animals share.
+const founderLine = (id) => Array.from({ length: HEREDITY.marks }, (_, k) => [0, 1].map((side) => Math.floor(ownNumber(`${id}:${k}:${side}`) * 9973)));
+const lineOf = (animal) => genesOf(animal).line ?? founderLine(animal.id);
+
+// Share of its genes that came to an animal twice from the same ancestor: 0 for the young of strangers.
+export const inbreedingOf = (animal) => lineOf(animal).filter(([a, b]) => a === b).length / HEREDITY.marks;
+
+// How inbred the young of two animals would be on average.
+export function kinship(one, other) {
+  const theirs = lineOf(other);
+  return lineOf(one).reduce((sum, pair, k) => sum + pair.flatMap((a) => theirs[k].map((b) => (a === b ? 0.25 : 0))).reduce((p, q) => p + q, 0), 0) / HEREDITY.marks;
+}
+
+// From 0 when all are alike to nearly 1 when every family differs.
+export function diversityOf(animals) {
+  if (!animals.length) return 0;
+  let alike = 0;
+  const lines = animals.map(lineOf);
+  for (let k = 0; k < HEREDITY.marks; k++) {
+    const counts = new Map();
+    for (const line of lines) for (const copy of line[k]) counts.set(copy, (counts.get(copy) ?? 0) + 1);
+    for (const n of counts.values()) alike += (n / (animals.length * 2)) ** 2;
+  }
+  return 1 - alike / HEREDITY.marks;
 }
 
 export const genesOf = (animal) => animal.genes ?? founderGenes(animal.id);
@@ -33,7 +60,7 @@ const showing = (genes) => GENES.flatMap((gene) => {
   return kinds.length === 1 ? kinds : [];
 });
 
-const NEUTRAL = { extraStep: 0, alarm: 0, catching: 1, harm: 1, effort: 1, cold: 1, heat: 1, coldHunger: 1, hotThirst: 1 };
+const NEUTRAL = { extraStep: 0, alarm: 0, catching: 1, harm: 1, effort: 1, cold: 1, heat: 1, coldHunger: 1, hotThirst: 1, roams: 1 };
 const known = new WeakMap();
 
 // Everything its genes do to an animal, worked out once.
@@ -49,6 +76,8 @@ export function natureOf(animal) {
     nature.alarm += alarm;
     for (const key of Object.keys(NEUTRAL)) if (key in rest) nature[key] *= rest[key];
   }
+  nature.inbreeding = inbreedingOf(animal);
+  nature.harm *= 1 + nature.inbreeding * HEREDITY.weaker;
   known.set(animal, nature);
   return nature;
 }
@@ -57,7 +86,7 @@ export function natureOf(animal) {
 export const isPure = (animal, trait) => (genesOf(animal)[TRAITS[trait].gene] ?? []).every((copy) => copy === trait);
 
 // Remembers the father until the young are born, for he may be gone by then.
-export const fatherOf = (male) => ({ genes: genesOf(male), generation: generationOf(male) });
+export const fatherOf = (male) => ({ genes: { ...genesOf(male), line: lineOf(male) }, generation: generationOf(male) });
 
 // Gives a newborn one copy of each gene from either parent. Chance comes from the names of
 // the world and the animal, which leaves the rest of the simulation's luck alone.
@@ -83,11 +112,15 @@ export function inherit(world, baby, mother, father) {
     });
     if (copies.some(Boolean)) genes[gene] = copies;
   }
+  const lines = [lineOf(mother), father?.genes?.line ?? founderLine(`father_of_${baby.id}`)];
+  genes.line = Array.from({ length: HEREDITY.marks }, (_, k) => lines.map((line) => line[k][luck() < 0.5 ? 0 : 1]));
   baby.genes = genes;
   baby.generation = 1 + Math.max(generationOf(mother), father?.generation ?? 1);
+  if (baby.lifespan) baby.lifespan = Math.round(baby.lifespan * (1 - inbreedingOf(baby) * HEREDITY.shorter));
 }
 
 export const isValidGenes = (genes) => genes === undefined || (['size', 'shade'].every((key) => genes[key].length === 2 && genes[key].every(Number.isFinite))
+  && (genes.line === undefined || (genes.line.length === HEREDITY.marks && genes.line.every((pair) => pair.length === 2 && pair.every(Number.isInteger))))
   && GENES.every((gene) => genes[gene] === undefined || (genes[gene].length === 2 && genes[gene].every((copy) => copy === '' || TRAITS[copy]?.gene === gene))));
 
 // Swift animals take one more step in some hours.

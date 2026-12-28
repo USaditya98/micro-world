@@ -37,6 +37,9 @@ export function tick(world, report = () => {}) {
     predators: living.filter((o) => SPECIES[o.speciesId].diet.prey.length),
     population: countPopulation(world),
     born: [],
+    // Warnings called out this hour, and the prey each pack is after.
+    alarms: [],
+    hunts: new Map(),
     report,
     record(type, animal, extra) {
       record(world, type, animal, extra);

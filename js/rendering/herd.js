@@ -27,7 +27,7 @@ const FLYING_HEIGHT = 4.6;
 // How quickly animals follow their route, change what they do, and turn, per second.
 const FOLLOWS = 7, CHANGES = 6, TURNS = 9;
 // States that look like another one.
-const LOOKS = { sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt', swim: 'idle' };
+const LOOKS = { alert: 'idle', sleep: 'rest', hide: 'rest', nurse: 'eat', build: 'eat', guard: 'hunt', swim: 'idle' };
 
 // Old coats turn grey. A colour can only be multiplied, so each part gets the tint that
 // takes its own average colour most of the way to grey.
@@ -141,7 +141,7 @@ export function createHerd(world, tracks, { onRun }) {
     let ground = surfaceHeight(world, x, y);
     // Standing on the ice rather than the lake bed.
     if (world.water.frozen && isIce(world, Math.floor(x), Math.floor(y))) ground = Math.max(ground, waterUniforms.waterHeight.value);
-    const running = moving && (animal.state === 'flee' || animal.state === 'hunt');
+    const running = moving && ['flee', 'hunt', 'protect', 'play', 'startled'].includes(animal.state);
     if (went > 0 && animal.alive && PRINTS[animal.speciesId]) {
       const { print } = entry;
       if (!print || Math.hypot(print.x - x, print.y - y) >= PRINTS[animal.speciesId].step) {
@@ -176,7 +176,7 @@ export function createHerd(world, tracks, { onRun }) {
     const state = LOOKS[animal.state] ?? animal.state;
     const still = state === 'eat' || state === 'drink';
     const walks = Math.min(1, Math.max(0, (entry.pace - 0.1) / 0.6));
-    const now = { walk: walks, run: running ? 1 : 0, fly: flying ? 1 : 0, rest: state === 'rest' && !moving ? 1 : 0, down: still && !moving ? 1 : 0, eat: state === 'eat' && !moving ? 1 : 0, stalk: state === 'hunt' ? 1 : 0 };
+    const now = { walk: walks, run: running ? 1 : 0, fly: flying ? 1 : 0, rest: state === 'rest' && !moving ? 1 : 0, down: still && !moving ? 1 : 0, eat: state === 'eat' && !moving ? 1 : 0, stalk: state === 'stalk' ? 1 : state === 'hunt' ? 0.4 : 0 };
     if (!animal.alive) for (const key of Object.keys(now)) now[key] = 0;
     entry.does ??= now;
     const change = 1 - Math.exp(-dt * CHANGES * quick);

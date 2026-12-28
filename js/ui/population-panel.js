@@ -1,8 +1,8 @@
 import { biomeOf } from '../data/biomes.js';
 import { PICTURES } from '../data/pictures.js';
 import { markOf, SPECIES } from '../data/species.js';
-import { TRAITS } from '../data/traits.js';
-import { describeKinds } from '../simulation/traits.js';
+import { HEREDITY, TRAITS } from '../data/traits.js';
+import { describeKinds, diversityOf } from '../simulation/traits.js';
 import { isHome } from '../simulation/levels.js';
 import { seasonOf } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
@@ -194,6 +194,8 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
       Math.abs(kind.size - then.size) >= 0.1 && (kind.size > then.size ? 'larger' : 'smaller'),
       Math.abs(kind.shade - then.shade) >= 0.1 && (kind.shade > then.shade ? 'paler' : 'darker'),
     ].filter(Boolean) : [];
+    const diversity = diversityOf(shown.organisms.filter((o) => o.alive && o.speciesId === openId));
+    const varied = diversity >= 0.75 ? 'high' : diversity >= HEREDITY.narrow ? 'fair' : 'low. Newcomers bring fresh genes';
     genes.replaceChildren(
       el('h3', { textContent: `Traits, generation ${Math.round(kind.generation)}` }),
       ...traits.map(({ name, about, now, was }) => {
@@ -205,6 +207,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies }) {
       }),
       ...(traits.length ? [] : [el('p', { textContent: 'None of them has a special trait.' })]),
       el('p', { textContent: compared ? `Change since day ${first.day}.${looks.length ? ` They have become ${looks.join(' and ')}.` : ''}` : 'Changes show here as generations pass.' }),
+      el('p', { textContent: `Family variety is ${varied}.` }),
     );
   }
 

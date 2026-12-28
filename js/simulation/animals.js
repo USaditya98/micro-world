@@ -6,10 +6,12 @@ import { FOREST } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, isRunningNear, isWet } from '../world/grid.js';
 import { escapeFire } from './fire.js';
-import { flee, hunt, nearestThreat } from './hunting.js';
+import { INSTINCTS } from '../data/instincts.js';
+import { callOut, flee, heardAlarm, hunt, nearestThreat, protect } from './hunting.js';
+import { natureOf } from './traits.js';
 import { fly, runFrom, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
-import { exposure, growUp, guard, isBuilt, isDefended, isSleepTime, makeHome, nestOf, rangeOf, sleepAtHome, takeCover, tendYoung } from './nests.js';
+import { exposure, growUp, guard, isBuilt, isDefended, isInside, isSleepTime, makeHome, nestOf, rangeOf, sleepAtHome, takeCover, tendYoung } from './nests.js';
 import { seekMate } from './reproduction.js';
 import { scavenge } from './scavenge.js';
 import { isShelter, isSheltered } from './trees.js';
@@ -22,8 +24,21 @@ export function updateBehaviour(ctx, animal) {
   const species = SPECIES[animal.speciesId];
 
   if (escapeFire(ctx, animal)) return undefined;
+  if (protect(ctx, animal)) return undefined;
   const threat = nearestThreat(ctx, animal);
-  if (threat) return takeCover(ctx, animal, threat) || flee(ctx, animal, threat);
+  if (threat) {
+    callOut(ctx, animal, threat);
+    return takeCover(ctx, animal, threat) || flee(ctx, animal, threat);
+  }
+  // Those safe at home stay put, and need drives the others on.
+  const listens = ctx.alarms.length && Math.max(animal.hunger, animal.thirst) < INSTINCTS.needy && !isInside(world, animal);
+  const alarm = listens ? heardAlarm(ctx, animal) : null;
+  if (alarm?.near) return takeCover(ctx, animal, alarm.threat) || flee(ctx, animal, alarm.threat);
+  const { noise } = world;
+  if (noise && noise.tick >= world.clock.tick - 1 && !species.flies && distance(noise, animal) <= INSTINCTS.startled && !isInside(world, animal)) {
+    animal.state = 'startled';
+    return runFrom(world, animal, noise, species.fleeSpeed ?? species.speed);
+  }
   if (animal.beatenBy) {
     animal.state = 'flee';
     runFrom(world, animal, animal.beatenBy, species.huntSpeed ?? species.speed);
@@ -33,6 +48,12 @@ export function updateBehaviour(ctx, animal) {
   if (animal.state === 'hide' && animal.wait > 0) {
     animal.wait -= 1;
     animal.energy = clamp(animal.energy + BODY.pauseEnergy);
+    return undefined;
+  }
+  // Too far off to run from, but worth a look.
+  if (alarm && !['drink', 'eat_snow', 'search_water'].includes(animal.state)) {
+    animal.state = 'alert';
+    animal.path = [];
     return undefined;
   }
   if (growUp(ctx, animal)) return undefined;
@@ -54,7 +75,7 @@ export function updateBehaviour(ctx, animal) {
   const committed = (...states) => (states.includes(animal.state) ? 25 : 0);
   const needs = [];
   if (thirsty) needs.push([animal.thirst + committed('search_water', 'drink', 'eat_snow'), drink]);
-  if (hungry) needs.push([animal.hunger + committed('search_food', 'eat', 'hunt'), feed]);
+  if (hungry) needs.push([animal.hunger + committed('search_food', 'eat', 'hunt', 'stalk'), feed]);
   needs.sort((a, b) => b[0] - a[0]);
   for (const [, act] of needs) if (act(ctx, animal, species)) return undefined;
 
@@ -269,7 +290,7 @@ function wander(ctx, animal, species, nest) {
   }
 
   // Predators range further, which is how they come across new prey.
-  const reach = species.diet.prey.length ? 9 : 4;
+  const reach = Math.max(2, Math.round((species.diet.prey.length ? 9 : 4) * natureOf(animal).roams));
   const target = { x: animal.x + rng.int(-reach, reach), y: animal.y + rng.int(-reach, reach) };
   // Animals that have strayed too far turn back, and nobody strolls into a
   // rival's territory.

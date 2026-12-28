@@ -83,7 +83,7 @@ export function createTracks() {
   function addPresent() {
     for (const o of world.organisms) {
       if (!o.alive || !PREDATORS.includes(o.speciesId) || o.state === 'rest') continue;
-      const weight = o.state === 'hunt' || o.state === 'eat' ? 2 : 1;
+      const weight = o.state === 'hunt' || o.state === 'stalk' || o.state === 'eat' ? 2 : 1;
       for (const { x, y } of o.trail) heat[y * world.size + x] += weight / o.trail.length;
     }
   }
