@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { drawnHeight } from './bed.js';
 import { inside, isWet } from '../world/grid.js';
 import { waterUniforms } from './water-light.js';
 
@@ -40,7 +41,7 @@ export function createHeatmap() {
     mesh.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(land.length * 24), 4));
     const ground = new Float32Array(land.length * 6);
     let v = 0;
-    for (const [x, y] of land) for (const [i, j] of CORNERS) ground[v++] = world.heights[(y + j) * (world.size + 1) + x + i];
+    for (const [x, y] of land) for (const [i, j] of CORNERS) ground[v++] = drawnHeight(world.heights[(y + j) * (world.size + 1) + x + i]);
     mesh.geometry.setAttribute('ground', new THREE.BufferAttribute(ground, 1));
     height = NaN;
     drape();
@@ -56,7 +57,7 @@ export function createHeatmap() {
     let v = 0;
     for (const [x, y] of land) {
       for (const [i, j] of CORNERS) {
-        position.setXYZ(v++, x + i - size / 2, Math.max(surface, heights[(y + j) * (size + 1) + x + i]) + ABOVE, y + j - size / 2);
+        position.setXYZ(v++, x + i - size / 2, Math.max(surface, drawnHeight(heights[(y + j) * (size + 1) + x + i])) + ABOVE, y + j - size / 2);
       }
     }
     position.needsUpdate = true;

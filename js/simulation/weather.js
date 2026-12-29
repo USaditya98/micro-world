@@ -28,10 +28,13 @@ export function seasonOf(day, world) {
 }
 
 const clamp = (v, max) => Math.min(max, Math.max(0, v));
-const isWet = (type) => type === 'rain' || type === 'storm';
-export const isSnowing = ({ type, temperature }) => isWet(type) && temperature < 1.5;
+// Anything that falls from the sky.
+export const isWet = (type) => type === 'rain' || Boolean(WEATHER[type].falls);
+const isSnow = (type) => type === 'snow' || type === 'blizzard';
+export const isSnowing = ({ type, temperature }) => isSnow(type) || (isWet(type) && type !== 'hail' && temperature < 1.5);
+const strengthOf = (type, rain) => (type === 'rain' ? rain : WEATHER[type].falls ?? 0);
 export function weatherName(weather) {
-  if (isSnowing(weather)) return 'Snow';
+  if (isSnowing(weather) && weather.type !== 'blizzard') return 'Snow';
   if (weather.type !== 'rain') return WEATHER[weather.type].name;
   return RAIN.spells.findLast((spell) => weather.strength >= spell.strength - 0.05)?.name ?? RAIN.spells[0].name;
 }
@@ -51,7 +54,7 @@ export const cloudOf = (weather) => weather.cloud ?? cloudFor(weather);
 export const lightOf = (weather) => 1 - clamp((cloudOf(weather) - CLOUDS.thin) / (1 - CLOUDS.thin), 1) * (1 - CLOUDS.darkest);
 // How near the next weather is, from 0 to 1.
 const nearing = (weather) => (weather.next ? clamp(1 - weather.hoursLeft / CLOUDS.signs, 1) : 0);
-const isTowering = ({ type, strength }) => type === 'storm' || (type === 'rain' && strength > 0.75);
+const isTowering = ({ type, strength }) => type === 'storm' || type === 'hail' || (type === 'rain' && strength > 0.75);
 
 // The kinds of cloud in the sky, each from 0 to 1. Cirrus is the first sign of a
 // change, cumulus heaps up on fine afternoons, stratus covers the sky, and
@@ -62,7 +65,7 @@ export function cloudKinds(weather, hour) {
   const tower = Math.max(isTowering(weather) ? clamp((cloud - 0.25) / 0.4, 1) : 0, weather.next && isTowering(weather.next) ? near * 0.8 : 0);
   const afternoon = 0.65 + 0.35 * Math.cos(((hour - 14) / 12) * Math.PI);
   return {
-    cirrus: weather.type === 'drought' ? 0.25 : clamp(0.45 + wetNext * 0.5 - cloud * 0.7, 1),
+    cirrus: weather.type === 'drought' || weather.type === 'heatwave' ? 0.25 : clamp(0.45 + wetNext * 0.5 - cloud * 0.7, 1),
     cumulus: clamp(clamp(cloud * 3.4, 1) * afternoon * (1 - clamp((cloud - 0.45) / 0.5, 1) * 0.6), 1),
     stratus: clamp((cloud - 0.32) / 0.35, 1) * (1 - tower * 0.35),
     cumulonimbus: tower,
@@ -76,6 +79,15 @@ export function cloudName(weather, hour) {
   return NAMES[Object.keys(kinds).reduce((a, b) => (kinds[b] > kinds[a] ? b : a))];
 }
 export const windOf = (weather) => byRain(0.34, 0.72, weather, WEATHER[weather.type].wind);
+
+// The same wind in kilometres an hour, a little different every hour, and its name on the
+// Beaufort scale.
+const BEAUFORT = [[2, 'Calm'], [6, 'Light air'], [12, 'Light breeze'], [20, 'Gentle breeze'], [29, 'Moderate breeze'], [39, 'Fresh breeze'], [50, 'Strong breeze'], [62, 'Near gale'], [75, 'Gale'], [Infinity, 'Strong gale']];
+export function windSpeed({ weather, clock }) {
+  const gust = Math.sin(clock.tick * 1.7) * 0.6 + Math.sin(clock.tick * 0.61) * 0.4;
+  const speed = Math.round(72 * windOf(weather) ** 1.4 * (1 + gust * 0.12));
+  return { speed, name: BEAUFORT.find(([below]) => speed < below)[1] };
+}
 
 function chooseNext(season, current, rng) {
   // The same weather never simply repeats, so every change is a real one.
@@ -99,7 +111,7 @@ function spellStrength(rng) {
 
 function plan(season, weather, rng) {
   const type = chooseNext(season, weather.type, rng);
-  return { type, strength: type === 'rain' ? spellStrength(rng) : type === 'storm' ? RAIN.storm : 0 };
+  return { type, strength: type === 'rain' ? spellStrength(rng) : strengthOf(type) };
 }
 
 function change(weather, { type, strength }, rng) {
@@ -132,8 +144,9 @@ export function updateWeather(world, rng) {
   const now = WEATHER[weather.type];
   const warmest = 15;
   const daily = Math.cos(((clock.hour - warmest) / 12) * Math.PI) * (climate.swing ?? CLIMATE.dailySwing) * (1.15 - CLOUDS.blanket * weather.cloud);
-  const target = season.temperature + now.warmth + daily;
-  weather.temperature += (target - weather.temperature) * 0.15;
+  const target = Math.min(season.temperature + now.warmth + daily, (now.below ?? Infinity) + daily * 0.3);
+  // Cold air arrives quickly.
+  weather.temperature += (target - weather.temperature) * (now.below === undefined ? 0.15 : 0.35);
 
   const freezing = isSnowing(weather);
   // No rain without clouds to fall from.
@@ -155,7 +168,7 @@ export function forceWeather(world, type, strength = RAIN.usual) {
   const { weather } = world;
   weather.forced = type !== null;
   weather.next = null;
-  if (type) Object.assign(weather, { type, strength: type === 'rain' ? strength : type === 'storm' ? RAIN.storm : 0 });
+  if (type) Object.assign(weather, { type, strength: strengthOf(type, strength) });
   else weather.hoursLeft = 1;
 }
 

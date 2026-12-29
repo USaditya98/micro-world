@@ -4,7 +4,7 @@ export const AIR = {
   // Humidity that the air of each season tends towards, from 0 to 1.
   usual: { spring: 0.78, summer: 0.68, autumn: 0.84, winter: 0.8 },
   // What the kind of weather adds to that.
-  weather: { sunny: 0, cloudy: 0.04, rain: 0.14, storm: 0.12, drought: -0.3 },
+  weather: { sunny: 0, cloudy: 0.04, rain: 0.14, storm: 0.12, hail: 0.12, snow: 0.1, blizzard: 0.08, fog: 0.2, windy: -0.04, heatwave: -0.15, drought: -0.3 },
   // Share of the way there that the air moves each hour: in still air, and more in wind.
   mixing: 0.035,
   blowing: 0.08,

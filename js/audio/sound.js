@@ -96,7 +96,9 @@ export function createSound() {
         const wet = weather.rain > 0.3;
         forest.playUntil(context.currentTime + 0.6, { night, wet, warm: weather.temperature > 6 });
         if (around) forest.near(around, night);
+        else forest.buzz(null);
       }
+      forest.engine(around?.engine && running && !muted.weather ? around.engine : null);
       mixer.setWater(around && running ? Math.max(0, 1 - around.water / 9) ** 1.6 : 0);
       const levels = levelsFor(weather, running);
       const key = `${levels.wind},${levels.rain},${levels.rumble > 0}`;

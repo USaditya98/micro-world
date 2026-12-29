@@ -7,7 +7,9 @@ import { AIR, wetUniforms } from './wet.js';
 
 // How far the water reaches to each side, and how many strips that is drawn in.
 const HALF = 1.5;
-const STRIPS = 6;
+const STRIPS = 12;
+// Rows in which a waterfall comes down, where one step of the river is enough elsewhere.
+const ROWS = 9;
 const MIST_PER_FALL = 26;
 
 const VERTEX = `
@@ -61,10 +63,16 @@ const FRAGMENT = `
     float foam = smoothstep(0.6, 0.8, streak) * 0.55;
     // White along the banks, over stones and down the falls.
     foam += (1.0 - smoothstep(0.0, 0.05, vDeep)) * (0.4 + 0.4 * streak);
-    foam = mix(foam, 0.42 + 0.58 * smoothstep(0.3, 0.6, streak), steep);
+    // A fall is made of strands, white where they break up and clear between them.
+    float thin = vRun.y * 30.0, seen = 1.0 - smoothstep(0.4, 1.2, fwidth(thin));
+    float strand = noise(vec2(vRun.x * 0.45 - waterTime * 1.9, vRun.y * 8.0 + 3.0)) * 0.55 + mix(0.5, noise(vec2(vRun.x * 1.1 - waterTime * 3.1, thin)), seen) * 0.45;
+    foam = mix(foam, 0.12 + 0.8 * smoothstep(0.3, 0.68, strand), steep);
     foam = clamp(foam, 0.0, 1.0);
-    color = mix(color, vec3(0.94, 0.98, 1.0) * daylight, foam);
-    float alpha = mix(0.62, 0.95, max(foam, steep)) * smoothstep(0.0, 0.03, vDeep + steep * 0.05);
+    color = mix(color, vec3(0.3, 0.52, 0.56) * daylight, steep * 0.75);
+    color = mix(color, vec3(0.94, 0.98, 1.0) * daylight * (1.0 - steep * (0.3 - 0.3 * strand)), foam);
+    float alpha = mix(0.62, 0.95, max(foam, steep * 0.6)) * smoothstep(0.0, 0.03, vDeep + steep * 0.05);
+    // Its sides are ragged: single strands and drops.
+    alpha *= mix(1.0, smoothstep(0.0, 0.16, 1.0 - abs(vRun.y) - 0.5 * (1.0 - strand) * smoothstep(0.35, 1.0, abs(vRun.y))), steep);
     gl_FragColor = vec4(mix(color * mix(1.0, underCloud(vSpot.xz), 0.7), airColor, veil(vSpot)), alpha);
     #include <colorspace_fragment>
     #include <fog_fragment>
@@ -88,10 +96,12 @@ export function createRiverView(water) {
       void main() {
         float age = fract(waterTime * (0.3 + seed.z * 0.25) + seed.x);
         vec3 at = position + vec3((seed.y - 0.5) * (1.4 + age), age * (0.5 + seed.z * 0.7), (seed.z - 0.5) * (1.4 + age));
-        vShown = sin(age * 3.14) * 0.34;
+        vShown = sin(age * 3.14) * 0.15;
         vec4 mvPosition = modelViewMatrix * vec4(at, 1.0);
+        // Not in the face of whoever stands beside it.
+        vShown *= smoothstep(0.8, 4.0, -mvPosition.z);
         gl_Position = projectionMatrix * mvPosition;
-        gl_PointSize = (0.5 + age * 0.8) * dots / -mvPosition.z;
+        gl_PointSize = (0.35 + age * 0.75) * dots / -mvPosition.z;
       }`,
     fragmentShader: `
       uniform vec3 daylight; varying float vShown;
@@ -114,31 +124,46 @@ export function createRiverView(water) {
     falls = [];
     // The middle of the river never dips into the ground, so falls stay in view.
     const heights = river.map(([x, y, level]) => Math.max(level, surfaceHeight(world, x, y) + 0.05));
-    let travelled = 0;
+    let travelled = 0, rows = 0, before = null;
+    // One row across the river. steep: from 0 on the level to 1 where it falls.
+    const row = (x, y, height, side, width, steep, under) => {
+      for (let s = 0; s <= STRIPS; s++) {
+        const across = (s / STRIPS) * 2 - 1, px = x + side[0] * across * width, py = y + side[1] * across * width;
+        positions.push(px - half, height, py - half);
+        runs.push(travelled, across, steep);
+        beds.push(under ? height - 1 : surfaceHeight(world, px, py));
+      }
+      rows += 1;
+    };
+    const join = () => {
+      for (let s = 0; s < STRIPS; s++) {
+        const a = (rows - 2) * (STRIPS + 1) + s, b = (rows - 1) * (STRIPS + 1) + s;
+        index.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    };
     river.forEach(([x, y, level], k) => {
       const [ax, ay] = river[Math.max(0, k - 1)], [bx, by] = river[Math.min(river.length - 1, k + 1)];
-      const length = Math.hypot(bx - ax, by - ay) || 1;
-      const sideX = -(by - ay) / length, sideY = (bx - ax) / length;
-      if (k) travelled += Math.hypot(x - ax, y - ay);
-      const steep = Math.min(1, Math.max(0, heights[Math.max(0, k - 1)] - heights[Math.min(river.length - 1, k + 1)]) / length / 1.4);
+      const length = Math.hypot(bx - ax, by - ay) || 1, side = [-(by - ay) / length, (bx - ax) / length];
+      const last = river[k - 1], drop = last ? heights[k - 1] - heights[k] : 0, falling = drop > 0.6, next = k + 1 < river.length ? heights[k] - heights[k + 1] : 0;
+      // Smooth until the very edge of a fall, and white again below it.
+      const steep = next > 0.6 && !falling ? 0.1 : Math.min(falling ? 0.45 : 1, Math.max(0, heights[Math.max(0, k - 1)] - heights[Math.min(river.length - 1, k + 1)]) / length / 1.4);
       // Narrower at its spring.
-      const width = HALF * Math.min(1, 0.45 + k * 0.05);
-      for (let s = 0; s <= STRIPS; s++) {
-        const across = (s / STRIPS) * 2 - 1;
-        const px = x + sideX * across * width, py = y + sideY * across * width;
-        const bed = surfaceHeight(world, px, py);
-        positions.push(px - half, level <= WATER_LEVEL + 0.04 ? -2 : heights[k], py - half);
-        runs.push(travelled, across, steep);
-        beds.push(bed);
-      }
-      const last = river[k - 1];
-      if (last && last[2] - level > 0.7 && inside(world, Math.floor(x), Math.floor(y))) falls.push({ x, y, height: level, drop: last[2] - level });
-      if (k && inside(world, Math.floor(x), Math.floor(y)) && inside(world, Math.floor(last[0]), Math.floor(last[1])) && level > WATER_LEVEL + 0.04) {
-        for (let s = 0; s < STRIPS; s++) {
-          const a = (k - 1) * (STRIPS + 1) + s, b = k * (STRIPS + 1) + s;
-          index.push(a, b, a + 1, a + 1, b, b + 1);
+      const width = HALF * Math.min(1, 0.45 + k * 0.05), height = level <= WATER_LEVEL + 0.04 ? -2 : heights[k];
+      const shown = last && inside(world, Math.floor(x), Math.floor(y)) && inside(world, Math.floor(last[0]), Math.floor(last[1])) && level > WATER_LEVEL + 0.04;
+      if (falling && shown) {
+        // It shoots over the edge and comes down in a curve, in front of the rock.
+        for (let i = 1; i < ROWS; i++) {
+          const t = i / ROWS, mix = (p, q) => p + (q - p) * t;
+          travelled += Math.hypot(x - last[0], y - last[1]) / ROWS + (drop * (2 * i - 1)) / (ROWS * ROWS);
+          row(mix(last[0], x), mix(last[1], y), heights[k - 1] - drop * t * t, [mix(before.side[0], side[0]), mix(before.side[1], side[1])], mix(before.width, width) * (0.88 + 0.12 * t), Math.min(1, 0.35 + t * 2), true);
+          join();
         }
-      }
+        travelled += Math.hypot(x - last[0], y - last[1]) / ROWS + (drop * (2 * ROWS - 1)) / (ROWS * ROWS);
+      } else if (last) travelled += Math.hypot(x - last[0], y - last[1]);
+      row(x, y, height, side, width, steep, false);
+      if (shown) join();
+      if (last && last[2] - level > 0.7 && inside(world, Math.floor(x), Math.floor(y))) falls.push({ x, y, height: level, drop: last[2] - level });
+      before = { side, width };
     });
     surface.geometry.dispose();
     surface.geometry = new THREE.BufferGeometry();

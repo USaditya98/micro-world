@@ -1,19 +1,27 @@
 // Someone walking through the forest. Distances are in squares, which are about four metres,
 // and speeds in squares per second.
 export const WALKER = {
-  eyes: 1.25, walks: 1.9, runs: 4.2, wades: 0.55, jump: 3.3, gravity: 9.5,
+  eyes: 1.25, walks: 1.9, runs: 4.2, creeps: 0.95,
+  // How much lower the eyes are when crouching, and when sitting.
+  crouches: 0.42, sits: 0.4, wades: 0.55, jump: 3.3, gravity: 9.5,
   // Water up to here can be waded through, and ground no steeper than this climbed.
   depth: 0.42, climbs: 1.5, body: 0.24,
-  // Animals run from closer than this: from someone standing still, walking and running.
-  scares: [1, 3, 6],
+  // Animals run from closer than this: from someone standing still, walking,
+  // running, crouching, and driving. Many animals mind a slow car less than a person on foot.
+  scares: [1, 3, 6, 1, 2],
+  carRoom: 2,
   // They look up from this much further off.
-  watches: 3,
+  watches: 3, watchesLow: 1,
   // The largest animals let people come closer, by this much.
   bold: 2, boldFrom: 3,
   // How far off an animal can be observed.
   observes: 22,
+  // Through binoculars it is further. The width of their view, in degrees: usual, least, most.
+  glasses: { observes: 60, view: 16, least: 7, most: 30 },
   // An hour lasts at least this many milliseconds on foot, or animals would dash past.
   hour: 5000,
+  // Someone sitting down can let the hours pass, and slows them again for what they wait for.
+  restHour: 800, watchHour: 3200, sitsWithin: 1.7,
 };
 
 // Calls heard from animals nearby: [start, length, from, to] in seconds and hertz.
@@ -33,12 +41,12 @@ export const CALLS = {
 };
 export const VOICES = {
   owl: 'owl', himalayan_owl: 'owl', tawny_owl: 'owl', snowy_owl: 'owl', eagle_owl: 'owl',
-  hawk_eagle: 'eagle', martial_eagle: 'eagle', harpy: 'eagle', wedge_tail: 'eagle',
+  hawk_eagle: 'eagle', serpent_eagle: 'eagle', martial_eagle: 'eagle', harpy: 'eagle', wedge_tail: 'eagle',
   duck: 'duck', spotbill: 'duck', muscovy: 'duck', mallard: 'duck', wood_duck: 'duck', marbled_duck: 'duck',
   egyptian_goose: 'goose', bar_headed_goose: 'goose', snow_goose: 'goose',
   wolf: 'wolf', dhole: 'fox', jackal: 'wolf', grey_wolf: 'wolf', arctic_wolf: 'wolf', arabian_wolf: 'wolf', dingo: 'wolf',
   fox: 'fox', hill_fox: 'fox', red_fox: 'fox', arctic_fox: 'fox', fennec: 'fox',
   goat: 'goat', nilgiri_tahr: 'goat', himalayan_tahr: 'goat', chamois: 'goat', dall_sheep: 'goat', ibex: 'goat',
-  tiger: 'cat', lion: 'cat', jaguar: 'cat', squirrel: 'chatter', giant_squirrel: 'chatter', red_squirrel: 'chatter', vervet: 'chatter', squirrel_monkey: 'chatter',
+  tiger: 'cat', lion: 'cat', jaguar: 'cat', squirrel: 'chatter', giant_squirrel: 'chatter', red_squirrel: 'chatter', vervet: 'chatter', macaque: 'chatter', squirrel_monkey: 'chatter',
   asian_elephant: 'elephant', african_elephant: 'elephant',
 };

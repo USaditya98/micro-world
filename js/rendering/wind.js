@@ -3,6 +3,8 @@ import { WIND } from '../data/trees.js';
 import { windOf } from '../simulation/weather.js';
 import { landBounds } from '../world/grid.js';
 import { contactUniforms } from './contact.js';
+import { furrow } from './bark.js';
+import { cutLeaves } from './leaf-cards.js';
 import { wetPlants, wetUniforms } from './wet.js';
 
 export const WIND_DIRECTION = new THREE.Vector2(WIND.x, WIND.y);
@@ -21,15 +23,17 @@ export const clearUniforms = { clearTo: { value: new THREE.Vector3(0, 0, -1) }, 
 // Makes instanced plants bend with the wind, more towards the top. The bend is
 // worked out on the graphics card, so it costs the same for one tree or hundreds.
 // flutter shakes leaves on top of that. Low plants also give way to animals.
-export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
+export function swayInWind(material, flex, { flutter = 0, low = false, cut = false } = {}) {
   material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, windUniforms, contactUniforms, { landSize: wetUniforms.landSize });
+    Object.assign(shader.uniforms, windUniforms, contactUniforms, { landSize: wetUniforms.landSize, flex: { value: flex }, flutters: { value: flutter } });
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         uniform float windPhase;
         uniform float windStrength;
         uniform vec2 windDirection;
-        ${low ? 'uniform sampler2D treadMap;\nvarying float vTall;' : ''}
+        uniform float flex;
+        uniform float flutters;
+        ${low ? `uniform sampler2D treadMap;\nvarying float vTall;${material.isMeshStandardMaterial ? '' : '\nuniform float landSize;'}` : ''}
         varying vec3 vWet;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         #ifdef USE_INSTANCING
@@ -37,12 +41,12 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
           // Gusts roll across the land, with a quicker flutter on top.
           float gust = 0.55 + 0.45 * sin(windPhase - dot(root.xz, windDirection) * 0.35);
           float flutter = 0.22 * sin(windPhase * 2.7 + root.x * 3.1 + root.z * 2.3);
-          float bend = ${flex.toFixed(3)} * windStrength * (gust + flutter) * position.y * position.y;
+          float bend = flex * windStrength * (gust + flutter) * position.y * position.y;
           // Plants are turned at random, but all lean the same way.
           vec3 lean = vec3(windDirection.x, 0.0, windDirection.y) * mat3(instanceMatrix);
           float size = length(instanceMatrix[1].xyz);
           transformed += lean * bend / max(size, 0.001);
-          transformed += ${flutter.toFixed(3)} * (0.25 + windStrength) * sin(windPhase * vec3(4.1, 5.3, 4.7) + root.xzx * 5.0 + position.yzx * 6.0);
+          transformed += flutters * (0.25 + windStrength) * sin(windPhase * vec3(4.1, 5.3, 4.7) + root.xzx * 5.0 + position.yzx * 6.0);
           ${low ? `vTall = clamp(position.y * 4.5, 0.0, 1.0);
           vec3 trod = texture2D(treadMap, root.xz / landSize + 0.5).xyz;
           vec2 aside = (trod.xy * 2.0 - 1.0) * trod.z;
@@ -51,7 +55,8 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
           vWet = (instanceMatrix * vec4(position, 1.0)).xyz;
         #endif`);
     // Shadows stay the same when wet.
-    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet', low ? 1 : 0.4);
+    if (cut) cutLeaves(shader);
+    if (material.isMeshStandardMaterial) wetPlants(shader, 'vWet', cut ? 0.35 : low ? 1 : 0.4);
     // Less light gets down between the blades.
     if (low) {
       shader.fragmentShader = shader.fragmentShader
@@ -59,7 +64,7 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
         .replace('#include <roughnessmap_fragment>', 'diffuseColor.rgb *= mix(0.66, 1.06, vTall) * (1.0 - 0.8 * texture2D(shadeMap, vWet.xz / landSize + 0.5).r);\n#include <roughnessmap_fragment>');
     }
   };
-  material.customProgramCacheKey = () => `wind${material.type}${flex}-${flutter}-${low}`;
+  material.customProgramCacheKey = () => `wind${material.type}-${low}-${cut}`;
   return material;
 }
 
@@ -67,7 +72,8 @@ export function swayInWind(material, flex, { flutter = 0, low = false } = {}) {
 // slowly and only in strong wind, limbs swing by themselves, and leaves shiver in the
 // lightest breeze. look is what the tree is like now: how much of its leaves and how
 // many of its limbs it has, how thick its wood is, and a number of its own.
-export function moveTree(material, { leafy }) {
+// cut: leaves from the leaf picture. bark: trunks close by, with bark that has furrows.
+export function moveTree(material, { leafy, cut = false, bark = false }) {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, windUniforms, { wetness: wetUniforms.wetness, raining: wetUniforms.raining });
     shader.vertexShader = shader.vertexShader
@@ -97,7 +103,7 @@ export function moveTree(material, { leafy }) {
           // Gusts roll across the land.
           float gust = 0.55 + 0.45 * sin(windPhase - dot(root.xz, windDirection) * 0.35);
           float sway = 0.2 * sin(windPhase * 1.9 + look.w);
-          float bend = 0.045 * windStrength * (0.3 + 0.7 * windStrength) * (gust + sway) / look.z;
+          float bend = 0.0225 * windStrength * (0.3 + 0.7 * windStrength) * (gust + sway) / look.z;
           float up = transformed.y;
           float own = look.w + core.x * 2.3 + core.z * 3.1 + core.y * 1.7;
           vec3 swing = lean * (0.6 * gust + 0.5 * sin(windPhase * 2.3 + own));
@@ -110,7 +116,9 @@ export function moveTree(material, { leafy }) {
           ${leafy ? `float shiver = 0.012 + 0.032 * sqrt(windStrength) + 0.03 * raining;
           transformed += shiver * size * sin(windPhase * vec3(4.1, 5.3, 4.7) + own * 2.0 + position.yzx * 7.0);` : ''}
         #endif`);
+    if (bark) furrow(shader);
     if (!material.isMeshStandardMaterial) return;
+    if (cut) cutLeaves(shader);
     wetPlants(shader, 'vWet');
     // Leaves and trunks in front of the person thin out, dot by dot.
     Object.assign(shader.uniforms, clearUniforms);
@@ -125,7 +133,7 @@ export function moveTree(material, { leafy }) {
           if (left < 1.0 && left < fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) + 0.02) discard;
         }`);
   };
-  material.customProgramCacheKey = () => `tree${material.type}${leafy}`;
+  material.customProgramCacheKey = () => `tree${material.type}${leafy}${cut}${bark}`;
   return material;
 }
 
@@ -133,7 +141,7 @@ export function moveTree(material, { leafy }) {
 export function pushedBy(x, z, up, girth, phase) {
   const strength = windUniforms.windStrength.value, at = windUniforms.windPhase.value;
   const gust = 0.55 + 0.45 * Math.sin(at - (x * WIND.x + z * WIND.y) * 0.35) + 0.2 * Math.sin(at * 1.9 + phase);
-  return (0.045 * strength * (0.3 + 0.7 * strength) * gust * up * up) / girth;
+  return (0.0225 * strength * (0.3 + 0.7 * strength) * gust * up * up) / girth;
 }
 
 const STREAKS = 16;
@@ -166,7 +174,7 @@ export function createWind() {
     const reach = radius * 0.75;
     streak.x = x - world.size / 2 + (Math.random() * 2 - 1) * reach;
     streak.z = y - world.size / 2 + (Math.random() * 2 - 1) * reach;
-    streak.y = 5 + Math.random() * 3.5;
+    streak.y = 9 + Math.random() * 3.5;
     streak.placed = true;
   }
 

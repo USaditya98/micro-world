@@ -14,7 +14,7 @@ export function weightOf(id) {
   return (range.reduce((sum, value) => sum + value, 0) / range.length) * unit;
 }
 
-const MEAT = /vole|rabbit|bird|insect|rodent|skunk|snail|deer|elk|moose|animal|pig|hare|squirrel|lizard|gaur|carrion|guineafowl|antelope|zebra|wildebeest|buffalo|fish|sloth|monkey|peccar|capybara|caiman|pika|mice|sheep|ibex|marmot|frog|beetle|boar|possum|wallab|kangaroo|lemming|egg|muskox|gazelle/i;
+const MEAT = /snake|spider|termite|\bants?\b|worm|egg|vole|rabbit|bird|insect|rodent|skunk|snail|deer|elk|moose|animal|pig|hare|squirrel|lizard|gaur|carrion|guineafowl|antelope|zebra|wildebeest|buffalo|fish|sloth|monkey|peccar|capybara|caiman|pika|mice|sheep|ibex|marmot|frog|beetle|boar|possum|wallab|kangaroo|lemming|egg|muskox|gazelle/i;
 // How much of what an animal eats in nature is meat, by the kinds of food in its facts.
 export function meatOf(id) {
   const foods = FACTS[id].food.split(/,| and /).filter((food) => food.trim());

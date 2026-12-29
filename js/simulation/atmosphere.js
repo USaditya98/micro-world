@@ -45,7 +45,7 @@ export function updateAtmosphere(world) {
   const ground = temperature - AIR.groundCooling * Math.max(0, clear) * (0.45 + 0.55 * lightOf(weather)) * (0.35 + 0.65 * calm);
   const close = vapour / holds(ground);
 
-  const foggy = between(close, AIR.fogFrom, AIR.fogFull) * calm * (1 - weather.rain * 0.6);
+  const foggy = weather.type === 'fog' ? 0.95 : between(close, AIR.fogFrom, AIR.fogFull) * calm * (1 - weather.rain * 0.6);
   const fog = weather.fog ?? 0;
   weather.fog = clamp(fog + (foggy - fog) * (foggy > fog ? AIR.gathers : AIR.clears));
 

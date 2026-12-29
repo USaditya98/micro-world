@@ -208,7 +208,8 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore, 
 
   function drawList() {
     title.textContent = `Animal Population (${animalsNow()} total)`;
-    const most = Math.max(1, ...rows.map(({ species }) => counts[species.id]));
+    // There are far more fish than anything else, so they are left out of the scale.
+    const most = Math.max(1, ...rows.filter(({ species }) => species.id !== 'fish').map(({ species }) => counts[species.id]));
     const { tick } = shown.clock;
     // How each has changed since this time yesterday.
     const before = history.findLast((p) => p.tick <= tick - 24);
@@ -216,7 +217,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore, 
       const n = counts[species.id];
       const by = before ? n - (before[species.id] ?? 0) : 0;
       count.textContent = n;
-      bar.style.width = n ? `${Math.max(4, (n / most) * 100)}%` : '0';
+      bar.style.width = n ? `${Math.min(100, Math.max(4, (n / most) * 100))}%` : '0';
       button.classList.toggle('gone', n === 0);
       button.title = `Show the ${species.plural.toLowerCase()} graph${n === 0 ? '. None left' : by ? `. ${by > 0 ? '+' : '−'}${Math.abs(by)} in the last day` : ''}`;
     }

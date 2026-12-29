@@ -34,8 +34,9 @@ export function lightUnderwater(material) {
             float a = sin(p.x + waterTime * 0.9 + 1.4 * sin(p.y * 0.8 - waterTime * 0.5));
             float b = sin(p.y - waterTime * 0.7 + 1.4 * sin(p.x * 0.9 + waterTime * 0.6));
             float web = pow(1.0 - abs(a + b) * 0.5, 7.0);
-            diffuseColor.rgb *= 1.0 - min(0.3, under * 0.5);
-            diffuseColor.rgb += vec3(0.75, 0.9, 0.75) * web * caustics * 0.42 * smoothstep(0.02, 0.16, under);
+            // Water takes the red out of the light first, and most of it further down.
+            diffuseColor.rgb *= exp(-under * vec3(1.15, 0.6, 0.5));
+            diffuseColor.rgb += vec3(0.75, 0.9, 0.75) * web * caustics * 0.42 * smoothstep(0.02, 0.16, under) * exp(-under * 1.3);
           } else diffuseColor.rgb *= mix(0.7, 1.0, smoothstep(0.0, 0.1, -under));
         }
         ${WET_GROUND.color}`)

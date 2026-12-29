@@ -54,11 +54,12 @@ export function dog({ coat, back, pale, dark, leg, chest, tip, iris, longer = 1,
 
 const fox = () => dog({
   coat: '#d3622a', back: '#b04a1f', pale: '#f8ead8', dark: '#2a1c18', leg: '#33241f', chest: '#fbf1e2', tip: '#fbf1e2',
+  options: { size: 0.65, markerAt: 0.95 },
 });
 
 const wolf = () => dog({
   coat: '#80858a', back: '#54585f', pale: '#d3cfc6', dark: '#2a2b30', leg: '#a19f99', chest: '#bdbcb7', tip: '#3c3f45', iris: '#ead779',
-  longer: 1.28, heavy: 1.08, snout: 1.12, options: { size: 1.12 },
+  longer: 1.28, heavy: 1.08, snout: 1.12, options: { size: 1 },
 });
 
 // Hoofed legs: a strong thigh, a knee or hock, and a thin shank.
@@ -72,6 +73,7 @@ const COAT = '#a5683e', DARK = '#2e211b';
 const stag = () => {
   const fur = furOf({ coat: COAT, back: '#83502e', pale: '#efdcc0', under: -0.55 });
   return deer({
+    size: 1.15, markerAt: 2.3,
     horns: 'stag',
     build: {
       body: [
@@ -125,7 +127,7 @@ const mountainGoat = () => {
 const cottontail = () => {
   const FUR = '#c0966c', PALE = '#f6ead9', EYE = '#2b211c';
   return rabbit({
-    FUR,
+    FUR, size: 0.4, markerAt: 0.75,
     build: {
       body: [
         [loft([[0.2, -0.37, 0.05, 0.05], [0.22, -0.31, 0.14, 0.14], [0.26, -0.18, 0.185, 0.205], [0.275, -0.04, 0.172, 0.195], [0.28, 0.09, 0.145, 0.165], [0.32, 0.19, 0.118, 0.14], [0.4, 0.26, 0.075, 0.09]]),
@@ -149,7 +151,7 @@ const cottontail = () => {
 const redSquirrel = () => {
   const FUR = '#b95c26', BACK = '#97481c', PALE = '#f5e6d2', EYE = '#2b1d16';
   return squirrel({
-    FUR,
+    FUR, size: 0.38, markerAt: 0.68,
     build: {
       body: [
         [loft([[-0.04, -0.21, 0.045, 0.05], [-0.015, -0.16, 0.095, 0.105], [0, -0.05, 0.12, 0.135], [0.015, 0.05, 0.102, 0.12], [0.06, 0.13, 0.08, 0.09], [0.12, 0.19, 0.05, 0.06]]), (at, facing) => (facing.y < -0.3 || (facing.z > 0.4 && at.y < 0.1) ? PALE : facing.y > 0.72 ? BACK : FUR), 0, 0, 0],
@@ -204,4 +206,14 @@ const hornedOwl = () => {
   });
 };
 
-export const MODELS = { rabbit: cottontail, deer: stag, fox, owl: hornedOwl, squirrel: redSquirrel, duck: mallard, goat: mountainGoat, wolf };
+// The step and hop in models.js suit a body of this size. Smaller ones take more and lower
+// steps over the same ground, so their feet do not slide.
+const paced = (make, from) => () => {
+  const model = make();
+  return Object.assign(model, { cadence: (model.cadence * from) / model.size, hop: (model.hop * model.size) / from });
+};
+
+export const MODELS = {
+  rabbit: paced(cottontail, 0.55), deer: paced(stag, 0.95), fox: paced(fox, 0.8), owl: hornedOwl,
+  squirrel: paced(redSquirrel, 0.62), duck: paced(mallard, 0.75), goat: mountainGoat, wolf: paced(wolf, 1.12),
+};

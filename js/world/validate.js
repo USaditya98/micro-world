@@ -7,6 +7,7 @@ import { WEATHER } from '../data/climate.js';
 import { BOARD, CORNERS, EXPANSIONS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_PIECE, START_SIZE, STEP } from '../data/levels.js';
 import { NESTS } from '../data/nests.js';
 import { FISH } from '../data/fish.js';
+import { GROUPS, PATCH } from '../data/insects.js';
 import { SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { canBeAt, cellAt } from './grid.js';
@@ -50,6 +51,9 @@ const isValidProgress = (levels) => (Number.isInteger(levels.number) && levels.n
   && Number.isInteger(levels.progress) && levels.progress >= 0 && typeof levels.ready === 'boolean' && (levels.care === undefined || isValidCare(levels.care)));
 const isValidCare = ({ points, homes, done, strain = {}, hearts = 1, next = 0, calm = 0, trouble = null, lost = [], research = null }) => lost.every((id) => Object.hasOwn(SPECIES_COST, id)) && (research === null || (lost.includes(research.id) && finite(research.day))) && finite(next, calm, ...Object.values(strain)) && hearts > 0 && (trouble === null || (Object.hasOwn(TROUBLES, trouble.type) && finite(trouble.day, trouble.done, trouble.need))) && Number.isInteger(points) && points >= 0 && homes.every((id) => Object.hasOwn(SPECIES, id)) && Object.values(done).every((n) => Number.isInteger(n) && n >= 0);
 
+const isValidInsects = ({ insects, size }) => insects === undefined
+  || [...Object.keys(GROUPS), 'visits'].every((id) => insects[id].length === Math.ceil(size / PATCH) ** 2 && finite(...insects[id]));
+
 // A damaged save must be rejected, not half-loaded.
 export function isValidWorld(w) {
   try {
@@ -70,7 +74,7 @@ export function isValidWorld(w) {
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))
       && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
       && (w.fire === undefined || (finite(w.fire.burnt, w.fire.limit) && w.fire.cells.every(([i, hours]) => Number.isInteger(i) && i >= 0 && i < w.cells.length && finite(hours))))
-      && w.cells.every((cell) => finite(cell.ash ?? 0)) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
+      && w.cells.every((cell) => finite(cell.ash ?? 0, cell.flowers ?? 0)) && isValidInsects(w) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
       && (w.evolution === undefined || w.evolution.every(({ day, kinds }) => finite(day) && Object.values(kinds).every((k) => finite(k.count, k.generation, k.size, k.shade, ...Object.values(k.traits)))))
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)

@@ -5,7 +5,7 @@ import { SOIL } from '../data/soil.js';
 import { NESTS } from '../data/nests.js';
 import { GRASS, SPECIES } from '../data/species.js';
 import { WATER } from '../data/water.js';
-import { TREES } from '../data/trees.js';
+import { FOREST, TREES } from '../data/trees.js';
 import { lakeAt } from '../simulation/fish.js';
 import { averageNutrients } from '../simulation/soil.js';
 import { conditionsFor, heightOf, stageOf } from '../simulation/trees.js';
@@ -49,6 +49,7 @@ const SOIL_CARD = {
     return nutrients < 0.85 ? 'Healthy soil' : 'Rich soil';
   },
   about(cell) {
+    if (cell.flowers > 0.25) return 'Wildflowers grow here. Bees and butterflies help them spread.';
     if (cell.fungi > 0.3) return 'Fungi are turning dead matter into nutrients.';
     if (cell.nutrients < 0.35) return 'Grass grows slowly here until the soil recovers.';
     if (cell.grassMax > 0 && cell.grass < GRASS.edibleAt) return 'Grazed low. Growing back uses up nutrients.';
@@ -105,6 +106,14 @@ const STAGES = { seed: 'seed', sapling: 'sapling', young: 'young tree', mature: 
 const LACKS = { light: 'Taller trees around it take its light.', water: 'It is short of water.', soil: 'The soil here is too poor for it.' };
 const DEATHS = { age: 'It died of old age.', disease: 'It died of disease.', light: 'It died in the shade.', water: 'It died of thirst.', soil: 'It died in poor soil.', fire: 'It burned in a wildfire.', trampled: 'It was trampled by passing animals.', storm: 'A storm blew it over.', lightning: 'It was struck by lightning.' };
 
+// The season in which most fruit ripens, for trees that have one.
+const fruitsIn = (kind, world) => {
+  const { fruit } = TREES[kind];
+  if (!fruit) return '';
+  const best = Object.keys(fruit).sort((a, b) => FOREST.nuts[b] * fruit[b] - FOREST.nuts[a] * fruit[a])[0];
+  return `. Fruits most in the ${biomeOf(world).seasons.find(({ id }) => id === best).name.toLowerCase()}`;
+};
+
 const TREE_CARD = {
   gather(world, place) {
     const cell = cellAt(world, place.x, place.y);
@@ -137,7 +146,7 @@ const TREE_CARD = {
     const time = days >= year ? `${(days / year).toFixed(1)} years` : `${days} ${days === 1 ? 'day' : 'days'}`;
     // One step on the map is about four metres.
     const home = homeAt(world, place);
-    return tree.dead ? `Dead for ${time}` : `${time} old, ${(heightOf(tree) * 4).toFixed(1)} m tall${home ? `. ${home}` : ''}`;
+    return tree.dead ? `Dead for ${time}` : `${time} old, ${(heightOf(tree) * 4).toFixed(1)} m tall${fruitsIn(tree.kind, world)}${home ? `. ${home}` : ''}`;
   },
 };
 

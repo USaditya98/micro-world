@@ -41,7 +41,7 @@ export function scavenge(ctx, animal) {
 // body.crows is how many are on it now, and is only there while some are.
 export function updateCrows(world, report = () => {}) {
   const { clock, weather } = world;
-  const out = clock.hour >= CARRION.from && clock.hour < CARRION.until && weather.rain < 0.4 && weather.type !== 'storm' && !world.fire;
+  const out = clock.hour >= CARRION.from && clock.hour < CARRION.until && weather.rain < 0.4 && weather.type !== 'storm' && weather.type !== 'blizzard' && !world.fire;
   let free = CARRION.all;
   for (const body of world.organisms) {
     if (body.alive) continue;

@@ -1,4 +1,5 @@
 import { createSound } from './audio/sound.js';
+import { FRAMES, graphics } from './core/graphics.js';
 import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, WORLD_SIZE } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
 import { tick } from './simulation/engine.js';
@@ -7,10 +8,10 @@ import { createTracks, healthName, surveyWorld } from './simulation/survey.js';
 import { census } from './simulation/organism.js';
 import { canPay, costOf, nextLandCost, openLevel } from './simulation/care.js';
 import { addLand, availableSpots, beginCare } from './simulation/levels.js';
-import { forceWeather, seasonOf, weatherName } from './simulation/weather.js';
+import { forceWeather, isWet, seasonOf, weatherName, windSpeed } from './simulation/weather.js';
 import { setSeasonDays } from './simulation/calendar.js';
 import { hourMs, USUAL_TIME } from './data/time.js';
-import { loadWorld, saveWorld } from './storage/database.js';
+import { loadJournal, loadWorld, saveJournal, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
@@ -24,6 +25,8 @@ import { createCarePanel } from './ui/care-panel.js';
 import { createLevelPanel } from './ui/level-panel.js';
 import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu.js';
 import { createExplorer } from './ui/explorer.js';
+import { createJournal, nameOf } from './core/journal.js';
+import { createJournalBook } from './ui/journal.js';
 import { createTimeSettings } from './ui/time-settings.js';
 import { createTutorial } from './ui/tutorial.js';
 import { LESSONS } from './data/tutorial.js';
@@ -37,7 +40,7 @@ import { createStartMenu } from './ui/start-menu.js';
 import { createSoilCard } from './ui/soil-card.js';
 import { timePicture, weatherPicture } from './data/pictures.js';
 import { createPopulationPanel } from './ui/population-panel.js';
-import { BIOMES } from './data/biomes.js';
+import { BIOMES, biomeOf } from './data/biomes.js';
 import { cellAt } from './world/grid.js';
 import { advanceBackdrop, createBackdrop } from './world/backdrop.js';
 import { generateEmpty, generateLevels, generateWorld } from './world/generator.js';
@@ -60,7 +63,8 @@ let edits = 0, bought = 0;
 const PRACTICE_SEED = 5;
 // The speed to go back to after a walk.
 let speedBefore = 1;
-let explorer;
+let explorer, book;
+const journal = createJournal(null, (pages) => saveJournal(pages).catch((error) => console.error('The journal could not be saved', error)));
 let view;
 let updatePopulation;
 let updateLevel;
@@ -185,11 +189,11 @@ function selectNext(speciesId) {
 
 // Seasons as long as the player wants. Goals of Levels are made for the usual ones.
 const applySeasons = () => setSeasonDays(world, world.levels ? USUAL_TIME.season : timeSettings.time.season);
-const hourLength = () => Math.max(walk.on ? WALKER.hour : 0, hourMs(world.clock.hour, timeSettings.time));
+const hourLength = () => (walk.resting ? walk.hour : Math.max(walk.on ? walk.hour : 0, hourMs(world.clock.hour, timeSettings.time)));
 // An animal that is about to bolt from someone close by does not wait for the hour to end.
 // Only every other hour is cut short, so time never races while someone stands in a crowd.
 let hurried = false, hurrying = false;
-const bolting = () => walk.on && !hurried && world.organisms.some((o) => o.alive && !['flee', 'hide'].includes(o.state) && !isInside(world, o) && Math.max(Math.abs(o.x - world.walker.x), Math.abs(o.y - world.walker.y)) <= scaredFrom(world, o));
+const bolting = () => walk.on && !walk.resting && !hurried && world.organisms.some((o) => o.alive && !['flee', 'hide'].includes(o.state) && !isInside(world, o) && Math.max(Math.abs(o.x - world.walker.x), Math.abs(o.y - world.walker.y)) <= scaredFrom(world, o));
 
 // What can be heard from where the walker stands: the nearest water, and the animals around.
 function surroundings() {
@@ -199,7 +203,8 @@ function surroundings() {
     const cell = cellAt(world, Math.floor(x) + dx, Math.floor(y) + dy);
     if (cell?.type === 'water') water = Math.min(water, Math.hypot(dx, dy) * (cell.river === undefined ? 1.8 : 1));
   }
-  return { x, y, yaw, water, steps: grounded && speed > 0.3 ? step : null, wet, animals: world.organisms };
+  walk.water = water;
+  return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, steps: !walk.riding && grounded && speed > 0.3 ? step : null, wet, ground: walk.ground, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
 }
 
 function showWorld(next) {
@@ -236,6 +241,9 @@ function updatePanels() {
   picture.textContent = weatherPicture(season, weather.type, sky);
   warmth.textContent = `${Math.round(weather.temperature)} °C`;
   $('weather').title = `${season}, ${sky.toLowerCase()}, ${warmth.textContent}`;
+  const wind = windSpeed(world);
+  $('wind').lastElementChild.textContent = `${wind.speed} km/h`;
+  $('wind').title = `Wind: ${wind.name.toLowerCase()}, ${wind.speed} km/h`;
   $('time').title = season;
   if (selectedId && !selected()) select(null);
   else showCard();
@@ -315,6 +323,7 @@ function act(id) {
   if (id === 'inspect') return inspect();
   if (id === 'blueprint-button') return blueprint.toggle();
   if (id === 'walk-button') return goWalking();
+  if (id === 'safari-button') return goWalking(true);
   if (id === 'photo-button') return photo.toggle(true);
   if (id === 'species') return openTool('fauna');
   if (!world.levels) return godMode.take(id === 'plant' ? godMode.tree : 'pond');
@@ -322,14 +331,15 @@ function act(id) {
   return care.take(id === 'plant' ? 'tree' : 'pond');
 }
 
-function goWalking() {
+// asRide: in the jeep, along its road.
+async function goWalking(asRide = false) {
   photo.toggle(false);
   inspect();
   dashboard.toggle(false);
   updatePopulation.close();
   select(null);
   if (following) setFollowing(false);
-  walk.start(world, view.centre);
+  if (!await walk.open(world, view.centre, asRide) && asRide) hints.say('There is no room for a jeep road here yet. It needs more open land.');
 }
 
 // The glowing areas appear once a level is complete, and make way for God Mode.
@@ -407,11 +417,11 @@ function lessonState() {
     dashboard: dashboard.on,
     lines: [...document.querySelectorAll('#dashboard details, #dashboard .dash-row')].map((line) => Number(line.open ?? line.getAttribute('aria-expanded') === 'true')).join(''),
     blueprint: blueprint.on,
-    layer: pressed('#blueprint .layers'),
+    layer: blueprint.layer,
     god: godMode.on,
     tab: godMode.tab,
     menu: menu.on,
-    wet: Boolean(world.weather.forced) && ['rain', 'storm'].includes(world.weather.type),
+    wet: Boolean(world.weather.forced) && isWet(world.weather.type),
     goal: !$('goal').hidden,
     shop: care.tab,
     chain: care.chained,
@@ -484,6 +494,8 @@ function enterWorld(next) {
 
 function frame(now) {
   requestAnimationFrame(frame);
+  const limit = FRAMES[graphics.values.frames];
+  if (limit && now - lastFrame < 1000 / limit - 3) return undefined;
   // Clamping means time spent in a hidden tab is never simulated.
   const elapsed = Math.min(now - lastFrame, MAX_FRAME_MS);
   lastFrame = now;
@@ -492,7 +504,7 @@ function frame(now) {
   if (startMenu.isOpen) {
     $('hint').hidden = true;
     // Under the first screen the forest is drawn a few times, to have it ready, and then rests.
-    if (startMenu.isCovered && (settled += 1) > 24) return sound.update(backdrop, true);
+    if (startMenu.isCovered && view.settled && (settled += 1) > 24) return sound.update(backdrop, true);
     if (!startMenu.isCovered) settled = 0;
     return drawStart(elapsed);
   }
@@ -520,7 +532,7 @@ function frame(now) {
     }
     if (now - lastSave > AUTOSAVE_MS) save();
   }
-  if (walk.on) walk.update(now, $('clock').textContent, $('weather').title);
+  if (walk.on) walk.update(now, { ...world.clock, progress: Math.min(1, accumulator / hourLength()), warmth: `${Math.round(world.weather.temperature)}°C`, sky: weatherName(world.weather) });
   sound.update(world, running, walk.on ? surroundings() : null);
   godMode.update(now);
   blueprint.update(now);
@@ -530,6 +542,7 @@ function frame(now) {
   hints.update(now, { running, busy: tutorial.on || photo.on || Boolean(care.picked) || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil', 'shop'].some((id) => !$(id).hidden)) });
   view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on || photo.on ? null : selectedId);
   photo.drawn();
+  walk.drawn();
   return undefined;
 }
 
@@ -655,6 +668,9 @@ function bindControls() {
     event.preventDefault();
     openSaves();
   });
+  $('wind').prepend(drawIcon('wind'));
+  setIcon($('journal-button'), 'book', 'Field journal');
+  $('journal-button').addEventListener('click', () => { menu.close(); book.open(world?.biome); });
   setIcon($('home'), 'home', 'Start screen');
   $('home').addEventListener('click', () => startMenu.open());
   const showSound = () => {
@@ -666,6 +682,8 @@ function bindControls() {
     state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
   });
   explorer = createExplorer({ dialog: $('explorer'), sound });
+  book = createJournalBook({ dialog: $('journal'), journal, sound });
+  loadJournal().then(journal.load).catch(() => {});
   timeSettings = createTimeSettings();
   tutorial = createTutorial({
     root: $('lesson'),
@@ -765,7 +783,13 @@ function bindControls() {
     root: $('walk'),
     canvas: $('world'),
     view,
-    nameOf: (id) => { const animal = world.organisms.find((o) => o.id === id && o.alive); return animal && SPECIES[animal.speciesId].name.toLowerCase(); },
+    journal: {
+      nameOf: (sight) => (sight.id && !world.organisms.some((o) => o.id === sight.id && o.alive) ? null : nameOf(sight)),
+      has: journal.has,
+      count: () => Object.values(journal.counts(biomeOf(world))).reduce((sum, { found, all }) => ({ found: sum.found + found, all: sum.all + all }), { found: 0, all: 0 }),
+      note: (sight, picture) => journal.note(sight, world, $('weather').title.split(',')[1].trim(), picture),
+      open: () => book.open(world.biome),
+    },
     onObserve: select,
     onToggle(on) {
       if (on) {
@@ -778,8 +802,9 @@ function bindControls() {
     },
   });
   window.addEventListener('keydown', (event) => {
-    if (startMenu.isOpen || walk.on || !['KeyV', 'KeyP'].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
+    if (startMenu.isOpen || walk.on || !['KeyV', 'KeyP', 'KeyG'].includes(event.code) || event.repeat || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]') || event.target.closest?.('input, select')) return;
     if (event.code === 'KeyV') goWalking();
+    else if (event.code === 'KeyG') goWalking(true);
     else photo.toggle();
   });
   dashboard = createDashboard({

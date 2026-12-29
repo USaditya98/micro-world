@@ -30,14 +30,14 @@ test('every native has a niche, a home where its kind builds one, and prey from 
   for (const { id, animals, fish, trees } of ALL) {
     for (const niche of ['rabbit', 'deer', 'fox', 'owl', 'duck', 'goat', 'wolf', 'giant']) assert.ok(animals.some((a) => nicheOf(a) === niche), `${id} ${niche}`);
     for (const a of animals) {
-      if (nicheOf(a) !== 'giant') assert.ok(LIFE.cold[a] === LIFE.cold[nicheOf(a)] && (LIFE.sleeps[a] || nicheOf(a) === 'owl'), a);
+      if (HOME.animals.includes(nicheOf(a))) assert.ok(LIFE.cold[a] === LIFE.cold[nicheOf(a)] && (LIFE.sleeps[a] || nicheOf(a) === 'owl'), a);
       if (NESTS[nicheOf(a)]) assert.ok(NESTS[a], a);
       const { prey, young = [] } = SPECIES[a].diet;
       assert.ok([...prey, ...young].every((p) => animals.includes(p)), a);
       if (['fox', 'owl', 'wolf'].includes(nicheOf(a))) assert.ok(prey.length, a);
     }
     assert.equal(fish.filter((f) => fish.includes(FISH[f].prey)).length, 1, id);
-    assert.ok(trees.length === 5 && trees.every((t) => TREES[t].name));
+    assert.ok(trees.length === (id === 'ghats' ? 15 : 5) && trees.every((t) => TREES[t].name));
   }
 });
 

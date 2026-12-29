@@ -19,6 +19,7 @@ const HINTS = [
   { id: 'dashboard', text: isTouch ? 'Tap Eco-Health to see how the whole ecosystem is doing.' : 'Click Eco-Health, or press D, to see how the whole ecosystem is doing.', when: ({ world }) => world.clock.tick > 40, done: (s) => s.dashboard },
   { id: 'hungry', text: 'Many animals are hungry. Blueprint Mode shows where the grass is.', when: ({ world }) => { const alive = world.organisms.filter((o) => o.alive); return alive.length > 10 && alive.filter((o) => o.hunger > 75).length > alive.length * 0.25; } },
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
+  { id: 'flowers', text: 'Bees and butterflies help flowers spread and trees bear fruit. The Pollination map in Blueprint Mode shows where they are busy.', when: ({ world }) => world.clock.tick > 60 && world.clock.hour >= 9 && world.clock.hour <= 15 && (world.insects?.visits ?? []).some((v) => v > 0.5) },
   { id: 'fire', text: 'A wildfire is burning. Water and wet ground stop it, and the ash it leaves feeds new growth.', when: ({ world }) => Boolean(world.fire) },
   { id: 'crows', text: 'Birds are circling over a dead animal. They clean it up before it rots away.', when: ({ world }) => world.organisms.some((o) => o.crows) },
   { id: 'genes', text: 'Young take after both parents. Click the paw, then a species, to see which traits are spreading.', when: ({ world }) => world.organisms.some((o) => o.alive && o.generation > 2) },
@@ -30,6 +31,7 @@ const HINTS = [
   { id: 'care', text: 'Spend Bio-Points on animals, trees and works with the tools on the left. Keep every animal within its healthy range to earn more each day.', when: ({ world }) => Boolean(world.levels?.care) && world.clock.tick > 8, done: ({ world }) => Object.keys(world.levels?.care?.done ?? {}).length > 0 },
   { id: 'god', text: 'The tools on the left let you add animals, plant trees, shape the land and choose the weather.', when: ({ world }) => world.clock.day >= 4 && world.levels === null, done: (s) => s.god },
   { id: 'walk', text: isTouch ? 'Tap Walk to stroll through the forest yourself.' : 'Click Walk, or press V, to walk through the forest yourself.', when: ({ world }) => world.clock.day >= 2 },
+  { id: 'safari', text: isTouch ? 'Tap Safari to drive an open jeep through the forest.' : 'Click Safari, or press G, to drive an open jeep through the forest.', when: ({ world }) => world.clock.day >= 3 },
   { id: 'photo', text: isTouch ? 'Photo Mode clears the screen and saves a picture of your world.' : 'Press P to clear the screen and take a picture of your world.', when: ({ world }) => world.clock.day >= 3 },
   { id: 'save', text: 'Open the menu at the top right to keep a copy of your world that you can come back to.', when: ({ world }) => world.clock.day >= 5 },
   { id: 'soil', text: 'Droppings, leaves and bodies feed the soil, and mushrooms work fastest where it is warm and damp.', when: ({ world }) => world.clock.day >= 7 },
@@ -53,8 +55,7 @@ export function createHints({ root, state }) {
 
   function putAway() {
     if (!current) return;
-    seen.add(current.id);
-    keep();
+    if (current.id) { seen.add(current.id); keep(); }
     current = null;
     root.hidden = true;
     wait = PAUSE;
@@ -65,7 +66,7 @@ export function createHints({ root, state }) {
   function update(now, { running, busy }) {
     const passed = Math.min(0.5, (now - last) / 1000);
     last = now;
-    if (off) return;
+    if (off && !current) return;
     if (current) {
       root.hidden = busy;
       if (busy) return;
@@ -93,6 +94,13 @@ export function createHints({ root, state }) {
 
   return {
     update,
+    // Something that has to be said now, whether or not tips are on.
+    say(words) {
+      current = { id: null };
+      left = STAYS;
+      text.textContent = words;
+      root.hidden = false;
+    },
     get isOn() { return !off; },
     // Turning tips on again starts them from the beginning.
     toggle() {

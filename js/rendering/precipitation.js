@@ -138,7 +138,30 @@ const SNOWING = {
     }`,
 };
 
-// Rain, its splashes, and snow, all falling onto the land beneath them.
+// Hailstones: small white balls that fall fast and bounce once.
+const HAILING = {
+  vertex: `${COMMON}
+    void main() {
+      vAt = position.xy * 2.0;
+      float cycle = fall * (0.85 + seed.z * 0.3) / ${TOP.toFixed(1)} + seed.w;
+      vec2 at = placeOf(floor(cycle));
+      if (!isLand(at)) { ${NOWHERE} }
+      float ground = floorAt(at), high = ${TOP.toFixed(1)} * (1.12 - 1.12 * fract(cycle)) - 1.6 + ground * 0.0;
+      if (high < ground) {
+        float t = (ground - high) / 1.6;
+        if (t > 1.0) { ${NOWHERE} }
+        high = ground + (t - t * t) * 1.5;
+        at += (vec2(hash(seed.xy), hash(seed.zw)) - 0.5) * t * 0.7;
+      }
+      vec4 seen = viewMatrix * vec4(at.x, high + 0.03, at.y, 1.0);
+      seen.xy += position.xy * max(0.05 + 0.05 * seed.z, pixel * -seen.z * 1.7);
+      vSolid = 0.95;
+      gl_Position = projectionMatrix * seen;
+    }`,
+  fragment: SNOWING.fragment,
+};
+
+// Rain, its splashes, hail and snow, all falling onto the land beneath them.
 export function createPrecipitation() {
   const group = new THREE.Group();
   const uniforms = {
@@ -173,6 +196,7 @@ export function createPrecipitation() {
   const rain = particles(DROPS, FALLING);
   const splashes = particles(SPLASHES, SPLASHING);
   const snow = particles(FLAKES, SNOWING);
+  const stones = particles(FLAKES, HAILING);
   let amount = 0;
   let share = 1;
 
@@ -188,11 +212,12 @@ export function createPrecipitation() {
   // target is how hard it is falling, 0..1. dt is seconds of running simulation.
   // wind slants the fall, from 0 (straight down) to 1. detail thins out the drops
   // on slower devices. pixel is the size of a dot on the screen, one step away.
-  function update(target, snowing, dt, { wind, detail, pixel }) {
+  function update(target, snowing, dt, { wind, detail, pixel, hail = false }) {
     amount += (target - amount) * Math.min(1, dt * 1.5);
     if (amount < 0.02) amount = target > 0 ? Math.max(amount, 0) : 0;
     const count = amount * share * detail;
-    rain.show(snowing ? 0 : count);
+    rain.show(snowing ? 0 : hail ? count * 0.35 : count);
+    stones.show(hail ? count : 0);
     splashes.show(snowing ? 0 : count * amount);
     snow.show(snowing ? count : 0);
     if (!count) return;

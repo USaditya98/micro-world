@@ -7,6 +7,7 @@ import { FOREST, SHADE, TREES, WIND } from '../data/trees.js';
 import { cellAt, index, isDamp, isLand, isWalkable, forestChanged, groundOf } from '../world/grid.js';
 import { daylight } from './grass.js';
 import { seasonAt } from './calendar.js';
+import { fruitSet } from './insects.js';
 import { growingWarmth, lightOf, seasonOf, windOf } from './weather.js';
 
 const clamp = (v, low = 0, high = 1) => Math.min(high, Math.max(low, v));
@@ -299,9 +300,9 @@ export function updateTrees(world, rng, report = () => {}) {
     if (tree.dead) continue;
     shed(world, cell, tree);
     // Trees from before there were squirrels count as full.
-    if (tree.growth >= FOREST.shelter) tree.nuts = clamp((tree.nuts ?? 1) + FOREST.nuts[season] * (tree.health / 100));
+    if (tree.growth >= FOREST.shelter) tree.nuts = clamp((tree.nuts ?? 1) + FOREST.nuts[season] * (TREES[tree.kind].fruit?.[season] ?? 1) * (tree.health / 100) * fruitSet(world, i, tree.kind));
     const { seeds, seedSeason } = TREES[tree.kind];
-    if (season === seedSeason && tree.growth >= FOREST.mature && tree.health > 45 && rng.next() < seeds) {
+    if (season === seedSeason && tree.growth >= FOREST.mature && tree.health > 45 && rng.next() < seeds * fruitSet(world, i, tree.kind)) {
       cover ??= coverOf(world);
       scatterSeed(world, x, y, tree, rng, cover);
     }

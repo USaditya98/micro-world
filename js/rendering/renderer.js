@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { WATER_LEVEL } from '../config.js';
+import { FRAMES, graphics } from '../core/graphics.js';
 import { calm } from '../core/calm.js';
+import { RAIN } from '../data/rain.js';
 import { cellAt, isIce, isWet, landBounds } from '../world/grid.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
@@ -24,9 +26,20 @@ import { createPond } from './pond.js';
 import { createPrecipitation } from './precipitation.js';
 import { createSky } from './sky.js';
 import { createSongbirds } from './songbirds.js';
+import { createFlowers } from './flowers.js';
+import { createPollinators } from './pollinators.js';
 import { createPerson } from './person.js';
+import { createFireflies } from './fireflies.js';
+import { createJeep, EYES_AT_WHEEL, EYES_IN_JEEP } from './jeep.js';
+import { planSafari } from '../core/safari.js';
+import { prepareShaders } from './prepare.js';
 import { createTracks, PRINTS } from './tracks.js';
+import { createRests } from './rests.js';
+import { INSECTS_OF } from '../data/meadow.js';
 import { createRiverView } from './river.js';
+import { leafUniforms } from './leaf-cards.js';
+import { createTrail, trailUniforms } from './trail.js';
+import { createUndergrowth } from './undergrowth.js';
 import { createTerrain, surfaceHeight } from './terrain.js';
 import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
@@ -64,6 +77,10 @@ const REBUILD_MS = 90;
 const MENU_HOUR = 7.7;
 const MENU_FOG = { near: 26, far: 88 };
 const NO_FOG = 100000;
+// How the settings change things, from the lightest to the finest: the size of the shadow
+// picture, how far one sees on the ground, how many drops and specks there are, how long
+// reflections last, and how many dots are drawn.
+const SHADOW_SIZES = [0, 1024, 2048], REACHES = [48, 90, 150], EFFECTS = [0.25, 0.6, 1], MIRRORED = [0, 2, 1], DOTS = [0.6, 0.8, 1];
 // How far shadows are drawn around someone on the ground.
 const SHARP = 24;
 
@@ -77,6 +94,8 @@ const roomBeside = (levels) => (!levels ? 0 : levels.owned ? 7 : levels.grown.le
 export function createRenderer(canvas, { onLightning }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
   renderer.shadowMap.enabled = true;
+  // Asking each shader for its faults would make the browser wait for it. Open the game with ?check to see them.
+  renderer.debug.checkShaderErrors = new URLSearchParams(window.location.search).has('check');
   const touch = window.matchMedia('(pointer: coarse)').matches;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
@@ -107,7 +126,7 @@ export function createRenderer(canvas, { onLightning }) {
   );
   scene.add(marker);
 
-  let world = null, terrain = null, pond = null, grass = null, mushrooms = null, rocks = null, trees = null, herd = null;
+  let world = null, terrain = null, pond = null, grass = null, flowers = null, mushrooms = null, rocks = null, trees = null, herd = null;
   let groundChanged = false;
   let builtAt = 0;
   let sunAway = 55;
@@ -129,12 +148,17 @@ export function createRenderer(canvas, { onLightning }) {
   const heavens = createSky({ detail: touch ? 0.5 : 1 });
   scene.add(heavens.clouds, heavens.dome);
   const tracks = createTracks();
-  scene.add(tracks.mesh);
+  scene.add(tracks.glow, tracks.mesh);
+  const rests = createRests();
+  const trail = createTrail(), undergrowth = createUndergrowth();
+  scene.add(rests.group, undergrowth.group);
   const lightning = createLightning();
   scene.add(lightning.mesh);
   const wind = createWind();
   scene.add(wind.group);
   const leaves = createFallingLeaves();
+  const fireflies = createFireflies();
+  scene.add(fireflies.points);
   scene.add(leaves.mesh);
   const drips = createDrips();
   scene.add(drips.points);
@@ -145,7 +169,8 @@ export function createRenderer(canvas, { onLightning }) {
   const songbirds = createSongbirds({ detail: touch ? 0.5 : 1 });
   const crows = createCrows();
   const flames = createFlames();
-  scene.add(particles.points, songbirds.group, crows.group, flames.group);
+  const pollinators = createPollinators();
+  scene.add(particles.points, pollinators.group, songbirds.group, crows.group, flames.group);
   const air = createAir({ detail: touch ? 0.6 : 1 });
   scene.add(air.group);
   const sunWay = new THREE.Vector3();
@@ -173,7 +198,10 @@ export function createRenderer(canvas, { onLightning }) {
   const eyes = { x: 0, y: 0, h: 0, yaw: 0, tilt: 0, away: 0, body: null };
   // Seen from behind: how far away the camera is now, and where the last footprint was.
   const person = createPerson(), behind = { far: 0, print: null };
-  scene.add(person.group);
+  // On a safari: the jeep, the road it follows, and when its wheels last threw something up.
+  const jeep = createJeep();
+  let road = null, thrown = 0;
+  scene.add(person.group, jeep.group, jeep.driver);
   const beyond = createBeyond();
   scene.add(beyond.group);
   let trunks = null;
@@ -188,8 +216,9 @@ export function createRenderer(canvas, { onLightning }) {
 
   function buildGround() {
     if (terrain) {
-      scene.remove(terrain.group, grass.group, mushrooms.group, rocks, trees.group, pond.group);
+      scene.remove(terrain.group, grass.group, flowers.group, mushrooms.group, rocks, trees.group, pond.group);
       pond.dispose();
+      flowers.dispose();
       trees.dispose();
       // Land geometry belongs to one build; plant shapes and materials are shared.
       terrain.group.traverse((o) => o.geometry?.dispose());
@@ -197,6 +226,7 @@ export function createRenderer(canvas, { onLightning }) {
     }
     terrain = createTerrain(world);
     grass = createGrass(world);
+    flowers = createFlowers(world);
     mushrooms = createMushrooms(world);
     rocks = createRocks(world);
     trees = createTrees(world);
@@ -209,11 +239,12 @@ export function createRenderer(canvas, { onLightning }) {
     mapLand(world);
     air.build(world);
     precipitation.setLand(world);
-    scene.add(terrain.group, grass.group, mushrooms.group, rocks, trees.group, pond.group);
+    scene.add(terrain.group, grass.group, flowers.group, mushrooms.group, rocks, trees.group, pond.group);
     tintPlants(world);
     heatmap.clear();
     showDetails();
     trunks = null;
+    if (walking) { comeCloser(true); settled = false; }
     groundChanged = false;
     builtAt = performance.now();
   }
@@ -237,7 +268,7 @@ export function createRenderer(canvas, { onLightning }) {
 
   // Small plants and weather would hide the colours of Blueprint Mode.
   function showDetails() {
-    for (const o of [grass.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    for (const o of [grass.group, flowers.group, pollinators.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, fireflies.points, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
     heatmap.mesh.visible = blueprint;
   }
 
@@ -266,7 +297,7 @@ export function createRenderer(canvas, { onLightning }) {
     buildGround();
     if (herd) {
       scene.remove(herd.group);
-      for (const mesh of herd.group.children) { mesh.dispose(); mesh.geometry.dispose(); mesh.material.dispose(); }
+      herd.dispose();
     }
     herd = createHerd(world, tracks, { onRun: (...at) => { if (!calm.matches && !blueprint) particles.kick(...at); } });
     tracks.clear();
@@ -274,9 +305,11 @@ export function createRenderer(canvas, { onLightning }) {
     scene.add(herd.group);
     fishView.setWorld(world);
     leaves.clear();
+    fireflies.clear();
     drips.clear();
     particles.clear();
     songbirds.reset();
+    pollinators.reset();
     crows.reset(world);
     flames.update(world);
     struck = new WeakSet(trees.smouldering().map(({ tree }) => tree));
@@ -287,7 +320,7 @@ export function createRenderer(canvas, { onLightning }) {
     sky.gloom = gloomOf(world.weather);
     sky.mist = 0;
     wetUniforms.wetness.value = world.weather.wet;
-    sky.haze = world.weather.type === 'drought' ? 1 : 0;
+    sky.haze = world.weather.type === 'drought' ? 1 : world.weather.type === 'heatwave' ? 0.6 : 0;
     resetView();
   }
 
@@ -328,21 +361,60 @@ export function createRenderer(canvas, { onLightning }) {
     controls.update();
   }
 
-  // Draws fewer dots when the device cannot keep up. Checked every few seconds, and
-  // never undone, so the picture does not keep changing.
+  // Draws fewer dots when the device cannot keep up. Checked every few seconds. Where that does
+  // not make it any faster, something else takes the time, and the picture stays sharp.
+  const LEAST_DOTS = 0.76, HELPS = 0.9;
+  let tried = null, noUse = false;
+  const dotsNow = () => Math.min(window.devicePixelRatio, touch ? 1.75 : 2) * sharpness * DOTS[graphics.values.sharpness];
   function keepSmooth(now) {
     if (now - pace.checked < 4000) return;
     const steady = pace.checked > 0;
     pace.checked = now;
-    if (!steady || pace.average < 28 || sharpness < 0.6) return;
+    if (graphics.quality !== 'auto' || !steady) { tried = null; return; }
+    if (tried) {
+      const helped = pace.average < tried.average * HELPS;
+      if (!helped) { sharpness = tried.sharpness; noUse = true; resize(); }
+      tried = null;
+      if (!helped) return;
+    }
+    // Not because of a limit that the player set.
+    const limit = FRAMES[graphics.values.frames];
+    if (noUse || pace.average < Math.max(28, limit ? 1000 / limit + 9 : 0) || dotsNow() * 0.8 < LEAST_DOTS) return;
+    tried = { average: pace.average, sharpness };
     sharpness *= 0.8;
+    resize();
+  }
+  // Another view of the world costs something else.
+  function startSharp() {
+    tried = null;
+    noUse = false;
+    if (sharpness === 1) return;
+    sharpness = 1;
+    resize();
+  }
+
+  // Puts the choices from the settings to work.
+  let applied = -1;
+  function applyGraphics() {
+    if (applied === graphics.version) return;
+    applied = graphics.version;
+    const { shadows, reflections } = graphics.values;
+    if (graphics.quality !== 'auto') sharpness = 1;
+    sun.castShadow = shadows > 0;
+    const across = Math.min(SHADOW_SIZES[shadows] || 1024, touch && graphics.quality === 'auto' ? 1024 : 2048);
+    if (sun.shadow.mapSize.x !== across) {
+      sun.shadow.mapSize.setScalar(across);
+      sun.shadow.map?.dispose();
+      sun.shadow.map = null;
+    }
+    if (!reflections) water.plainly();
     resize();
   }
 
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.75 : 2) * sharpness);
+    renderer.setPixelRatio(dotsNow());
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
@@ -359,6 +431,7 @@ export function createRenderer(canvas, { onLightning }) {
     else camera.clearViewOffset();
   }
 
+  const warm = new THREE.Color('#ffd08a');
   function light(hour) {
     const i = SKY.findIndex((k) => k.hour > hour);
     const a = SKY[i - 1], b = SKY[i];
@@ -373,6 +446,12 @@ export function createRenderer(canvas, { onLightning }) {
     const dim = THREE.MathUtils.smoothstep(change, 0, HANDOVER);
     ambient.intensity += sun.intensity * (1 - dim) * 0.3;
     sun.intensity *= dim;
+    // On the forest floor the sun looks warmer, and the shade deeper.
+    if (walking) {
+      sun.intensity *= 1.24;
+      sun.color.lerp(warm, 0.3);
+      ambient.intensity *= 0.8;
+    }
     applyWeather();
     const day = hour >= DAWN && hour < DUSK ? (hour - DAWN) / (DUSK - DAWN) : ((hour - DUSK + 24) % 24) / (24 - DUSK + DAWN);
     const angle = Math.PI * (0.16 + day * 0.68);
@@ -408,13 +487,13 @@ export function createRenderer(canvas, { onLightning }) {
     wind.update(world, dt, calm.matches);
     trees.animate(dt);
     const snowing = isSnowing(weather);
-    if (!calm.matches && !blueprint) {
-      leaves.update(world, trees, dt, wind.strength);
+    if (!calm.matches && !blueprint && graphics.values.effects) {
+      leaves.update(world, trees, dt, wind.strength, walking ? { x: eyes.x - world.size / 2, z: eyes.y - world.size / 2 } : null);
       drips.update(world, trees, dt, snowing ? 0 : wetUniforms.wetness.value);
     }
     sky.passed = dt;
     pace.speed = menu ? 1 : Math.max(1, world.speed);
-    precipitation.update(weather.rain, snowing, dt, { wind: wind.strength, detail, pixel: pixelSize() });
+    precipitation.update(weather.rain, snowing, dt, { hail: weather.type === 'hail', wind: wind.strength, detail: detail * EFFECTS[graphics.values.effects], pixel: pixelSize() });
     const ease = Math.min(1, dt * 1.5 * pace.speed);
     const falling = snowing ? 0 : weather.rain;
     wetUniforms.wetness.value += (weather.wet - wetUniforms.wetness.value) * ease;
@@ -433,13 +512,13 @@ export function createRenderer(canvas, { onLightning }) {
   function showMist() {
     if (menu) return;
     const { radius } = landBounds(world);
-    const mist = blueprint ? 0 : Math.max(sky.mist, (sky.fog ?? 0) * 0.3);
+    const mist = blueprint ? 0 : Math.max(sky.mist, (sky.fog ?? 0) * 0.3) * EFFECTS[graphics.values.effects];
     // On the ground the air itself hides what is far away.
     if (walking) {
       const thick = Math.max(sky.mist, sky.fog ?? 0);
-      scene.fog.near = 14 - 11 * thick;
-      scene.fog.far = 150 - 110 * thick;
-      scene.fog.color.copy(scene.background);
+      scene.fog.near = 11 - 8 * thick;
+      scene.fog.far = REACHES[graphics.values.distance] * (1 - 0.73 * thick);
+      scene.fog.color.copy(scene.background).lerp(sun.color, 0.1 * (1 - sky.gloom) * Math.min(1, sun.intensity / 2.5));
       return;
     }
     if (mist < 0.02) {
@@ -468,11 +547,13 @@ export function createRenderer(canvas, { onLightning }) {
     wetUniforms.wetSky.value.copy(scene.background);
     sunWay.subVectors(sun.position, sun.target.position).normalize();
     const nightNow = blueprint || menu ? 0 : Math.max(THREE.MathUtils.smoothstep((world.clock.hour + progress) % 24, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep((world.clock.hour + progress) % 24, 4.8, 6.6));
-    const { fog } = air.update(world, trees, progress, { wind: wind.strength, sunWay, sun, night: nightNow, gloom: sky.gloom, sky: scene.background, off: blueprint || menu, still: calm.matches });
+    const { fog } = air.update(world, trees, progress, { wind: wind.strength, sunWay, sun, night: nightNow, gloom: sky.gloom, sky: scene.background, off: blueprint || menu, still: calm.matches, inside: walking });
     // Fog scatters the sunlight, so shadows soften.
     sun.intensity *= 1 - fog * 0.22;
     sun.shadow.intensity *= 1 - fog * 0.45;
     sky.fog = fog;
+    leafUniforms.leafSun.value.copy(sunWay);
+    leafUniforms.leafGlow.value.copy(sun.color).multiplyScalar(sun.intensity * 0.42 * (1 - nightNow) * (1 - sky.gloom));
     if (blueprint) wetUniforms.cloudShade.value = 0;
     else {
       const hour = menu ? MENU_HOUR : (world.clock.hour + progress) % 24;
@@ -483,11 +564,15 @@ export function createRenderer(canvas, { onLightning }) {
       tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 + sun.intensity * 0.25));
       if (menu) tracks.mesh.visible = false;
       const dt = sky.passed ?? 0;
-      contact.tread(walking ? [...herd.walkers(), { position: shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2), tread: eyes.body?.grounded ? 0.3 : 0 }] : herd.walkers(), dt);
+      contact.tread(walking ? [...herd.walkers(), { position: shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2), tread: eyes.drive ? 0.7 : eyes.body?.grounded ? 0.3 : 0 }] : herd.walkers(), dt);
       songbirds.group.visible = !calm.matches;
+      pollinators.group.visible = !calm.matches;
       crows.group.visible = !calm.matches;
       flames.animate(time, dt, calm.matches, night);
+      sky.night = night;
+      fireflies.update(world, dt, time, { near: walking ? shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2) : controls.target, night: menu ? 0 : night, wind: wind.strength, scale: 1 / pixelSize(), still: calm.matches, off: menu || (!walking && camera.position.distanceTo(controls.target) > 60) });
       if (!calm.matches) {
+        pollinators.update(world, flowers, dt, { camera, target: walking ? shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2) : controls.target, wind: wind.strength });
         songbirds.update(world, trees, dt, time, { wind: wind.strength, night, near: controls.target });
         crows.update(world, dt, time);
         lit.copy(sun.color).multiplyScalar(sun.intensity * 0.22);
@@ -496,6 +581,7 @@ export function createRenderer(canvas, { onLightning }) {
         particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu });
       }
     }
+    applyGraphics();
     showMist();
     // Low water turns murky.
     const murk = Math.min(0.7, Math.max(0, -world.water.level - 0.05) * 3.5);
@@ -503,17 +589,28 @@ export function createRenderer(canvas, { onLightning }) {
     water.update(world, time, { wind: wind.strength, rain, murk, light: { sun, sky: scene.background, ambient: ambient.intensity }, fishView, still: calm.matches });
     fishView.update(world, progress, time, calm.matches || blueprint);
     pond.animate(time);
+    if (!settled) {
+      if (walking) beyond.lookFrom(camera);
+      trees.lookFrom(camera, walking, walking ? scene.fog.far + 6 : Infinity);
+      settle();
+      return;
+    }
     const now = performance.now();
     pace.average += (Math.min(100, now - pace.last) - pace.average) * 0.05;
     pace.last = now;
     keepSmooth(now);
     pace.frame += 1;
-    if (pace.frame % 12 === 0) {
-      trees.lookFrom(camera, walking);
+    // Whoever turns around quickly finds the trees there already.
+    if (pace.frame % 12 === 0 || (walking && (Math.abs(Math.sin((eyes.yaw - pace.yaw) / 2)) > 0.08 || Math.hypot(eyes.x - pace.x, eyes.y - pace.y) > 1.5))) {
+      Object.assign(pace, { yaw: eyes.yaw, x: eyes.x, y: eyes.y });
+      if (walking) beyond.lookFrom(camera);
+      trees.lookFrom(camera, walking, walking ? scene.fog.far + 6 : Infinity);
       grass.lookFrom(camera.position.distanceTo(controls.target));
+      flowers.lookFrom(camera.position.distanceTo(controls.target));
     }
-    if (pace.frame % (pace.average > 20 ? 8 : 3) === 0) {
-      water.reflect(renderer, scene, camera, [fishView.group, pond.group, grass.group, mushrooms.group, precipitation.group, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh]);
+    const { reflections } = graphics.values;
+    if (reflections && pace.frame % ((pace.average > 20 ? 8 : 3) * MIRRORED[reflections]) === 0) {
+      water.reflect(renderer, scene, camera, unmirrored());
     }
     // Not during reflections, which leave out some of what casts a shadow.
     sun.shadow.needsUpdate = pace.frame % (pace.average > 20 ? 3 : 2) === 0;
@@ -523,7 +620,7 @@ export function createRenderer(canvas, { onLightning }) {
   // A slow drift from side to side. On wide screens the lake sits to the right,
   // which leaves room for the menu.
   function drawMenu(progress, time) {
-    herd.update(world, progress, time);
+    herd.update(world, progress, time, camera, 1 / pixelSize());
     marker.visible = false;
     const moved = calm.matches ? 0 : time;
     const wide = Math.min(1, Math.max(0, camera.aspect - 1));
@@ -540,14 +637,36 @@ export function createRenderer(canvas, { onLightning }) {
   // Tree trunks and boulders, in squares.
   function trunksNow() {
     const half = world.size / 2;
-    trunks ??= [...trees.trunks(), ...rocks.userData.shades.map(([x, z, r]) => ({ x, z, r: r * 0.62 }))].map(({ x, z, r }) => ({ x: x + half, y: z + half, r }));
+    trunks ??= [...trees.trunks(), ...rocks.userData.shades.map(([x, z, r]) => ({ x, z, r: r * 0.62 }))].map(({ x, z, ...more }) => ({ ...more, x: x + half, y: z + half })).concat(fineGround ? undergrowth.blocks() : []);
     return trunks;
   }
 
+  // Swaps the plants and stones for finer ones, and lays the footpath.
+  // With little detail, only the grass, the stones and the ground themselves are fine.
+  let fineGround = false;
+  function comeCloser(on) {
+    fineGround = on && graphics.values.detail > 0;
+    if (herd) herd.closer = on;
+    trail.build(world, on && !road ? rests.spots : [], footing, on ? road : null);
+    trailUniforms.underfoot.value = on ? 1 : 0;
+    undergrowth.group.visible = fineGround;
+    grass.closer(on ? trail : null);
+    rocks.userData.closer(on);
+    for (const things of [pond, nests]) if (fineGround) things.closer(eyes.x - world.size / 2, eyes.y - world.size / 2); else things.closer();
+    if (fineGround) undergrowth.build(world, trail);
+    trunks = null;
+  }
+
   // The camera becomes a pair of eyes, and shadows are drawn finely around them.
-  function setWalking(on, from) {
+  // way: the road of a safari, for those who do not go on foot.
+  function setWalking(on, from, way = null) {
     walking = on;
-    beyond.group.visible = person.group.visible = on;
+    startSharp();
+    road = on ? way : null;
+    jeep.show(Boolean(road));
+    beyond.group.visible = person.group.visible = rests.group.visible = on;
+    if (on) rests.build(world, trunksNow());
+    comeCloser(on);
     clearUniforms.clearWide.value = 0;
     Object.assign(behind, { far: 0, print: null });
     controls.enabled = !on;
@@ -558,6 +677,7 @@ export function createRenderer(canvas, { onLightning }) {
       Object.assign(sun.shadow.camera, { left: -SHARP, right: SHARP, top: SHARP, bottom: -SHARP });
       sun.shadow.camera.updateProjectionMatrix();
       camera.updateProjectionMatrix();
+      settled = false;
       return;
     }
     fitSun();
@@ -571,18 +691,85 @@ export function createRenderer(canvas, { onLightning }) {
     }
   }
 
+  // What is too small, or too close to the water, to be seen in it.
+  const unmirrored = () => [...herd.specks(), fishView.group, undergrowth.group, pond.group, grass.group, flowers.group, pollinators.group, mushrooms.group, precipitation.group, tracks.glow, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh];
+
+  // Before the first picture of the game, of a walk or of a ride, every shader is made ready,
+  // while the start screen or a curtain is in front. Browsers can prepare many at once, but only
+  // when they are asked to beforehand.
+  let settled = false, preparing = false;
+  async function settle() {
+    preparing = true;
+    try {
+      const left = new Set([water.group, ...unmirrored()]);
+      await prepareShaders(renderer, scene, camera, graphics.values.reflections ? { target: water.mirror, things: scene.children.filter((thing) => !left.has(thing)), without: [...left] } : null);
+    } catch (error) { console.error('Could not prepare the picture', error); }
+    preparing = false;
+    settled = true;
+    // The first picture has everything in it, reflections and shadows too. Nobody sees how long it
+    // takes. What came before says nothing about how fast this can be drawn.
+    Object.assign(pace, { frame: -1, last: performance.now(), checked: performance.now() + 5000, average: 16 });
+  }
+
   const ahead = new THREE.Vector3(), spotAt = new THREE.Vector3();
   function seeThroughEyes() {
-    const flat = Math.cos(eyes.tilt), half = world.size / 2;
-    ahead.set(Math.sin(eyes.yaw) * flat, Math.sin(eyes.tilt), -Math.cos(eyes.yaw) * flat);
+    const half = world.size / 2;
+    if (eyes.drive) driveOn(half);
+    // At the wheel the view goes up and down with the jeep.
+    const tilt = eyes.drive?.own && eyes.away < 0.05 && !calm.matches ? eyes.tilt - jeep.tilt.pitch * 0.75 * Math.cos(eyes.yaw - eyes.drive.yaw) : eyes.tilt, flat = Math.cos(tilt);
+    ahead.set(Math.sin(eyes.yaw) * flat, Math.sin(tilt), -Math.cos(eyes.yaw) * flat);
     camera.position.set(eyes.x - half, eyes.h, eyes.y - half);
+    const sits = eyes.drive?.own ? EYES_AT_WHEEL : EYES_IN_JEEP;
+    if (eyes.drive && eyes.away < 0.05) camera.position.copy(jeep.at(sits));
+    else if (eyes.drive) camera.position.lerpVectors(jeep.at(sits), camera.position, Math.min(1, eyes.away / 3));
     stepBack(half);
     controls.target.copy(camera.position).addScaledVector(ahead, 5);
     camera.lookAt(controls.target);
+    // Whoever sits in the jeep leans with it.
+    if (eyes.drive && eyes.away < 0.05 && !calm.matches) camera.rotateZ(jeep.tilt.roll * -0.35 * Math.cos(eyes.yaw - eyes.drive.yaw));
+    zoomIn(eyes.shot);
     showPerson(half);
+    if (fineGround) {
+      undergrowth.follow(eyes.x, eyes.y);
+      for (const things of [pond, nests]) things.closer(eyes.x - half, eyes.y - half);
+    }
     // Moves in steps, so that shadows do not shimmer.
     sun.target.position.set(Math.round(camera.position.x / 2) * 2, 0, Math.round(camera.position.z / 2) * 2);
     sun.target.updateMatrixWorld();
+  }
+
+  // Moves the jeep, with dust, mud or water behind its wheels.
+  function driveOn(half) {
+    const dt = sky.passed ?? 0, { weather } = world, hour = (world.clock.hour + 0.5) % 24, dark = Math.max(THREE.MathUtils.smoothstep(hour, 18.2, 20.2), 1 - THREE.MathUtils.smoothstep(hour, 5, 6.8));
+    const muddy = weather.wet > 0.3 && !(weather.snow > 0.3), wheels = jeep.update(eyes.drive, dt, { half, footing, night: dark, wet: muddy, look: eyes.drive.gaze ?? eyes.yaw, own: eyes.drive.own, inside: eyes.away < 0.75 });
+    thrown += eyes.drive.far;
+    if (thrown < 0.32 || calm.matches) return;
+    thrown = 0;
+    for (const { x, y } of wheels) {
+      const place = footing(x, y);
+      if (!place) continue;
+      if (place.deep > 0.025) { particles.spray(x - half, place.h + place.deep, y - half, eyes.drive.speed); if (place.deep > 0.1) water.ripple(x - half, y - half, 0.5); }
+      else if (muddy) { if (eyes.drive.speed > 0.8) particles.mud(x - half, place.h, y - half, eyes.drive.speed); } else if (eyes.drive.speed > 0.7) particles.kick(world, x, y, shift.set(x - half, place.h, y - half), eyes.drive.speed);
+    }
+  }
+
+  // For the one frame of a photo, the lens turns to its subject and zooms in on it.
+  let zoomed = false;
+  function zoomIn(sight) {
+    const lens = eyes.lens ?? 62;
+    if (!sight && !zoomed && camera.fov === lens) return;
+    zoomed = Boolean(sight);
+    camera.fov = lens;
+    if (sight) {
+      if (sight.type === 'trees') {
+        // Far enough back for the whole crown.
+        shift.copy(camera.position).sub(sight.point).setY(0).normalize().multiplyScalar(8);
+        camera.position.set(sight.point.x + shift.x, Math.max(sight.point.y - 0.2, camera.position.y), sight.point.z + shift.z);
+      }
+      camera.lookAt(sight.point);
+      camera.fov = Math.min(62, Math.max(5, (Math.atan(sight.span / 2 / Math.max(0.3, camera.position.distanceTo(sight.point))) * 360) / Math.PI));
+    }
+    camera.updateProjectionMatrix();
   }
 
   // From behind, the camera looks over the right shoulder, and comes closer where a hill or a boulder is in the way.
@@ -590,9 +777,11 @@ export function createRenderer(canvas, { onLightning }) {
     const dt = sky.passed ?? 0, { away } = eyes, over = Math.min(1, away / 2);
     if (away < 0.05) { behind.far = 0; return; }
     const water = waterUniforms.waterHeight.value;
-    camera.position.x += Math.cos(eyes.yaw) * 0.34 * over;
-    camera.position.z += Math.sin(eyes.yaw) * 0.34 * over;
-    camera.position.y += 0.16 * over;
+    // Behind a jeep it stays in the middle, and higher.
+    const beside = eyes.drive ? 0 : 0.34 * over;
+    camera.position.x += Math.cos(eyes.yaw) * beside;
+    camera.position.z += Math.sin(eyes.yaw) * beside;
+    camera.position.y += (eyes.drive ? 0.45 : 0.16) * over;
     const edge = world.size - 0.01, boulders = rocks.userData.shades;
     let free = away;
     for (let t = 0.3; t <= away + 0.2; t += 0.15) {
@@ -607,18 +796,47 @@ export function createRenderer(canvas, { onLightning }) {
   function showPerson(half) {
     const { body } = eyes;
     if (!body) return;
-    const x = eyes.x - half, z = eyes.y - half, seen = behind.far > 0.75;
-    person.update({ ...body, x, z, yaw: eyes.yaw, tilt: eyes.tilt }, sky.passed ?? 0);
+    const x = eyes.x - half, z = eyes.y - half, seen = behind.far > 0.75 && !eyes.shot;
+    // At the wheel, they are drawn with the jeep.
+    person.group.visible = !eyes.drive?.own;
+    person.update({ ...body, night: sky.night ?? 0, x, z, yaw: eyes.yaw, tilt: eyes.tilt, seat: eyes.drive ? jeep.seat : null }, sky.passed ?? 0);
     person.show(seen);
     camera.updateMatrixWorld();
     clearUniforms.clearTo.value.set(x, body.h + 0.85, z).applyMatrix4(camera.matrixWorldInverse);
-    clearUniforms.clearWide.value = seen ? 0.95 : 0;
+    clearUniforms.clearWide.value = seen ? (eyes.drive ? 2.1 : 0.95) : 0;
+    // No branch in the face of someone in an open car.
+    if (eyes.drive && !seen) { clearUniforms.clearTo.value.set(0, 0, -2.6); clearUniforms.clearWide.value = 0.9; }
+    // Leaves in front of the subject of a photo make way as well.
+    if (eyes.shot) {
+      const { point, span, type } = eyes.shot, tree = type === 'trees';
+      clearUniforms.clearTo.value.copy(point).applyMatrix4(camera.matrixWorldInverse);
+      if (tree) clearUniforms.clearTo.value.z += 3;
+      clearUniforms.clearWide.value = Math.max(0.5, span * (tree ? 0.6 : 1));
+    }
     const { print } = behind;
-    if (body.grounded && !body.wet && (!print || Math.hypot(print.x - x, print.z - z) > PRINTS.person.step)) {
+    if (!eyes.drive && body.grounded && !body.wet && (!print || Math.hypot(print.x - x, print.z - z) > PRINTS.person.step)) {
       if (print && tracks.marks(world, eyes.x, eyes.y)) tracks.add(world, 'person', eyes.x, eyes.y, body.h, Math.PI - body.facing);
       if (print && body.running && !calm.matches) particles.kick(world, eyes.x, eyes.y, shift.set(x, body.h, z));
       behind.print = { x, z };
     }
+    if (!eyes.drive) stepInWater(x, z, body);
+  }
+
+  // Rings and drops around the feet of someone who walks through puddles or shallow water.
+  let wetFoot = null, nextRing = 0;
+  function stepInWater(x, z, body) {
+    const rings = wetUniforms.steps.value;
+    for (const ring of rings) ring.z = Math.min(9, ring.z + (sky.passed ?? 0));
+    if (calm.matches || !body.grounded || (wetFoot && Math.hypot(wetFoot.x - x, wetFoot.z - z) < 0.38)) return;
+    if (wetFoot && body.speed > 0.2) {
+      if (body.wet) water.ripple(x, z, 0.45);
+      else if (cellAt(world, Math.floor(eyes.x), Math.floor(eyes.y))?.puddle > RAIN.puddle) {
+        rings[nextRing].set(x, z, 0);
+        nextRing = (nextRing + 1) % rings.length;
+        particles.spray(x, body.h, z, body.running ? 1.6 : 0.25);
+      }
+    }
+    wetFoot = { x, z };
   }
 
   // The height of the ground at a place, and how deep the water over it is. Null beyond the land.
@@ -642,13 +860,93 @@ export function createRenderer(canvas, { onLightning }) {
     return trunksNow().some((trunk) => {
       const from = camera.position.x + half, down = camera.position.z + half;
       const ax = trunk.x - from, ay = trunk.y - down, bx = to.x + half - from, by = to.z + half - down, along = (ax * bx + ay * by) / (bx * bx + by * by);
-      return along > 0.03 && along < 0.97 && Math.hypot(ax - bx * along, ay - by * along) < trunk.r * 0.7;
+      return along > 0.01 && along < 0.97 && Math.hypot(ax - bx * along, ay - by * along) < trunk.r;
     });
   }
 
+  // What the middle of the view rests on: an animal first of all, then an insect, a flower or
+  // a tree. point is where it is and span about how large, for a picture of it.
+  function sightAhead(reach) {
+    const sight = whatIsAhead(reach);
+    return sight?.point ? measured(sight) : sight;
+  }
+  function measured(sight) {
+    // How far from the middle it is, and how much of the height of the picture it fills.
+    projected.copy(sight.point).sub(camera.position);
+    const far = projected.length(), half = Math.tan((camera.fov * Math.PI) / 360);
+    return { ...sight, far, off: projected.angleTo(ahead) / half, share: sight.span / (2 * far * half) };
+  }
+  function whatIsAhead(reach) {
+    const lens = camera.fov / 62, id = animalAhead(reach, lens);
+    if (id) {
+      const animal = world.organisms.find((o) => o.id === id), point = herd.positionOf(id).clone(), { high, long } = herd.bodyOf(animal.speciesId);
+      point.y += high / 2;
+      return { type: 'animals', kind: animal.speciesId, id, point, span: Math.max(high * 1.9, long * 1.15) };
+    }
+    const half = world.size / 2, most = Math.min(26, 6 / lens) + behind.far;
+    const closest = (list, spread, placeOf) => {
+      let found = null, best = spread * lens;
+      for (const one of list) {
+        placeOf(one, spotAt);
+        const far = projected.copy(spotAt).sub(camera.position).length();
+        if (far > most) continue;
+        const off = projected.angleTo(ahead) - (0.04 / far) * lens;
+        if (off < best) { best = off; found = one; }
+      }
+      const point = found && placeOf(found, new THREE.Vector3());
+      return point && !isHidden(point) && { one: found, point };
+    };
+    const insect = pollinators.group.visible && closest(pollinators.all, 0.06, (one, to) => to.set(one.x, one.y, one.z));
+    if (insect) return { type: 'insects', kind: insect.one.kind, point: insect.point, span: 0.55 };
+    const x = camera.position.x + half, y = camera.position.z + half;
+    const flower = closest(flowers.open.filter((spot) => Math.abs(spot.x - x) < most && Math.abs(spot.y - y) < most), 0.05, (spot, to) => to.set(spot.x - half, spot.h + 0.25 * spot.tall, spot.y - half));
+    if (flower) return { type: 'flowers', kind: flower.one.kind, point: flower.point, span: 0.75 };
+    // Along the ground, the first trunk that is in the way.
+    const flat = Math.hypot(ahead.x, ahead.z);
+    let tree = null, near = Math.min(16, reach) + behind.far;
+    for (const trunk of flat > 0.15 ? trunksNow() : []) {
+      if (!trunk.tree || trunk.tree.dead) continue;
+      const dx = trunk.x - x, dy = trunk.y - y, along = (dx * ahead.x + dy * ahead.z) / flat, aside = Math.abs(dx * ahead.z - dy * ahead.x) / flat;
+      const height = camera.position.y + (ahead.y / flat) * along;
+      if (along > 0.4 && along < near && aside < trunk.r + 0.2 + along * 0.03 && height > trunk.h - 0.2 && height < trunk.h + 5) { near = along; tree = trunk; }
+    }
+    return tree && { type: 'trees', kind: tree.tree.kind, point: new THREE.Vector3(tree.x - half, tree.h + 1.9, tree.y - half), span: 5.5 };
+  }
+
+  // Where a place in the world is on the screen, in dots, and whether it lies ahead at all.
+  function onScreen(x, y, h) {
+    projected.set(x - world.size / 2, h ?? surfaceHeight(world, x, y) + 0.6, y - world.size / 2);
+    const ahead = shift.copy(projected).applyMatrix4(camera.matrixWorldInverse).z < 0;
+    projected.project(camera);
+    const { clientWidth: w, clientHeight: high } = canvas;
+    return { x: ((ahead ? projected.x : -projected.x) + 1) / 2 * w, y: (1 - (ahead ? projected.y : -projected.y)) / 2 * high, ahead };
+  }
+
+  // An animal that is in plain view, though nobody points at it: the one nearest to the middle.
+  function inView(reach) {
+    const wide = Math.tan((camera.fov * Math.PI) / 360);
+    let found = null, best = 0.72;
+    for (const animal of world.organisms) {
+      const position = animal.alive && !isInside(world, animal) && herd.positionOf(animal.id);
+      if (!position) continue;
+      const far = camera.position.distanceTo(position);
+      const { high, long } = herd.bodyOf(animal.speciesId);
+      // Too small to make out, or too far.
+      if (far > reach + behind.far || Math.max(high, long) / (far * wide) < 0.035) continue;
+      projected.copy(position).setY(position.y + high / 2).project(camera);
+      if (projected.z > 1 || Math.abs(projected.x) > 0.86 || Math.abs(projected.y) > 0.62) continue;
+      const off = Math.hypot(projected.x, projected.y);
+      if (off < best && !isHidden(spotAt.copy(position).setY(position.y + 0.4))) { best = off; found = animal; }
+    }
+    if (!found) return null;
+    const point = herd.positionOf(found.id).clone(), { high, long } = herd.bodyOf(found.speciesId);
+    point.y += high / 2;
+    return measured({ type: 'animals', kind: found.speciesId, id: found.id, point, span: Math.max(high * 1.9, long * 1.15) });
+  }
+
   // The animal in sight that is closest to the middle of the view.
-  function animalAhead(reach) {
-    let found = null, best = 0.12;
+  function animalAhead(reach, lens = 1) {
+    let found = null, best = 0.12 * lens;
     for (const animal of world.organisms) {
       const { id } = animal, position = animal.alive && herd.positionOf(id);
       if (!position || isInside(world, animal)) continue;
@@ -656,7 +954,7 @@ export function createRenderer(canvas, { onLightning }) {
       projected.y += 0.4;
       const far = projected.length();
       if (far > reach + behind.far) continue;
-      const off = projected.angleTo(ahead) - Math.min(0.2, 0.35 / Math.max(0.5, far));
+      const off = projected.angleTo(ahead) - Math.min(0.2 * lens, 0.35 / Math.max(0.5, far));
       if (off < best && !isHidden(spotAt.copy(position).setY(position.y + 0.4))) { best = off; found = id; }
     }
     return found;
@@ -664,9 +962,11 @@ export function createRenderer(canvas, { onLightning }) {
 
   function draw(progress, time, selectedId) {
     refreshGround();
+    if (preparing) return undefined;
     uncover();
     if (menu) return drawMenu(progress, time);
-    herd.update(world, progress, time);
+    herd.car = walking ? eyes.drive : null;
+    herd.update(world, progress, time, camera, 1 / pixelSize());
     const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
     marker.visible = !!spot;
     if (spot) marker.position.set(spot.x, spot.y + (herd.markerHeight(selectedId) || fishView.markerHeight(selectedId)), spot.z);
@@ -802,10 +1102,29 @@ export function createRenderer(canvas, { onLightning }) {
     setWorld,
     setMenu,
     setWalking,
+    // Whether the first picture of a walk can be shown.
+    get settled() { return settled; },
+    // The road for a safari through this land, or null.
+    planRide: () => planSafari(world, { footing, trunks: trunksNow() }),
+    hides: (animal) => isInside(world, animal),
     look: (from) => Object.assign(eyes, from),
     footing,
-    ahead: animalAhead,
+    ahead: sightAhead,
+    inView,
+    // The same sight a moment later.
+    again(sight) {
+      const position = herd.positionOf(sight.id);
+      if (!position) return null;
+      const point = position.clone();
+      point.y += herd.bodyOf(sight.kind).high / 2;
+      return measured({ ...sight, point });
+    },
+    get lakeLevel() { return waterUniforms.waterHeight.value; },
+    onScreen,
+    surfaceHeight,
+    trail: tracks.trail,
     trunks: trunksNow,
+    pathNear: trail.near,
     // Where the camera looks, and which way.
     get centre() { return { x: controls.target.x + world.size / 2, y: controls.target.z + world.size / 2, yaw: Math.atan2(controls.target.x - camera.position.x, camera.position.z - controls.target.z), far: camera.position.distanceTo(controls.target) }; },
     draw,
@@ -821,8 +1140,20 @@ export function createRenderer(canvas, { onLightning }) {
     showBrush,
     setBlueprint,
     paintHeatmap,
+    // The nearest bee: how far off, and on which side of someone looking along yaw.
+    beeNear(x, y, yaw) {
+      if (!pollinators.group.visible) return null;
+      let near = null;
+      for (const bug of pollinators.all) {
+        const dx = bug.x + world.size / 2 - x, dy = bug.z + world.size / 2 - y, far = Math.hypot(dx, dy);
+        if (INSECTS_OF[bug.kind]?.bee && far < (near?.far ?? 5)) near = { far, side: Math.sin(Math.atan2(dx, -dy) - yaw) };
+      }
+      return near;
+    },
+    // Places to sit down, which are only there during a walk.
+    get rests() { return rests.spots; },
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { trunks = null; updateLand(world); terrain.update(); if (walking) beyond.paint(terrain); grass.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
+    refreshPlants: () => { trunks = null; updateLand(world); terrain.update(); if (walking) beyond.paint(terrain); grass.update(); flowers.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
   };
 }

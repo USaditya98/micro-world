@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
 import { cellAt, inside, isWet, streamNear } from '../world/grid.js';
+import { drawnHeight, drawnLevel } from './bed.js';
 import { waterUniforms } from './water-light.js';
 import { AIR, wetUniforms } from './wet.js';
 import { WIND_DIRECTION, windUniforms } from './wind.js';
@@ -102,9 +103,9 @@ const FRAGMENT = `
     if (vSide > 0.001) {
       // The cut side of the land, like the glass of an aquarium.
       float down = waterHeight - vSpot.y;
-      color = mix(shallowColor, deepColor, smoothstep(0.0, 0.8, down)) * daylight;
+      color = mix(shallowColor, deepColor, 1.0 - exp(-down * 1.5)) * daylight;
       color += daylight * 0.5 * smoothstep(0.045, 0.0, down);
-      alpha = 0.42 + 0.35 * smoothstep(0.045, 0.0, down);
+      alpha = 0.42 + 0.3 * smoothstep(0.2, 2.0, down) + 0.35 * smoothstep(0.045, 0.0, down);
     } else {
       float depth = max(0.0, vSpot.y - vBed);
       vec3 normal = normalize(cross(dFdx(vSpot), dFdy(vSpot)));
@@ -129,8 +130,10 @@ const FRAGMENT = `
       }
       normal = normalize(normal);
 
-      color = mix(shallowColor, deepColor, smoothstep(0.02, 0.6, depth)) * daylight;
-      alpha = mix(0.3, 0.76, smoothstep(0.0, 0.45, depth)) + murk * 0.15;
+      // The deeper it is, the less light comes back up: from clear, over green, to nearly black blue.
+      float gone = 1.0 - exp(-depth * 1.7);
+      color = mix(shallowColor, deepColor, gone) * daylight * (1.0 - 0.42 * smoothstep(0.7, 2.4, depth));
+      alpha = min(0.97, mix(0.24, 1.0, 1.0 - exp(-depth * 1.9)) + murk * 0.15);
 
       color *= 1.0 - 0.2 * ruffled;
       // Facets turned towards the sun are lighter, which shows the waves.
@@ -161,7 +164,7 @@ const FRAGMENT = `
       foam += rings * 0.3;
       // Ice spreads from the shallows, and leaves running water open.
       float sheet = ice * (1.0 - smoothstep(0.02, 0.2, speed));
-      float iced = sheet > 0.0 ? smoothstep(0.0, 0.12, sheet * 1.5 - depth * 0.75 - noise(p * 1.7) * 0.25) : 0.0;
+      float iced = sheet > 0.0 ? smoothstep(0.0, 0.12, sheet * 1.5 - min(depth, 0.2 + depth * 0.16) * 0.75 - noise(p * 1.7) * 0.25) : 0.0;
       foam *= 1.0 - iced;
       foam = clamp(foam, 0.0, 0.85);
       color = mix(color, vec3(0.93, 0.98, 0.96) * daylight, foam);
@@ -283,7 +286,7 @@ export function createWaterView() {
 
   function build(world) {
     const n = world.size, half = n / 2;
-    const corner = (x, y) => world.heights[y * (n + 1) + x];
+    const corner = (x, y) => drawnHeight(world.heights[y * (n + 1) + x]);
     // Follows the two triangles that each square of land is made of.
     const bedAt = (x, y, u, v) => (v > u
       ? corner(x, y) + v * (corner(x, y + 1) - corner(x, y)) + u * (corner(x + 1, y + 1) - corner(x, y + 1))
@@ -366,7 +369,7 @@ export function createWaterView() {
     const dt = Math.max(0, Math.min(0.1, time - last));
     last = time;
     waterUniforms.waterTime.value = still ? 0 : time;
-    const height = WATER_LEVEL + FILM + world.water.level;
+    const height = drawnLevel(world.water.level) + FILM;
     const now = waterUniforms.waterHeight.value;
     waterUniforms.waterHeight.value = settled ? now + (height - now) * Math.min(1, dt * 2) : height;
     settled = true;
@@ -438,5 +441,8 @@ export function createWaterView() {
     uniforms.reflecting.value = 1;
   }
 
-  return { group, daylight: uniforms.daylight, sky: uniforms.sky, surface: mesh, build, update, reflect, ripple: (x, z, strength) => ripples.add(x, z, strength), reset: () => { settled = false; } };
+  // Without reflections the water mirrors only the sky.
+  const plainly = () => { uniforms.reflecting.value = 0; };
+
+  return { group, plainly, daylight: uniforms.daylight, sky: uniforms.sky, surface: mesh, build, update, reflect, mirror: target, ripple: (x, z, strength) => ripples.add(x, z, strength), reset: () => { settled = false; } };
 }

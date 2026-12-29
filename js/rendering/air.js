@@ -149,7 +149,7 @@ export function createAir({ detail }) {
   }
 
   // progress runs from 0 to 1 through the hour. Returns what the air is like.
-  function update(world, trees, progress, { wind, sunWay, sun, night, gloom, sky, off, still }) {
+  function update(world, trees, progress, { wind, sunWay, sun, night, gloom, sky, off, still, inside: within = false }) {
     const { tick: hour } = world.clock;
     if (hour !== tick) {
       const next = airOf(world);
@@ -180,7 +180,8 @@ export function createAir({ detail }) {
     // Low sun shows best, and damp air more than dry.
     const low = 1 - THREE.MathUtils.smoothstep(sunWay.y, 0.6, 0.92);
     const hazy = Math.min(1, 0.07 + shown.fog * 0.8 + Math.max(0, shown.humidity - 0.72) * 0.9);
-    sunlit.strength.value = off ? 0 : 0.24 * hazy * (0.25 + 0.75 * low) * Math.max(0, 1 - night * 2) * Math.min(1, sun.intensity / 1.6) * Math.max(0, 1 - gloom * 1.5);
+    // Someone who stands among the trees sees them against the dark.
+    sunlit.strength.value = off ? 0 : (within ? 0.24 * Math.max(0.26, hazy) * 1.5 : 0.24 * hazy) * (0.25 + 0.75 * low) * Math.max(0, 1 - night * 2) * Math.min(1, sun.intensity / 1.6) * Math.max(0, 1 - gloom * 1.5);
     sunlit.sunWay.value.copy(sunWay);
     sunlit.sunTint.value.copy(sun.color);
     if (chosen < 0 || (chosen !== world.clock.day && sunlit.strength.value < 0.005)) choose(world, trees);

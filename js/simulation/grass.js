@@ -1,5 +1,5 @@
 import { felt } from '../data/biomes.js';
-import { CLIMATE } from '../data/climate.js';
+import { CLIMATE, WEATHER } from '../data/climate.js';
 import { FIRE } from '../data/fire.js';
 import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
@@ -13,7 +13,7 @@ export const daylight = (hour) => Math.max(0, Math.sin(((hour - 6) / 12) * Math.
 export function growGrass(world, report = () => {}) {
   const { weather, clock, cells } = world;
   const energy = GRASS.growth * 4 * daylight(clock.hour) * lightOf(weather) * growingWarmth(felt(world));
-  const beaten = weather.type === 'storm' ? CLIMATE.stormDamage : 0;
+  const beaten = WEATHER[weather.type].beats ? CLIMATE.stormDamage : 0;
   const frost = felt(world) < 0 ? CLIMATE.frostWitherRate : 0;
   const parched = weather.water < CLIMATE.witherBelow ? CLIMATE.witherRate : 0;
 

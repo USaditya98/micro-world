@@ -114,17 +114,31 @@ export function createMixer(context) {
     brook.gain.setTargetAtTime(next * 0.085, context.currentTime, 0.4);
   }
 
-  // One footstep: a short rustle, or a splash.
-  function footstep(wet) {
-    const start = context.currentTime + 0.01, source = context.createBufferSource();
-    source.buffer = noise;
-    const volume = gain(0);
-    volume.gain.setValueAtTime(0, start);
-    volume.gain.linearRampToValueAtTime(wet ? 0.11 : 0.05, start + 0.02);
-    volume.gain.exponentialRampToValueAtTime(0.0008, start + (wet ? 0.3 : 0.15));
-    source.connect(filter('bandpass', (wet ? 900 : 480) * (0.85 + Math.random() * 0.3), 0.8)).connect(volume).connect(weather);
-    source.start(start, Math.random() * 4);
-    source.stop(start + 0.35);
+  // One footstep, made of short bursts of noise: [start, length, pitch, sharpness, level].
+  const STEPS = {
+    grass: () => [[0, 0.15, 480, 0.8, 0.05]],
+    water: () => [[0, 0.3, 900, 0.8, 0.11]],
+    puddle: () => [[0, 0.2, 1150, 0.9, 0.085], [0.05, 0.16, 2100, 1.2, 0.03]],
+    // Dry leaves crackle, a few at a time.
+    leaves: () => [[0, 0.14, 1500, 0.6, 0.045], ...Array.from({ length: 5 }, () => [Math.random() * 0.17, 0.03 + Math.random() * 0.03, 2600 + Math.random() * 3200, 1.6, 0.04 + Math.random() * 0.045])],
+    // Snow creaks as it is pressed together.
+    snow: () => [[0, 0.24, 1050, 2.2, 0.06], [0.06, 0.16, 1700, 3, 0.04]],
+    sand: () => [[0, 0.2, 700, 0.6, 0.035]],
+    mud: () => [[0, 0.13, 330, 1.2, 0.09], [0.1, 0.1, 620, 2, 0.05]],
+    stone: () => [[0, 0.045, 1900, 1.4, 0.075], [0.055, 0.06, 1200, 1, 0.03]],
+  };
+  function footstep(ground) {
+    const now = context.currentTime + 0.01;
+    for (const [at, long, pitch, sharp, level] of (STEPS[ground] ?? STEPS.grass)()) {
+      const source = context.createBufferSource(), volume = gain(0), start = now + at;
+      source.buffer = noise;
+      volume.gain.setValueAtTime(0, start);
+      volume.gain.linearRampToValueAtTime(level, start + Math.min(0.02, long * 0.25));
+      volume.gain.exponentialRampToValueAtTime(0.0008, start + long);
+      source.connect(filter('bandpass', pitch * (0.85 + Math.random() * 0.3), sharp)).connect(volume).connect(weather);
+      source.start(start, Math.random() * 4);
+      source.stop(start + long + 0.05);
+    }
   }
 
   function set(levels) {

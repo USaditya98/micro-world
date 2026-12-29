@@ -9,6 +9,8 @@ const DAY = 24;
 // seeds: chance of a seed on each day of its seed season. reach: how far seeds
 // travel, in cells, and drift how much of that is with the wind.
 // frailty: how hard storms are on it.
+// fruit: how much more or less than usual ripens in each season, for trees that have
+// a season of their own.
 export const TREES = {
   oak: {
     id: 'oak', name: 'Oak', plural: 'Oaks', evergreen: false,

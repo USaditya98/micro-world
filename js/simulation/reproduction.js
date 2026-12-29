@@ -18,8 +18,8 @@ const NEST_REACH = 8;
 function isCrowded(ctx, animal) {
   const { crowdRadius, crowdLimit } = SPECIES[animal.speciesId];
   let near = 0;
-  for (const other of ctx.living) {
-    if (other !== animal && other.alive && other.speciesId === animal.speciesId && distance(animal, other) <= crowdRadius) near += 1;
+  for (const other of ctx.kin[animal.speciesId]) {
+    if (other !== animal && other.alive && distance(animal, other) <= crowdRadius) near += 1;
   }
   // Herds are used to company.
   return near >= crowdLimit + (SPECIES[animal.speciesId].herds ? 2 : 0);
@@ -72,10 +72,10 @@ export function seekMate(ctx, animal) {
   if (animal.sex !== 'male' || !canBreed(ctx, animal)) return false;
   const species = SPECIES[animal.speciesId];
   let mate = null, least = Infinity;
-  for (const other of ctx.living) {
-    if (other.speciesId !== animal.speciesId || other.sex !== 'female' || !canBreed(ctx, other)) continue;
+  for (const other of ctx.kin[animal.speciesId]) {
+    if (other.sex !== 'female') continue;
     const d = distance(animal, other);
-    if (d > species.mateRadius) continue;
+    if (d > species.mateRadius || !canBreed(ctx, other)) continue;
     // Close relatives only when there is nobody else.
     const cost = d + kinship(animal, other) * 60;
     if (cost < least) { mate = other; least = cost; }
@@ -104,7 +104,7 @@ export function updatePregnancy(ctx, animal) {
   // are less likely to end up all male or all female.
   const offset = scarcerSex(ctx.living, species.id, rng) === 'male' ? 1 : 0;
   for (let i = 0; i < count; i++) {
-    const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female', mother: animal.id, nest: animal.nest });
+    const baby = createAnimal(world, rng, species.id, animal, { sex: (i + offset) % 2 ? 'male' : 'female', mother: species.independent ? null : animal.id, nest: species.independent ? null : animal.nest });
     inherit(world, baby, animal, animal.father);
     ctx.born.push(baby);
     ctx.population[species.id] += 1;

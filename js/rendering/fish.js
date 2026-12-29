@@ -91,6 +91,9 @@ const hash = (text, salt) => {
   return (Math.imul(h, 2246822519) >>> 0) / 4294967296;
 };
 
+// One fish on its own, for pictures.
+export const fishShape = (id) => merge(lookOf(id).parts);
+
 export function createFishView({ onSplash }) {
   const group = new THREE.Group();
   let kinds = {};
@@ -197,6 +200,15 @@ export function createFishView({ onSplash }) {
       x += (b.x + 0.5 - x) * 0.6;
       y += (b.y + 0.5 - y) * 0.6;
       bed = surfaceHeight(world, x, y);
+      // And from there on to where the water is deep enough for it.
+      const edge = world.size - 0.4, h = (px, py) => surfaceHeight(world, Math.max(0.1, Math.min(edge, px)), Math.max(0.1, Math.min(edge, py)));
+      for (let k = 0; k < 7 && bed > surface - size * 0.5; k++) {
+        const sx = h(x - 0.3, y) - h(x + 0.3, y), sy = h(x, y - 0.3) - h(x, y + 0.3), steep = Math.hypot(sx, sy);
+        if (steep < 0.002) break;
+        x += (sx / steep) * 0.2;
+        y += (sy / steep) * 0.2;
+        bed = h(x, y);
+      }
     }
     const low = bed + size * 0.24, high = surface - size * 0.2;
     const level = 0.35 + 0.5 * hash(id, 3) + 0.12 * Math.sin(time * 0.4 + entry.h * 20);

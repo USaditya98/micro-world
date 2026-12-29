@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RAIN } from '../data/rain.js';
 import { inside } from '../world/grid.js';
+import { drawnHeight } from './bed.js';
 
 // Smooth noise that repeats without a seam, so that shaders only have to look it up.
 function noise() {
@@ -30,6 +31,8 @@ export const wetUniforms = {
   rainTime: { value: 0 },
   // The colour that puddles reflect.
   wetSky: { value: new THREE.Color() },
+  // Where someone has just stepped into a puddle, and how long ago.
+  steps: { value: Array.from({ length: 4 }, () => new THREE.Vector3(0, 0, 9)) },
   // One dot per square: lying water, water in the ground, whether it is land, and how
   // near it is to open water.
   landMap: { value: null },
@@ -50,6 +53,13 @@ export const wetUniforms = {
   // Dew on the plants, or frost when it is cold.
   dewy: { value: 0 },
   frosty: { value: 0 },
+  // The headlights of the jeep: where they are, where they point, and how bright they are. They are
+  // not a lamp of the scene, because every material would need another shader for one.
+  lampAt: { value: new THREE.Vector3() },
+  lampTo: { value: new THREE.Vector3(0, 0, 1) },
+  lampOn: { value: 0 },
+  // 1 for a lantern, which shines to all sides.
+  lampRound: { value: 0 },
 };
 
 const blank = new THREE.DataTexture(new Uint8Array(4), 1, 1);
@@ -60,7 +70,7 @@ wetUniforms.heightMap.value = blank;
 export function mapLand(world) {
   const { size, cells, heights } = world;
   const n = size + 1;
-  const high = new THREE.DataTexture(Uint16Array.from(heights, THREE.DataUtils.toHalfFloat), n, n, THREE.RedFormat, THREE.HalfFloatType);
+  const high = new THREE.DataTexture(Uint16Array.from(heights, (h) => THREE.DataUtils.toHalfFloat(drawnHeight(h))), n, n, THREE.RedFormat, THREE.HalfFloatType);
   high.minFilter = high.magFilter = THREE.LinearFilter;
   high.needsUpdate = true;
   const land = new THREE.DataTexture(new Uint8Array(size * size * 4), size, size);
@@ -97,6 +107,7 @@ const SHARED = `
   uniform vec2 cloudDrift;
   uniform float cloudShade;
   uniform float cloudCover;
+  uniform vec3 steps[4];
   uniform vec3 airColor;
   uniform sampler2D airNoise;
   uniform float dewy;
@@ -106,6 +117,26 @@ const SHARED = `
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(wetHash(i), wetHash(i + vec2(1, 0)), f.x), mix(wetHash(i + vec2(0, 1)), wetHash(i + vec2(1, 1)), f.x), f.y);
+  }
+  uniform vec3 lampAt;
+  uniform vec3 lampTo;
+  uniform float lampOn;
+  uniform float lampRound;
+  // facing: as the camera sees it.
+  vec3 headlight(vec3 at, vec3 facing) {
+    if (lampOn < 0.01) return vec3(0.0);
+    vec3 way = at - lampAt;
+    if (lampRound > 0.5) {
+      float far = length(way), left = 1.0 - far / 12.0;
+      if (left <= 0.0) return vec3(0.0);
+      float open = 0.38 + 0.62 * max(0.0, -dot(facing, normalize((viewMatrix * vec4(way, 0.0)).xyz)));
+      return vec3(1.0, 0.7, 0.36) * lampOn * open * left * left / (0.9 + far * far * 0.09);
+    }
+    float along = dot(way, lampTo);
+    if (along < 0.05 || along > 18.0) return vec3(0.0);
+    float aside = length(way - lampTo * along) / (along + 0.5);
+    float lit = 0.3 + 0.7 * max(0.0, -dot(facing, normalize((viewMatrix * vec4(way, 0.0)).xyz)));
+    return vec3(1.0, 0.88, 0.62) * lampOn * lit * smoothstep(0.6, 0.12, aside) * smoothstep(18.0, 7.0, along) / (1.0 + along * along * 0.035);
   }
   float shine = 0.0;
   float underCloud(vec2 at) {
@@ -186,7 +217,7 @@ export function wetPlants(shader, spot, leafy = 0.3) {
         }
       }`)
     .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${SMOOTHER}`)
-    .replace('#include <opaque_fragment>', `outgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>`);
+    .replace('#include <opaque_fragment>', `outgoingLight += diffuseColor.rgb * headlight(${spot}, normal);\noutgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>`);
 }
 
 // The shade of clouds, and fog, for things that do not get wet, such as animals.
@@ -204,7 +235,7 @@ export function inWeather(material) {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying float vVeil;\nvarying vec3 vAir;${SHARED}`)
       .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= underCloud(vAir.xz);')
-      .replace('#include <opaque_fragment>', 'outgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>');
+      .replace('#include <opaque_fragment>', 'outgoingLight += diffuseColor.rgb * headlight(vAir, normal);\noutgoingLight = mix(outgoingLight, airColor, vVeil);\n#include <opaque_fragment>');
   };
   material.customProgramCacheKey = () => 'air';
   return material;
@@ -262,11 +293,17 @@ export const WET_GROUND = {
         float from = distance(vSpot.xz, middle) - age * 0.14;
         float ring = step(seed, raining + 0.1) * raining * exp(-from * from * 6000.0) * (1.0 - age);
         vec3 look = normalize(cameraPosition - vSpot);
+        for (int i = 0; i < 4; i++) {
+          float old = steps[i].z;
+          if (old > 1.3) continue;
+          float out1 = distance(vSpot.xz, steps[i].xy) - old * 0.55, out2 = out1 + 0.11;
+          puddleSky += pool * (exp(-out1 * out1 * 1500.0) + 0.6 * exp(-out2 * out2 * 1500.0)) * (1.0 - old / 1.3) * 0.75;
+        }
         puddleSky += pool * (0.26 + 0.5 * pow(1.0 - max(look.y, 0.0), 2.0)) + pool * ring * 0.8;
       }
     }`,
   rough: SMOOTHER,
   glow: 'totalEmissiveRadiance += wetSky * puddleSky;',
   // Not under water, which has its own surface, nor on the cut sides of the land.
-  air: 'if (vSpot.y > waterHeight && facing.y > 0.12) outgoingLight = mix(outgoingLight, airColor, veil(vSpot));',
+  air: 'outgoingLight += diffuseColor.rgb * headlight(vSpot, normal);\nif (vSpot.y > waterHeight && facing.y > 0.12) outgoingLight = mix(outgoingLight, airColor, veil(vSpot));',
 };

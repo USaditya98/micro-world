@@ -76,6 +76,14 @@ export function saveWorld(world) {
   return result;
 }
 
+// The field journal is one record, shared by all worlds.
+const JOURNAL = 'journal';
+export async function loadJournal() {
+  const db = await open();
+  return finished(db.transaction(STORE).objectStore(STORE).get(JOURNAL));
+}
+export const saveJournal = (pages) => write((saves) => saves.put(pages, JOURNAL));
+
 // Named copies, newest first.
 export async function listCopies() {
   const db = await open();

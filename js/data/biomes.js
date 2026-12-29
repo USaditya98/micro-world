@@ -24,7 +24,15 @@ const DATA = {
     about: 'Misty mountains along the west coast of India, older than the Himalayas. The monsoon breaks against them and feeds rainforest, high grassland and countless streams.',
     weather: 'Warm all year, with months of heavy monsoon rain and a dry winter.',
     land: { relief: 1.25, lakes: 0.13, moisture: 0.12, fertility: 0.08, trees: 1.45, grassland: 0.65, foothills: 2.8, peaks: 5.2, treeLine: 7.6, treesThin: 5.6, snowLine: 99, cliff: 1.6,
-      woods: { high: { nilgiri_rhododendron: 0.7, ironwood: 0.3 }, wet: { pongam: 0.7, jackfruit: 0.3 }, rich: { jackfruit: 0.45, teak: 0.4, ironwood: 0.15 }, other: { teak: 0.5, ironwood: 0.3, jackfruit: 0.2 } } },
+      woodsFrom: { high: 3.4, rich: 0.8, semi: 0.66 },
+      // Rainforest on rich soil, figs and jamun along the water, and woods that shed their leaves on the rest.
+      woods: {
+        high: { nilgiri_rhododendron: 0.6, wild_durian: 0.15, pali: 0.15, nagkesar: 0.1 },
+        wet: { jamun: 0.32, cluster_fig: 0.28, jackfruit: 0.18, pongam: 0.22 },
+        rich: { dipterocarp: 0.24, ironwood: 0.18, nagkesar: 0.14, wild_durian: 0.18, pali: 0.14, black_dammar: 0.12 },
+        semi: { jamun: 0.24, jackfruit: 0.26, cluster_fig: 0.2, black_dammar: 0.1, dipterocarp: 0.1, mango: 0.1 },
+        other: { kindal: 0.28, ben_teak: 0.26, teak: 0.2, mango: 0.26 },
+      } },
     climate: { usedTo: 11, swing: 4, drying: 0.9, humidity: 0.08 },
     seasons: [
       season('spring', 'Hot season', 28, { sunny: 45, cloudy: 28, rain: 20, storm: 7 }),

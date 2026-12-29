@@ -5,9 +5,11 @@ import { seasonOf } from '../simulation/weather.js';
 import { cellAt, index, inside, isDamp } from '../world/grid.js';
 import { contactUniforms } from './contact.js';
 import { lightUnderwater } from './water-light.js';
+import { drawnHeight } from './bed.js';
+import { trailUniforms } from './trail.js';
 
 // The underside of the land.
-export const BASE = -1.6;
+export const BASE = -2.4;
 const color = (hex) => new THREE.Color(hex);
 const FOREST_COLORS = {
   soil: color('#8d6847'),
@@ -44,6 +46,7 @@ function blended(material) {
   material.userData.size = { value: 1 };
   material.onBeforeCompile = (shader) => {
     wet(shader);
+    Object.assign(shader.uniforms, trailUniforms);
     shader.uniforms.shadeMap = contactUniforms.shadeMap;
     shader.uniforms.groundMap = material.userData.map;
     shader.uniforms.groundSize = material.userData.size;
@@ -55,12 +58,23 @@ function blended(material) {
         uniform sampler2D groundMap;
         uniform sampler2D shadeMap;
         uniform float groundSize;
+        uniform sampler2D trailMap;
+        uniform float underfoot;
+        float lumps = 0.0;
+        float close = 0.0;
+        float craggy = 0.0;
         varying vec3 vSoft;
         float groundHash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5453); }
         float groundNoise(vec2 p) {
           vec2 i = floor(p), f = fract(p);
           f = f * f * (3.0 - 2.0 * f);
           return mix(mix(groundHash(i), groundHash(i + vec2(1, 0)), f.x), mix(groundHash(i + vec2(0, 1)), groundHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        // The same in all directions, for cliffs: nothing is drawn out there, whichever way they face.
+        float cragNoise(vec3 p) {
+          float y = floor(p.y), f = p.y - y;
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(groundNoise(p.xz + y * vec2(17.3, 9.1)), groundNoise(p.xz + (y + 1.0) * vec2(17.3, 9.1)), f);
         }`)
       .replace('#include <color_fragment>', `#include <color_fragment>
         {
@@ -73,11 +87,55 @@ function blended(material) {
           at = floor(at) + smoothstep(0.24, 0.76, part) + 0.5;
           diffuseColor.rgb = texture2D(groundMap, at / groundSize).rgb;
           diffuseColor.rgb *= 0.94 + 0.08 * groundNoise(spot * 0.45 + 11.0) + 0.05 * groundNoise(spot * 5.0) + 0.04 * groundNoise(spot * 17.0);
+          if (underfoot > 0.0) {
+            // Bare earth on the path, with an uneven edge, and grain everywhere close by.
+            close = underfoot * (1.0 - smoothstep(9.0, 30.0, distance(cameraPosition, vSpot)));
+            // Each layer lies turned, or its rows would show, and ends where it is finer than the
+            // dots of the screen.
+            vec2 ground_ = spot;
+            float dot_ = max(length(dFdx(ground_)), length(dFdy(ground_)));
+            float mid = groundNoise(mat2(0.8, 0.6, -0.6, 0.8) * ground_ * 7.0);
+            float fine = mix(0.5, groundNoise(mat2(0.454, 0.891, -0.891, 0.454) * ground_ * 31.0), 1.0 - smoothstep(0.25, 0.7, dot_ * 31.0));
+            float grit = mix(0.5, groundNoise(mat2(0.927, -0.375, 0.375, 0.927) * ground_ * 83.0), 1.0 - smoothstep(0.25, 0.7, dot_ * 83.0));
+            float upright = 1.0 - abs(normalize(cross(dFdx(vSpot), dFdy(vSpot))).y);
+            craggy = smoothstep(0.12, 0.34, upright);
+            float layers = 0.5;
+            if (craggy > 0.0) {
+              vec3 rock_ = vSpot + 0.35 * (cragNoise(vSpot * 1.3 + 5.0) - 0.5);
+              float dots_ = max(length(dFdx(vSpot)), length(dFdy(vSpot)));
+              // Layers that lie a little askew, with grain on them.
+              layers = cragNoise(vec3(rock_.x * 0.8, rock_.y * 5.2 + rock_.x * 0.9, rock_.z * 0.8));
+              float blocks = cragNoise(rock_ * vec3(3.1, 4.3, 3.1) + 9.0);
+              mid = mix(mid, 0.45 * layers + 0.55 * blocks, craggy);
+              fine = mix(fine, mix(0.5, cragNoise(rock_ * 17.0), 1.0 - smoothstep(0.25, 0.7, dots_ * 17.0)), craggy);
+              grit = mix(grit, mix(0.5, cragNoise(rock_ * 61.0), 1.0 - smoothstep(0.25, 0.7, dots_ * 61.0)), craggy);
+            }
+            float trod = smoothstep(0.28, 0.62, texture2D(trailMap, spot / groundSize).r + (mid - 0.5) * 0.42 + (fine - 0.5) * 0.16) * step(waterHeight, vSpot.y);
+            vec3 earth = mix(vec3(0.17, 0.105, 0.06), vec3(0.34, 0.225, 0.135), 0.55 * mid + 0.45 * groundNoise(spot * 1.7 + 4.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, earth, trod * 0.94 * (1.0 - smoothstep(0.55, 0.8, diffuseColor.b)));
+            float bare = max(trod, smoothstep(0.03, -0.05, diffuseColor.g - diffuseColor.r));
+            // Tangled green between the blades.
+            diffuseColor.rgb *= mix(1.0, 0.66 + 0.4 * fine + 0.28 * grit, close * mix(1.0, 0.75, bare));
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 0.95, 0.6), close * (1.0 - bare) * smoothstep(0.55, 0.8, mid) * 0.5);
+            // Cliffs have pale and dark layers.
+            craggy *= bare;
+            diffuseColor.rgb *= 1.0 + craggy * close * (layers - 0.5) * 0.75;
+            // Small stones in the earth.
+            vec2 rows = mat2(0.88, 0.475, -0.475, 0.88) * ground_ * 11.0, box = floor(rows), in_ = fract(rows) - 0.5 - 0.62 * (vec2(groundHash(box + 3.0), groundHash(box + 8.0)) - 0.5);
+            float bit = step(0.76, groundHash(box)) * (1.0 - smoothstep(0.12, 0.4, dot_ * 11.0)) * smoothstep(0.2, 0.12, (0.75 + groundHash(box + 6.0)) * length(in_ * vec2(1.0, 0.7 + groundHash(box + 5.0) * 0.8)));
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.3, 0.28, 0.24) * (0.6 + 0.7 * groundHash(box + 1.0)), bit * bare * close * 0.8 * (1.0 - craggy));
+            lumps = (mid * 0.9 + fine * 0.35 + grit * 0.12 + bit * bare * 0.7 * (1.0 - craggy) - trod * 0.5 + craggy * (mid * 1.5 + fine * 0.6 + grit * 0.12)) * close;
+          }
           diffuseColor.rgb *= 1.0 - texture2D(shadeMap, spot / groundSize).r * vec3(1.0, 0.96, 0.88);
         }`)
-      // Gentle ground is rounded, and only steep rock keeps its facets.
+      // Gentle ground is rounded, and only steep rock keeps its facets. Close by, that is too coarse.
       .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
-        normal = normalize(mix(normal, normalize(vSoft), smoothstep(0.62, 0.8, abs(facing.y))));`);
+        normal = normalize(mix(normal, normalize(vSoft), max(close, smoothstep(0.62, 0.8, abs(facing.y)))));
+        if (close > 0.01) {
+          vec3 across = dFdx(-vViewPosition), down = dFdy(-vViewPosition), r1 = cross(down, normal), r2 = cross(normal, across);
+          float size = dot(across, r1);
+          normal = normalize(abs(size) * normal - sign(size) * (dFdx(lumps) * r1 + dFdy(lumps) * r2) * 0.045);
+        }`);
   };
   material.customProgramCacheKey = () => 'blended-ground';
   return material;
@@ -102,7 +160,7 @@ export function surfaceHeight(world, px, py) {
   const x = Math.min(n - 1, Math.max(0, Math.floor(px)));
   const y = Math.min(n - 1, Math.max(0, Math.floor(py)));
   const fx = px - x, fy = py - y;
-  const h = (i, j) => world.heights[(y + j) * (n + 1) + x + i];
+  const h = (i, j) => drawnHeight(world.heights[(y + j) * (n + 1) + x + i]);
   return fy > fx
     ? h(0, 0) + fy * (h(0, 1) - h(0, 0)) + fx * (h(1, 1) - h(0, 1))
     : h(0, 0) + fx * (h(1, 0) - h(0, 0)) + fy * (h(1, 1) - h(1, 0));
@@ -120,7 +178,7 @@ export function createTerrain(world) {
   const LAND = landOf(world), COLORS = coloursFor(world);
   const n = world.size;
   const half = n / 2;
-  const h = (x, y) => world.heights[y * (n + 1) + x];
+  const h = (x, y) => drawnHeight(world.heights[y * (n + 1) + x]);
   const group = new THREE.Group();
 
   const land = [];

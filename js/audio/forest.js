@@ -1,4 +1,4 @@
-import { CALLS, VOICES } from '../data/walker.js';
+import { heardFrom } from '../data/voices.js';
 
 const EARSHOT = 20;
 // Birdsong by day and crickets on warm nights, made from short gliding tones.
@@ -62,28 +62,94 @@ export function createForest(context, output, footstep) {
   }
 
   // Footsteps, and the calls of animals nearby, from the side on which they stand.
-  let strides = 0, nextCall = 0;
-  function near({ x, y, yaw, steps, wet, animals }, night) {
+  let strides = 0, nextCall = 0, cued = null, welcomed = true, listened = false;
+  // Bees hum louder the closer they are.
+  let hum = null;
+  function buzz(bee) {
+    if (!hum && !bee) return;
+    if (!hum) {
+      hum = { wave: context.createOscillator(), tone: context.createBiquadFilter(), place: context.createStereoPanner(), level: gain(0) };
+      hum.wave.type = 'sawtooth';
+      hum.wave.frequency.value = 215;
+      Object.assign(hum.tone, { type: 'bandpass' }).frequency.value = 480;
+      hum.wave.connect(hum.tone).connect(hum.place).connect(hum.level).connect(output);
+      hum.wave.start();
+    }
+    const now = context.currentTime;
+    hum.level.gain.setTargetAtTime(bee ? 0.05 * Math.max(0, 1 - bee.far / 5) ** 2 : 0, now, 0.15);
+    if (!bee) return;
+    hum.place.pan.setTargetAtTime(bee.side * 0.8, now, 0.1);
+    hum.wave.frequency.setTargetAtTime(205 + Math.random() * 30, now, 0.08);
+  }
+
+  // A diesel engine: a deep uneven hum that rises with the speed. It dies down while the jeep
+  // stands at a view, and then the birds seem louder.
+  let motor = null;
+  function engine(state) {
+    if (!motor && !state) return;
+    const now = context.currentTime;
+    if (!motor) {
+      motor = { low: context.createOscillator(), high: context.createOscillator(), knock: context.createOscillator(), beat: gain(0.3), tone: context.createBiquadFilter(), level: gain(0) };
+      motor.low.type = 'sawtooth'; motor.high.type = 'square'; motor.knock.type = 'sine';
+      Object.assign(motor.tone, { type: 'lowpass' }).frequency.value = 160;
+      const pulse = gain(0.75);
+      motor.knock.connect(motor.beat).connect(pulse.gain);
+      motor.low.connect(pulse);
+      motor.high.connect(gain(0.35)).connect(pulse);
+      pulse.connect(motor.tone).connect(motor.level).connect(output);
+      for (const wave of [motor.low, motor.high, motor.knock]) wave.start();
+    }
+    const speed = state?.speed ?? 0, turns = 31 + Math.min(4, speed) * 9 + Math.sin(now * 1.7) * 0.7;
+    motor.low.frequency.setTargetAtTime(turns, now, 0.25);
+    motor.high.frequency.setTargetAtTime(turns * 2.01, now, 0.25);
+    motor.knock.frequency.setTargetAtTime(turns / 2.6, now, 0.25);
+    motor.tone.frequency.setTargetAtTime(130 + speed * 45, now, 0.3);
+    motor.level.gain.setTargetAtTime(state?.on ? 0.05 + Math.min(4, speed) * 0.012 : 0, now, state?.on ? 0.35 : 0.7);
+    // Two reeds that do not quite agree.
+    if (state?.horn && !motor.honked) for (const pitch of [372, 441]) {
+      const reed = context.createOscillator(), loud = gain(0), soft = context.createBiquadFilter();
+      reed.type = 'sawtooth';
+      reed.frequency.value = pitch;
+      soft.frequency.value = 1500;
+      reed.connect(soft).connect(loud).connect(output);
+      for (const [at, value] of [[0, 0.05], [0.16, 0], [0.26, 0.05], [0.6, 0]]) loud.gain.setTargetAtTime(value, now + at, 0.018);
+      reed.start(now);
+      reed.stop(now + 0.9);
+    }
+    motor.honked = Boolean(state?.horn);
+    birds.gain.setTargetAtTime(state ? (state.on ? 0.85 : 1.7) : 1, now, 0.8);
+  }
+
+  function near({ x, y, yaw, steps, wet, ground, animals, bee, onCall, listening = false, cue = null }, night) {
+    // Whoever listens hears more, from further away.
+    if (listening && !listened) nextCall = Math.min(nextCall, context.currentTime + 0.3);
+    listened = listening;
+    // Somewhere worth seeing, something calls soon.
+    if (cue !== cued) { cued = cue; if (cue) { nextCall = Math.min(nextCall, context.currentTime + 0.8); welcomed = false; } }
+    const earshot = EARSHOT * (listening || !welcomed ? 1.6 : 1);
+    buzz(bee);
     if (steps === null) strides = 0;
     else if (Math.floor(steps / 0.72) !== strides) {
-      if (strides) footstep(wet);
+      if (strides) footstep(wet ? 'water' : ground);
       strides = Math.floor(steps / 0.72);
     }
     const now = context.currentTime;
     if (now < nextCall) return;
-    nextCall = now + 3 + Math.random() * 6;
+    nextCall = now + (listening ? 1.4 + Math.random() * 1.6 : 3 + Math.random() * 6);
     const callers = animals.filter((o) => {
-      const voice = CALLS[VOICES[o.speciesId]];
-      return o.alive && voice && (!voice.night || night) && Math.hypot(o.x - x, o.y - y) < EARSHOT && !['sleep', 'rest', 'hide', 'stalk'].includes(o.state);
+      const voice = o.alive && heardFrom(o.speciesId);
+      return voice && (!voice.night || night) && Math.hypot(o.x - x, o.y - y) < earshot && !['sleep', 'rest', 'hide', 'stalk'].includes(o.state);
     });
     if (!callers.length) return;
+    welcomed = true;
     const caller = callers[Math.floor(Math.random() * callers.length)];
     const away = Math.hypot(caller.x - x, caller.y - y), side = Math.sin(Math.atan2(caller.x - x, y - caller.y) - yaw);
     const place = context.createStereoPanner();
     place.pan.value = side * 0.85;
     place.connect(birds);
-    const pitch = 0.94 + Math.random() * 0.12, level = 0.075 * (1 - away / EARSHOT) + 0.008;
-    for (const [t, length, from, to] of CALLS[VOICES[caller.speciesId]].notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
+    onCall?.(caller);
+    const pitch = 0.94 + Math.random() * 0.12, level = (0.075 * (1 - away / earshot) + 0.008) * (listening ? 1.5 : 1);
+    for (const [t, length, from, to] of heardFrom(caller.speciesId).notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
   }
 
   // One call, close by and clear. Overtones let small speakers carry the deep ones.
@@ -97,5 +163,5 @@ export function createForest(context, output, footstep) {
     return Math.max(...notes.map(([t, length]) => t + length));
   }
 
-  return { playUntil, near, call };
+  return { playUntil, near, call, buzz, engine };
 }

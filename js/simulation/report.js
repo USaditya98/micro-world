@@ -1,11 +1,13 @@
 import { yearDays } from './calendar.js';
 import { WATER_LEVEL } from '../config.js';
-import { CLIMATE } from '../data/climate.js';
+import { CLIMATE, WEATHER } from '../data/climate.js';
 import { FEW_HUNTERS, HUNGRY_FROM, SHORT_OF_PREY, THIRSTY_FROM, WEAK_BELOW } from '../data/dashboard.js';
 import { FISH } from '../data/fish.js';
 import { biomeOf, felt } from '../data/biomes.js';
 import { withArticle } from '../data/natives.js';
-import { GRASS, nicheOf, SPECIES } from '../data/species.js';
+import { GROUPS } from '../data/insects.js';
+import { GRASS, kindOf, nicheOf, SPECIES } from '../data/species.js';
+import { insectCensus } from './insects.js';
 import { FOREST, TREES } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { isDamp, isLand, isWet, lakesOf } from '../world/grid.js';
@@ -16,7 +18,7 @@ import { NESTS } from '../data/nests.js';
 import { isDependent, isInside } from './nests.js';
 import { hasPuddle } from './runoff.js';
 import { airOf } from './atmosphere.js';
-import { cloudName, cloudOf, isSnowing, windOf, lightOf, seasonOf, weatherName } from './weather.js';
+import { cloudName, cloudOf, isSnowing, isWet as isFalling, windOf, lightOf, seasonOf, weatherName } from './weather.js';
 
 // Turns the state of the world into the rows of the dashboard. It only reads.
 // Each section works out its rows when asked, so closed sections cost nothing.
@@ -55,7 +57,7 @@ export function buildReport(world, survey, log) {
 
   function grassState() {
     const state = { healthy: 0, growing: 0, dying: 0, bare: 0, total: 0, most: 0 };
-    const frost = chill < 0, parched = weather.water < CLIMATE.witherBelow, storm = weather.type === 'storm';
+    const frost = chill < 0, parched = weather.water < CLIMATE.witherBelow, storm = Boolean(WEATHER[weather.type].beats);
     cells.forEach((cell, i) => {
       if (!isLand(world, i) || cell.grassMax === 0) return;
       state.total += cell.grass;
@@ -74,8 +76,9 @@ export function buildReport(world, survey, log) {
     const of = (n) => (grass.cells ? n / grass.cells : 0);
     const trees = land.filter((c) => isAlive(c.tree) && c.tree.growth > 0);
     const lakeCells = land.filter((c) => c.type === 'water');
+    const living = insectCensus(world);
     const weed = lakeCells.length ? lakeCells.reduce((a, c) => a + c.algae, 0) / lakeCells.length : 0;
-    const why = chill < 0 ? 'Frost is killing grass.' : weather.type === 'storm' ? 'The storm is beating grass down.'
+    const why = chill < 0 ? 'Frost is killing grass.' : WEATHER[weather.type].beats ? `The ${weather.type} is beating grass down.`
       : weather.water < CLIMATE.witherBelow ? 'Dry ground is withering grass away from water.' : 'Nothing is killing grass right now.';
     return [
       { id: 'trees', label: 'Trees', value: count(trees.length), layer: 'trees', details: treeKinds.map((t) => [t.plural, count(trees.filter((c) => c.tree.kind === t.id).length)]), note: 'See Forest for more.' },
@@ -86,7 +89,10 @@ export function buildReport(world, survey, log) {
       { id: 'growing', label: 'Growing grass', value: percent(of(grass.growing)), share: of(grass.growing), details: [['Squares', count(grass.growing)]] },
       { id: 'dying', label: 'Dying grass', value: percent(of(grass.dying)), share: of(grass.dying), tone: grass.dying ? 'bad' : '', details: [['Squares', count(grass.dying)]], note: why },
       { id: 'bare', label: 'Grazed bare', value: percent(of(grass.bare)), share: of(grass.bare), tone: of(grass.bare) > 0.15 ? 'warn' : '', details: [['Squares', count(grass.bare)]], note: 'Roots survive, so it can grow back.' },
-      { id: 'others', label: 'Waterweed and fungi', value: percent(weed), share: weed, details: [['Waterweed in lakes', percent(weed)], ['Mushroom patches', count(land.filter((c) => c.type === 'soil' && c.fungi > 0.3).length)]], note: 'There are no flowers in the simulation yet.' },
+      { id: 'flowers', label: 'Wildflowers', value: percent(living.share), share: living.share, layer: 'flowers', details: [['Squares with flowers', count(living.flowering)], ['Open now', percent(living.open)]], note: 'Of the soil. They need light, water and insects to spread.' },
+      { id: 'insects', label: 'Insects', value: percent(living.crawlers), share: living.crawlers, details: Object.entries(GROUPS).map(([id, { name }]) => [name, percent(living[id])]), note: 'Of the most that could live here. Frogs, bears and many birds eat them.' },
+      { id: 'pollination', label: 'Pollination', value: percent(living.visits), share: living.visits, layer: 'pollination', details: [['Bees', percent(living.bees)], ['Butterflies', percent(living.butterflies)]], note: 'Where few insects visit, many trees bear less fruit and flowers fade away.' },
+      { id: 'others', label: 'Waterweed and fungi', value: percent(weed), share: weed, details: [['Waterweed in lakes', percent(weed)], ['Mushroom patches', count(land.filter((c) => c.type === 'soil' && c.fungi > 0.3).length)]] },
     ];
   }
 
@@ -174,11 +180,14 @@ export function buildReport(world, survey, log) {
   function balance() {
     const here = tally(alive);
     const hunters = known.filter((id) => SPECIES[id].diet.prey.length).reduce((a, id) => a + (here[id] ?? 0), 0);
-    const small = inNiche('rabbit'), [fox] = inNiche('fox'), [owl] = inNiche('owl');
+    const [fox] = inNiche('fox'), [owl] = inNiche('owl');
+    // Where hunters live on more than hares, all that they hunt counts.
+    const varied = known.some((id) => kindOf(id) === 'Reptiles');
+    const small = varied ? known.filter((id) => known.some((other) => SPECIES[other].diet.prey.includes(id))) : inNiche('rabbit');
     const prey = small.reduce((a, id) => a + (here[id] ?? 0), 0);
-    const names = small.map((id) => SPECIES[id].plural).join(' and '), lower = names.toLowerCase();
+    const names = varied ? 'Prey' : small.map((id) => SPECIES[id].plural).join(' and '), lower = names.toLowerCase();
     const ratio = hunters ? prey / hunters : Infinity;
-    const value = !hunters ? 'No predators' : ratio < SHORT_OF_PREY ? 'Too few prey' : ratio > FEW_HUNTERS ? 'Few predators' : 'Balanced';
+    const value = !hunters ? 'No predators' : ratio < (varied ? SHORT_OF_PREY / 2 : SHORT_OF_PREY) ? 'Too few prey' : ratio > FEW_HUNTERS ? 'Few predators' : 'Balanced';
     return { id: 'balance', label: 'Predators and prey', value, tone: value === 'Too few prey' ? 'warn' : '', layer: 'predators',
       details: [[names, count(prey)], ['Predators', count(hunters)], [`${names} for each`, hunters ? ratio.toFixed(1) : '–']], note: `${SPECIES[fox].plural} only breed with ${SPECIES[fox].preyPerPredator} ${lower} for each of them, and ${SPECIES[owl].plural.toLowerCase()} with ${SPECIES[owl].preyPerPredator}.` };
   }
@@ -210,7 +219,7 @@ export function buildReport(world, survey, log) {
   function environment() {
     const air = airOf(world);
     const season = seasonOf(clock.day, world);
-    const falling = weather.type === 'rain' || weather.type === 'storm';
+    const falling = isFalling(weather.type);
     return [
       { id: 'season', label: 'Season', value: season.name, details: [['Usual temperature', `${season.temperature} °C`]] },
       { id: 'weather', label: 'Weather', value: weatherName(weather), details: [['Clouds', `${cloudName(weather, world.clock.hour)}, ${percent(cloudOf(weather))}`], ['Wind', percent(windOf(weather))], ['Sunlight', percent(lightOf(weather))], ...(weather.forced ? [['Held in', 'God Mode']] : [['Changes in', `${Math.max(0, weather.hoursLeft)} hours`]])] },

@@ -50,9 +50,10 @@ export const LIFE = {
 
 // Natives of other biomes live as the species they are like. Birds of the day sleep at night.
 for (const group of Object.values(NATIVE_ANIMALS)) {
-  for (const [id, { like, niche, name, nocturnal }] of Object.entries(group)) {
+  for (const [id, { like, niche, name, nocturnal, sleeps, burrows }] of Object.entries(group)) {
     if (NESTS[like] && !niche) NESTS[id] = { ...NESTS[like], ...(like === 'wolf' && { name: 'Den', plural: `${name} dens` }) };
-    LIFE.sleeps[id] = nocturnal === false ? [20, 5] : LIFE.sleeps[like];
+    if (burrows) NESTS[id] = { ...NESTS.rabbit, members: 2, hours: 4, apart: 3, plural: `${name} burrows` };
+    LIFE.sleeps[id] = sleeps ? sleeps : nocturnal === false ? [20, 5] : LIFE.sleeps[like];
     LIFE.cold[id] = LIFE.cold[like];
   }
 }

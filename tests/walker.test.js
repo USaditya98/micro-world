@@ -4,18 +4,21 @@ import { SPECIES } from '../js/data/species.js';
 import { CALLS, VOICES, WALKER } from '../js/data/walker.js';
 import { tick } from '../js/simulation/engine.js';
 import { isInside } from '../js/simulation/nests.js';
+import { scentAt } from '../js/core/field.js';
 import { scaredFrom, setWalker } from '../js/simulation/walker.js';
 import { distance, isWalkable } from '../js/world/grid.js';
 import { generateWorld } from '../js/world/generator.js';
 import { isValidWorld } from '../js/world/validate.js';
 
 // A rabbit out in the open on a calm morning, with someone a few squares away from it.
-function meet(pace, away, seed = 5) {
+// lee: on the side from which the wind carries no scent to it.
+function meet(pace, away, { seed = 5, lee = false } = {}) {
   const world = generateWorld(seed);
   for (let i = 0; i < 3; i++) tick(world);
   const deer = world.organisms.filter((o) => o.speciesId === 'deer');
-  for (const animal of deer) for (const side of [-1, 1]) {
+  for (const animal of deer) for (const side of [1, -1]) {
     if (isInside(world, animal) || !isWalkable(world, animal.x + side * away, animal.y)) continue;
+    if (lee && scentAt(world, { x: animal.x + side * away, y: animal.y }, animal) > 0) continue;
     world.organisms = [animal];
     Object.assign(animal, { hunger: 10, thirst: 10, energy: 100, state: 'idle', path: [] });
     setWalker(world, { x: animal.x + side * away, y: animal.y, pace, alive: true });
@@ -81,4 +84,28 @@ test('every voice belongs to a species and has a call', () => {
     assert.ok(CALLS[call].notes.every((note) => note.length === 4 && note.every(Number.isFinite)));
   }
   assert.ok(WALKER.runs > WALKER.walks);
+});
+
+test('someone who crouches comes closer than someone who walks', () => {
+  const low = meet(3, 2, { lee: true });
+  tick(low.world);
+  assert.notEqual(low.animal.state, 'flee');
+  const { world, animal } = meet(1, 3);
+  const walking = scaredFrom(world, animal);
+  world.walker.pace = 3;
+  assert.ok(scaredFrom(world, animal) < walking);
+});
+
+test('the wind gives someone away, and nobody stays right in front of a car', () => {
+  const { world, animal } = meet(1, 3, { lee: true }), { walker } = world;
+  const quiet = scaredFrom(world, animal), before = world.weather.wind;
+  // The other side of it.
+  walker.x = 2 * animal.x - walker.x;
+  if (scentAt(world, walker, animal) > 0.35) assert.equal(scaredFrom(world, animal), quiet + 1);
+  else assert.equal(before, world.weather.wind);
+  animal.hunger = 95;
+  assert.equal(scaredFrom(world, animal), 0);
+  walker.drives = true;
+  walker.pace = 0;
+  assert.equal(scaredFrom(world, animal), WALKER.carRoom);
 });

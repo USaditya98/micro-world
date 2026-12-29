@@ -1,25 +1,45 @@
 import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { withArticle } from '../data/natives.js';
-import { markOf, nicheOf, SPECIES } from '../data/species.js';
+import { kindOf, nicheOf, SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor, POND_RADIUS } from '../world/editor.js';
-import { setIcon } from './icons.js';
+import { fillPictures } from '../rendering/tool-pictures.js';
+import { drawIcon, setIcon } from './icons.js';
+import { TOOL_ART } from './tool-art.js';
 import { isTouch, wording } from './touch.js';
 
 // Each tab holds groups of tools. Brush sizes show with the tools that use one.
 const labelled = (ids, list) => ids.map((id) => [id, list[id].name]);
+// Places with many kinds of animals list each kind under its own heading.
+const groupsOf = (animals) => {
+  const kinds = [...new Set(animals.map(kindOf))];
+  return kinds.length > 2 ? kinds.map((kind) => [kind, labelled(animals.filter((id) => kindOf(id) === kind), SPECIES)]) : [['Land and air', labelled(animals, SPECIES)]];
+};
 const tabsFor = ({ animals, fish, trees }) => [
   ['build', 'Build', [['Place', [['pond', 'Pond'], ['rock', 'Rocks']]], ['Clear', [['remove', 'Remove']]]]],
-  ['fauna', 'Fauna', [['Land and air', labelled(animals, SPECIES)], ['Water', labelled(fish, FISH)]]],
-  ['flora', 'Flora', [['Ground cover', [['grass', 'Grass']]], ['Trees', labelled(trees, TREES)]]],
+  ['fauna', 'Fauna', [...groupsOf(animals), ['Water', labelled(fish, FISH)]]],
+  ['flora', 'Flora', [['Ground cover', [['grass', 'Grass'], ['flowers', 'Wildflowers']]], ['Trees', labelled(trees, TREES)]]],
   ['terrain', 'Terrain', [['Shape', [['raise', 'Raise'], ['lower', 'Lower']]], ['Surface', [['soil', 'Soil'], ['sand', 'Sand']]]]],
   ['weather', 'Weather', []],
 ];
 const SIZES = [['Small', 0], ['Medium', 1], ['Large', 3]];
 // null hands the weather back to the seasons.
-const WEATHERS = [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Drizzle', 'rain', 0.2], ['Rain', 'rain', 0.62], ['Downpour', 'rain', 0.88], ['Storm', 'storm'], ['Drought', 'drought']];
+const WEATHERS = [
+  ['Sky', [['Natural', null], ['Sunny', 'sunny'], ['Cloudy', 'cloudy'], ['Fog', 'fog'], ['Windy', 'windy'], ['Heatwave', 'heatwave'], ['Drought', 'drought']]],
+  ['Rain and ice', [['Drizzle', 'rain', 0.2], ['Rain', 'rain', 0.62], ['Downpour', 'rain', 0.88], ['Storm', 'storm'], ['Hail', 'hail'], ['Snow', 'snow'], ['Blizzard', 'blizzard']]],
+];
+const ABOUT = {
+  fog: 'Fog gathers over a few hours and hides the far hills.',
+  windy: 'Strong wind dries the ground and keeps birds in their trees.',
+  storm: 'Animals take shelter, and lightning can strike tall trees.',
+  hail: 'Hail beats down grass and flowers.',
+  snow: 'It turns cold, and snow settles over a few hours.',
+  blizzard: 'Bitter cold, hard wind and thick snow. Animals take shelter.',
+  heatwave: 'Animals get thirsty sooner, and dry land can catch fire.',
+  drought: 'No rain. Lakes shrink, and grass far from water withers.',
+};
 const HINTS = {
   rabbit: 'Click open land to add a rabbit.',
   deer: 'Click open land to add a deer.',
@@ -33,6 +53,7 @@ const HINTS = {
   carp: 'Click water to add a carp.',
   perch: 'Click water to add a perch. Perch hunt minnows.',
   grass: 'Drag to sow grass.',
+  flowers: 'Drag over grass to sow wildflowers. Bees and butterflies soon find them.',
   oak: 'Drag across soil to plant oaks.',
   pine: 'Drag across soil to plant pines.',
   birch: 'Drag across soil to plant birches. They grow fast and love light.',
@@ -49,7 +70,7 @@ const HINTS = {
   remove: 'Click or drag over animals, trees and rocks.',
 };
 // Natives of other places are added in the same ways as those they live like.
-const PLACES = { squirrel: 'open land near trees', owl: 'anywhere', duck: 'anywhere', goat: 'land or rock' };
+const PLACES = { monkey: 'open land near trees', glider: 'open land near trees', songbird: 'anywhere', snake_eagle: 'anywhere', squirrel: 'open land near trees', owl: 'anywhere', duck: 'anywhere', goat: 'land or rock' };
 const hintFor = (id) => HINTS[id]
   ?? (id in SPECIES ? `Click ${PLACES[nicheOf(id)] ?? 'open land'} to add ${withArticle(SPECIES[id].name)}.${SPECIES[id].diet.prey.length ? ` It hunts ${SPECIES[id].diet.prey.map((prey) => SPECIES[prey].plural.toLowerCase()).join(', ')}.` : ''}`
     : id in FISH ? `Click water to add ${withArticle(FISH[id].name)}.${FISH[id].prey ? ` It hunts ${FISH[FISH[id].prey].plural.toLowerCase()}.` : ''}`
@@ -122,15 +143,20 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     // The tool last used in each tab, taken up again when the tab is opened.
     tabs = tabsFor(place).map(([id, label, groups]) => {
     const ids = groups.flatMap(([, entries]) => entries.map(([id]) => id));
-    const tab = { id, label, ids, last: ids[0], page: make('div', { className: 'page' }) };
+    const frames = [];
+    const tab = { id, label, ids, frames, last: ids[0], page: make('div', { className: 'page' }) };
     for (const [name, entries] of groups) {
       tab.page.append(row(name, entries.map(([id, text]) => {
         const node = button('', () => choose(id));
-        node.append(make('b', { textContent: text }));
-        if (id in SPECIES) {
-          node.prepend(make('i', { className: `dot ${markOf(id)}` }));
-          node.append(make('small', {}));
+        if (id === 'remove') node.append(drawIcon('bin'), make('b', { textContent: text }));
+        else {
+          node.className = 'tile';
+          const art = make('i', { className: 'art' });
+          if (id in TOOL_ART) art.innerHTML = TOOL_ART[id];
+          else frames.push([id, art]);
+          node.append(art, make('b', { textContent: text }));
         }
+        if (id in SPECIES) node.append(make('small', {}));
         tools.set(id, node);
         return node;
       })));
@@ -139,25 +165,35 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     return tab;
     });
     open = tabs[1];
-    tabs.at(-1).page.append(sky);
+    tabs.at(-1).page.append(...skies);
   }
   const brush = row('Brush size', SIZES.map(([text, value]) => {
-    const node = button(text, () => { radius = value; refresh(); });
+    const node = button('', () => { radius = value; refresh(); });
+    node.className = 'tile size';
+    const art = make('i', { className: 'art' });
+    art.innerHTML = TOOL_ART[text.toLowerCase()];
+    node.append(art, make('b', { textContent: text }));
     sizes.push([node, value]);
     return node;
   }));
   panel.append(brush);
-  const weathers = WEATHERS.map(([text, type, strength]) => {
-    const node = button(text, () => {
+  const weathers = [];
+  const skies = WEATHERS.map(([name, list]) => row(name, list.map(([text, type, strength]) => {
+    const node = button('', () => {
       onWeather(type, strength);
       onStroke();
-      refresh(type ? `${text} until you choose Natural.` : 'The weather follows the seasons again.');
+      refresh(type ? `${ABOUT[type] ?? `${text}.`} It stays until you choose Natural.` : 'The weather follows the seasons again.');
     });
-    return [node, type, strength];
-  });
-  const sky = row('Sky', weathers.map(([node]) => node));
+    node.className = 'tile';
+    const art = make('i', { className: 'art' });
+    art.innerHTML = TOOL_ART[text.toLowerCase()];
+    node.append(art, make('b', { textContent: text }));
+    weathers.push([node, type, strength]);
+    return node;
+  })));
   build(biomeOf(null));
-  panel.append(hint, Object.assign(document.createElement('p'), { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' }));
+  const hintMark = drawIcon('pointer'), hintInfo = drawIcon('info');
+  panel.append(make('div', { className: 'tips' }, hintMark, hintInfo, hint, drawIcon(isTouch ? 'pointer' : 'mouse'), make('p', { className: 'note', textContent: isTouch ? 'Use two fingers to turn and zoom the view.' : 'Right-drag to rotate the view.' })));
 
   function choose(id) {
     tool = id;
@@ -176,6 +212,7 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
       tab.page.hidden = tab !== open;
     }
     title.textContent = open.label;
+    if (on && !slim) fillPictures(open.frames);
     if (tool in TREES) tree = tool;
     brush.hidden = !open.ids.includes(tool) || SINGLE_CELL.includes(tool);
     for (const [id, node] of tools) node.setAttribute('aria-pressed', String(id === tool));
@@ -186,6 +223,9 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     redoButton.disabled = !editor?.canRedo;
     hint.textContent = message ?? (open.ids.length ? wording(hintFor(tool)) : 'Choose the weather. Natural hands it back to the seasons.');
     hint.classList.toggle('problem', Boolean(message));
+    const click = /^(Click|Tap)/.test(hint.textContent);
+    hintMark.hidden = !click;
+    hintInfo.hidden = click;
     slimHint.textContent = hint.textContent;
     bar.classList.toggle('problem', Boolean(message));
   }

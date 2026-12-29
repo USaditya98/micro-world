@@ -17,6 +17,7 @@ const COLOURS = {
   snow: ['#f6fafc', '#e6eef4'],
   smoke: ['#5a5a5e', '#76767a', '#929296'],
   splash: ['#e8f7fb', '#cfeaf2'],
+  mud: ['#4a3422', '#5d432c'],
 };
 for (const [id, list] of Object.entries(COLOURS)) COLOURS[id] = list.map((hex) => new THREE.Color(hex));
 
@@ -40,7 +41,8 @@ export function createParticles({ detail }) {
         // Never smaller than a dot on the screen, but fainter instead.
         gl_PointSize = max(dots, 1.5);
         vTint = tint;
-        vSolid = look.y * min(1.0, dots / 1.5);
+        // Whatever floats right in front of an eye is not seen.
+        vSolid = look.y * min(1.0, dots / 1.5) * smoothstep(0.3, 2.4, -at.z);
       }`,
     fragmentShader: `
       uniform vec3 light; varying vec3 vTint; varying float vSolid;
@@ -73,15 +75,25 @@ export function createParticles({ detail }) {
     }
   }
 
+  // Thrown up by wheels: water from a ford, and clods of mud.
+  function spray(x, y, z, speed) {
+    for (let i = 0; i < 4 + speed * 2; i++) { const a = Math.random() * 6.28, out = 0.3 + Math.random() * 0.5 * speed; add('splash', x, y + 0.04, z, { vx: Math.cos(a) * out, vz: Math.sin(a) * out, vy: 0.8 + Math.random() * 0.7 * speed, weight: 6.5, size: 0.05 + Math.random() * 0.07, solid: 0.85, life: 0.8, floor: y }); }
+  }
+  function mud(x, y, z, speed) {
+    for (let i = 0; i < 1 + speed; i++) { const a = Math.random() * 6.28, out = 0.2 + Math.random() * 0.4; add('mud', x, y + 0.08, z, { vx: Math.cos(a) * out, vz: Math.sin(a) * out, vy: 0.7 + Math.random() * 0.45 * speed, weight: 7, size: 0.035 + Math.random() * 0.045, solid: 1, life: 0.8, floor: y }); }
+  }
+
   // Dust, or powdery snow, from the feet of a running animal.
-  function kick(world, x, y, position) {
+  // speed: of the wheel that throws it up from a bare road, rather than a foot.
+  function kick(world, x, y, position, speed = 0) {
     const cell = cellAt(world, Math.floor(x), Math.floor(y));
     const { weather } = world;
     if (!cell || cell.type === 'water') return;
     const snowy = weather.snow > 0.3;
-    if (!snowy && (weather.wet > 0.25 || weather.water > 1.05 || (cell.type === 'soil' && cell.grass > 0.45 && weather.water > 0.4))) return;
+    if (!snowy && (weather.wet > 0.25 || weather.water > 1.05 || (!speed && cell.type === 'soil' && cell.grass > 0.45 && weather.water > 0.4))) return;
     const kind = snowy ? 'snow' : cell.type === 'sand' ? 'sand' : 'dust';
-    for (let i = 0; i < 2; i++) add(kind, position.x + spread(0.12), position.y + 0.06, position.z + spread(0.12), { vx: spread(0.25), vz: spread(0.25), vy: 0.25 + Math.random() * 0.3, size: 0.2, grow: 0.5, solid: 0.34, drift: 0.7, life: 0.9 + Math.random() * 0.5 });
+    if (speed) for (let i = 0; i < 2; i++) add(kind, position.x + spread(0.16), position.y + 0.1, position.z + spread(0.16), { vx: spread(0.5), vz: spread(0.5), vy: 0.3 + Math.random() * 0.3, size: 0.34 + speed * 0.1, grow: 1.1, solid: 0.2 + speed * 0.075, drift: 0.8, life: 1.7 + Math.random() * 1.3 });
+    else for (let i = 0; i < 2; i++) add(kind, position.x + spread(0.12), position.y + 0.06, position.z + spread(0.12), { vx: spread(0.25), vz: spread(0.25), vy: 0.25 + Math.random() * 0.3, size: 0.2, grow: 0.5, solid: 0.34, drift: 0.7, life: 0.9 + Math.random() * 0.5 });
   }
 
   // fires: places where a tree still smoulders. brightness colours everything.
@@ -98,7 +110,7 @@ export function createParticles({ detail }) {
       for (let tries = 0; floating < wanted && tries < 3; tries++) {
         const x = target.x + spread(reach), z = target.z + spread(reach), cell = cellAt(world, Math.floor(x + half), Math.floor(z + half));
         if (!cell || cell.type === 'water' || cell.grass < 0.2) continue;
-        add('pollen', x, surfaceHeight(world, x + half, z + half) + 0.2 + Math.random() * 1.8, z, { vy: 0.05, size: 0.045 + Math.random() * 0.035, solid: 0.85, drift: 1.1, life: 5 + Math.random() * 5 });
+        add('pollen', x, surfaceHeight(world, x + half, z + half) + 0.2 + Math.random() * 1.8, z, { vy: 0.05, size: (0.045 + Math.random() * 0.035) * (near < 9 ? 0.32 : 1), solid: 0.85, drift: 1.1, life: 5 + Math.random() * 5 });
         floating += 1;
       }
       // Wind lifts dust from parched open ground.
@@ -151,5 +163,5 @@ export function createParticles({ detail }) {
 
   // Height of the water, for drops thrown up from it.
   const surface = () => waterUniforms.waterHeight.value;
-  return { points, update, splash: (x, z, strength) => splash(x, surface(), z, strength), kick, clear: () => { for (const p of pool) p.left = 0; floating = 0; } };
+  return { points, update, splash: (x, z, strength) => splash(x, surface(), z, strength), kick, spray, mud, clear: () => { for (const p of pool) p.left = 0; floating = 0; } };
 }

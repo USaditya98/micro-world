@@ -10,6 +10,8 @@ The game opens on an island floating in the sky. Any key, click or tap goes on t
 
 ## Real World Biomes
 
+The Western Ghats is the fullest of them, with 31 animals, four fish and 15 trees. Rainforest, semi-evergreen woods, deciduous woods and riverbanks each have trees of their own, which fruit at different times of the year. Monkeys and squirrels live in the treetops, hornbills and barbets come for the fruit, frogs and thrushes pick insects, and snakes and a monitor lizard hunt among them.
+
 A way to play next to Levels and Free Play. Pick one of eight real places and its own ecosystem loads into the same simulation: Western Ghats, African Savanna, Amazon Rainforest, Himalayan Forest, Temperate Forest, Australian Woodland, Arctic Tundra and Desert. `js/data/biomes.js` describes the land, soil, climate and seasons of each, and `js/data/natives.js` its animals, fish and trees. Every native names the forest species that it lives like, and lists only what is different. Food chains follow from that. Plants and animals feel the temperature compared with what they are used to, so a hot day in the desert is an ordinary one for a camel.
 
 ## Play
@@ -35,10 +37,12 @@ Then open http://localhost:5173. There is no build step, and `npm install` is no
 - **Quests** suggest what to do next in Free Play and Real World Biomes, such as bringing back a species that is nearly gone. They give no reward, and closing the card hides it until there is a new one. In Levels the same card shows the goal
 - **Photo Mode** (**P**) clears the screen and saves a picture of your world
 - **Drag** to rotate, **right-drag** or two fingers to move, **scroll** or pinch to zoom. On a phone, one finger uses the tool in hand and two turn and zoom the view
+- **Graphics** in the settings sets the quality: Auto, Low, Medium or High, or each part by itself, such as shadows, water reflections and a limit on frames.
 - **Explore Animals** on the start screen shows every species up close in 3D, standing, walking, running, flying, eating or resting. Search the list by name or place, compare animals on a six-sided diagram, read about their habitat, hear their calls (made by the game, not recorded) and see a few of them on a piece of the place where they live
 - **Tutorial**, on the start screen, teaches the whole game in seven short lessons. They take place in a practice world, so your own is not changed
 - **Settings, Time** sets how long a day lasts (12 seconds to 10 minutes), how quickly nights pass, and how long seasons and years last (10 to 25 days a season). Levels keep seasons of 15 days
-- **Walk in the forest** (Walk, or V) to explore the same living world as a hiker, seen from behind or through their eyes: W A S D or arrows to walk, mouse to look, Shift to run, Space to jump, E to observe an animal, C to switch the camera, the wheel to move it closer or further away, Esc to leave. Animals look up, hide or run when you come close, and forget you when you stand still. On phones the left thumb walks and the right one looks around
+- **Walk in the forest** (Walk, or V) to explore the same living world as a hiker, seen from behind or through their eyes: W A S D or arrows to walk, mouse to look, Shift to run, Space to jump, X or Z to crouch, E to observe an animal or sit down on a bench, T to light or put out the lantern (it is lit by itself when it gets dark), F to photograph it, B for binoculars, L to listen, M for a map, J for the field journal, R to sit down on a bench, C to switch the camera, the wheel to move it closer or further away, Esc to leave. H shows all keys. Animals look up, hide or run when you come close, and forget you when you stand still. On phones the left thumb walks and the right one looks around
+- **Safari** (**G**) is a drive through the same forest in an open jeep. You are at the wheel: W is gas, S brakes and backs up, A and D steer, Space is the hand brake and Q the horn. On phones the left thumb drives. The jeep leaves the road wherever the ground allows it, but not through deep water, up cliffs or through trees, and it never runs over an animal. T hands the wheel to a driver who follows the road: 1, 2 and 3 pause, drive slowly or cruise, and R stops for a photo. C changes between the seat, behind the jeep and a free look around it. Everything else works as on foot
 - **Click** an animal to see how it is doing, or click the paw in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
 - **Eco-Health** is the average health of the whole land. Click it (**D**) to open the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
@@ -140,10 +144,28 @@ Rabbits share burrows, foxes and wolves dig dens and owls nest in trees. Animals
 
 Hunters on foot creep up on their prey and rush the last stretch, and tall grass hides them for longer. Packs go after the same animal and share a large catch. Prey warns others of its kind, lightning and falling trees startle animals nearby, and mothers stand up to hunters that are not much heavier than they are. The oldest female leads a herd. The numbers are in `js/data/instincts.js`. Animals avoid breeding with close relatives, because inbred young are weaker and live shorter lives.
 
+## Flowers and insects
+
+`js/simulation/insects.js` runs wildflowers and insects, and `js/data/insects.js` holds their numbers. Each square has its share of flowers, which grow in drifts where there is light and water, and open by season. Insects are counted as a share of what each patch of 5 by 5 squares could feed: bees, butterflies, and beetles, ants and others. Visits by bees and butterflies let flowers spread and decide how much fruit and seed many trees set. Oaks, pines and other trees that use the wind do not depend on them. Frogs, bears and birds eat from the insects of a patch, so it can run low. The bees and butterflies on screen follow these numbers and never change them. Nothing here uses the world's random numbers, so the same seed still gives the same world.
+
+## Field journal
+
+On a walk, E notes whatever is in the middle of the view and F photographs it. Each first find fills a page in the field journal (J), with its scientific name, size and facts from nature. `js/core/journal.js` keeps the pages, which are shared by all worlds and stored beside the saves. The wildflowers and insects of each place are in `js/data/meadow.js`, and the facts about trees in `js/data/tree-facts.js`.
+
+## On foot and by jeep
+
+What a walker can tell about a place comes from `js/core/field.js`: the name of the place, the footing, the wind and how loud it is. Sounds add up in decibels, as in nature. Animals with a good nose notice someone sooner when the wind blows from them to the animal, and someone who crouches gets closer. Fresh tracks glow, and show who made them and where they went. Every step sounds like the ground it falls on, such as dry leaves, snow, sand, stone or a puddle, where it leaves rings. After dark the hiker carries a lantern, trees drop their blossom in spring, and fireflies (`js/rendering/fireflies.js`) come out on warm, dry nights, each land in its own season. Animals that meet on one square step apart (`js/core/apart.js`). Around someone on foot the land is drawn in finer detail: leaves and bark, undergrowth, fur, reeds, stones and the ground itself, in `js/rendering/undergrowth.js`, `close-up.js`, `near-far.js` and others. The shaders for that are made ready while a curtain is in front (`prepare.js`).
+
+`js/core/safari.js` lays a road through each land. It looks for sights, such as a waterhole, an overlook, deep forest, open grass or a place where a herd crosses, joins them with a way that is not too steep and has room between the trees, and fords shallow rivers. Its driver slows down for animals, stops for those that are not in the journal yet, waits for whoever stands on the road, and after a while goes around them or sounds the horn. Animals keep out of the way of the jeep. `js/core/drive.js` is the jeep in the hands of the player: how it gathers speed, steers, and what stops it. `js/ui/ride.js` hands the wheel over and moves the camera, and `js/rendering/jeep.js` draws the jeep.
+
+## More weather
+
+Besides sun, cloud, rain, storm and drought there are fog, strong wind, hail, snow, blizzards and heatwaves. All of them can be chosen in the Weather tools. In the home forest wind, hail, fog and heatwaves also come by themselves. The top bar shows how fast the wind blows.
+
 ## Analysis
 
 `js/simulation/survey.js` works out the heatmaps and `js/simulation/report.js` the dashboard. Both only read the world. `js/simulation/log.js` adds up births, deaths, meals and growth over the last day. It starts empty when a world is opened and is not saved. The simulation has one air temperature, so the temperature map estimates local differences from height, shade, bare ground and water.
 
 ## Not built yet
 
-Flowers, insects, animal illness, moving and cloning animals, editing an animal's stats, and exporting or importing worlds as files.
+Animal illness, moving and cloning animals, editing an animal's stats, and exporting or importing worlds as files.

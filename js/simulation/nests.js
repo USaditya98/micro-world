@@ -235,7 +235,7 @@ export function guard(ctx, animal, nest) {
 export function rangeOf(ctx, animal, nest) {
   if (nest) return { x: nest.x, y: nest.y, reach: NESTS[animal.speciesId].range };
   if (!SPECIES[animal.speciesId].herds) return null;
-  const herd = ctx.living.filter((o) => o.alive && o.speciesId === animal.speciesId && distance(o, animal) <= LIFE.herdReach);
+  const herd = ctx.kin[animal.speciesId].filter((o) => o.alive && distance(o, animal) <= LIFE.herdReach);
   if (herd.length < 2) return null;
   // The oldest grown female leads, and the rest keep near her.
   const [leader] = herd.filter((o) => o.sex === 'female' && isAdult(o)).sort((a, b) => b.age - a.age);

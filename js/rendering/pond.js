@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { WATER_LEVEL } from '../config.js';
 import { cellAt, inside } from '../world/grid.js';
 import { ball, merge } from './models.js';
+import { refine } from './close-up.js';
+import { nearAndFar } from './near-far.js';
+import { drawnLevel } from './bed.js';
 import { surfaceHeight } from './terrain.js';
 import { waterUniforms } from './water-light.js';
 import { swayInWind } from './wind.js';
@@ -52,6 +55,32 @@ const REED = {
   material: swayInWind(flat(), 0.22),
 };
 
+// The same for someone who stands on the bank, made when it is first needed.
+let fine = null;
+function closeUps() {
+  if (fine) return fine;
+  const round = () => inWeather(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, side: THREE.DoubleSide }));
+  // A long leaf that bends over at its tip.
+  const leaf = (long, turn, out, wide = 0.022) => {
+    const strip = new THREE.PlaneGeometry(wide, long, 1, 7).translate(0, long / 2, 0), at = strip.getAttribute('position');
+    for (let i = 0; i < at.count; i++) { const t = at.getY(i) / long; at.setXYZ(i, at.getX(i) * (1 - t ** 3), at.getY(i) - long * 0.3 * out * t ** 3, long * out * t * t * 0.7 + Math.abs(at.getX(i)) * 0.4); }
+    return strip.rotateY(turn);
+  };
+  const reed = merge([
+    ...[[0, 0, 0.95, 0.05], [0.09, 0.05, 0.78, -0.1], [-0.08, 0.07, 0.86, 0.12]].flatMap(([x, z, high, lean]) => [
+      [new THREE.CylinderGeometry(0.0055, 0.009, high, 7, 1, true).translate(0, high / 2, 0).rotateZ(lean), '#8a9a4c', x, 0, z],
+      [new THREE.CapsuleGeometry(0.024, 0.13, 5, 12).translate(0, high * 0.9, 0).rotateZ(lean), '#5a3820', x, 0, z],
+      [new THREE.ConeGeometry(0.005, 0.12, 6).translate(0, high * 0.9 + 0.14, 0).rotateZ(lean), '#b09a5c', x, 0, z],
+    ]),
+    ...Array.from({ length: 13 }, (_, i) => [leaf(0.62 + hash(i) * 0.42, i * 2.4, 0.18 + hash(i + 9) * 0.5), ['#6f9140', '#86a34c', '#5d8038', '#a39a55'][i % 4], (hash(i + 3) - 0.5) * 0.17, 0, (hash(i + 5) - 0.5) * 0.17]),
+  ]);
+  const pad = (r, turn) => { const flat = new THREE.CylinderGeometry(r, r * 0.97, 0.01, 36, 1, false, turn, 5.95), at = flat.getAttribute('position'); for (let i = 0; i < at.count; i++) at.setY(i, at.getY(i) + (Math.hypot(at.getX(i), at.getZ(i)) / r) ** 4 * 0.012); return flat; };
+  const petals = [[9, 0.075, 0.95, '#f3cfdd'], [8, 0.062, 0.6, '#f9e2ea'], [6, 0.05, 0.3, '#fdf2f5']].flatMap(([many, long, open, tint], ring) => Array.from({ length: many }, (_, i) => [new THREE.SphereGeometry(1, 8, 6).scale(0.017, long / 2, 0.006).translate(0, long / 2, 0).rotateX(open).rotateY((i / many) * 6.283 + ring * 0.3), tint, 0.02, 0.018, 0.02]));
+  const lily = merge([[pad(0.2, 0.35), '#4f8f3f', 0, 0, 0], [pad(0.13, 2.2), '#6aa64a', 0.27, 0, 0.13], [pad(0.1, 4.1), '#5c9a45', -0.19, 0, 0.2], ...petals, [new THREE.SphereGeometry(0.014, 10, 8), '#e8b93a', 0.02, 0.035, 0.02]]);
+  fine = { reed: { geometry: refine(reed, 0), material: swayInWind(round(), 0.22) }, lily: { geometry: refine(lily, 0), material: round() }, stone: { geometry: refine(STONE.geometry, 2), material: round() } };
+  return fine;
+}
+
 // Everything that grows or lies in the water: weed, stones, lilies, reeds along
 // the banks, and bubbles rising from the weed.
 export function createPond(world) {
@@ -95,13 +124,16 @@ export function createPond(world) {
     return mesh;
   };
   const weed = add(WEED, weeds, false);
-  add(STONE, stones, false);
+  const stone = add(STONE, stones, false);
   const lily = add(LILY, lilies.map((item) => ({ ...item, y: 0 })), false);
-  add(REED, reeds, true);
+  const reed = add(REED, reeds, true);
+  const both = [[reed, 'reed', 11], [lily, 'lily', 11], [stone, 'stone', 8]].map(([mesh, name, reach]) => { const split = nearAndFar(mesh); split.placed(); return { split, name, reach }; });
+  // x, z: where someone stands who sees the water from close by. Nobody does without them.
+  const closer = (x, z) => { for (const { split, name, reach } of both) if (x === undefined) split.nowhere(); else split.around(x, z, reach, closeUps()[name]); };
 
   // Weed is as tall as it has grown, but never breaks the surface.
   const update = () => {
-    const surface = WATER_LEVEL + world.water.level;
+    const surface = drawnLevel(world.water.level);
     weeds.forEach((item, i) => {
       const height = Math.min((0.15 + item.cell.algae * 0.55) * (0.7 + item.roll * 0.6), (surface - item.h) * 0.92);
       dummy.position.set(item.x, item.h, item.z);
@@ -155,5 +187,5 @@ export function createPond(world) {
     bubbles.geometry.dispose();
     bubbles.material.dispose();
   }
-  return { group, update, animate, dispose };
+  return { group, closer, update, animate, dispose };
 }

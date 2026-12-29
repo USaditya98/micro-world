@@ -2,6 +2,7 @@ import { WATER_LEVEL } from '../config.js';
 import { biomeOf } from '../data/biomes.js';
 import { FISH } from '../data/fish.js';
 import { GRASS, SPECIES } from '../data/species.js';
+import { patchAt } from './insects.js';
 import { TREES } from '../data/trees.js';
 import { inside, isWet, lakesOf } from '../world/grid.js';
 import { lakeAt } from './fish.js';
@@ -192,6 +193,12 @@ export function surveyWorld(world, tracks) {
 
   const layers = {
     grass: () => map((cell, i) => (wet[i] ? NaN : clamp(cell.grass))),
+    flowers: () => map((cell, i) => (wet[i] ? NaN : clamp((cell.flowers ?? 0) * 1.3))),
+    pollination: () => {
+      const visits = Float32Array.from(cells, (_, i) => world.insects?.visits[patchAt(world, i % size, Math.floor(i / size))] ?? 0), eased = spread(size, visits, 2);
+      const whole = spread(size, new Float32Array(cells.length).fill(1), 2);
+      return map((_, i) => (wet[i] ? NaN : clamp((eased[i] / whole[i]) * 1.2)));
+    },
     trees: () => map((_, i) => (wet[i] ? NaN : clamp(canopy()[i] / 0.35))),
     // The health of the living trees nearby. Open land has none to show.
     forest: () => {
@@ -267,7 +274,7 @@ export function surveyWorld(world, tracks) {
       kinds: kindsNearby()[y * size + x],
       possibleKinds,
       counts,
-      values: Object.fromEntries(['grass', 'water', 'food', 'predators', 'soil', 'diversity', 'health', 'forest', 'growth', 'moisture', 'sunlight'].map((id) => [id, dry.length || !['grass', 'soil', 'forest', 'growth', 'moisture', 'sunlight'].includes(id) ? average(layer(id)) : NaN])),
+      values: Object.fromEntries(['grass', 'water', 'food', 'predators', 'soil', 'diversity', 'health', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination'].map((id) => [id, dry.length || !['grass', 'soil', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination'].includes(id) ? average(layer(id)) : NaN])),
     };
   }
 

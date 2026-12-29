@@ -34,7 +34,9 @@ test('a year brings every weather, in its own season, with cold winters and warm
   }
   const mean = (list) => list.reduce((a, b) => a + b) / list.length;
   assert.ok(mean(heat.winter) < 6 && mean(heat.summer) > 20);
-  for (const type of [...Object.keys(WEATHER), 'Snow']) assert.ok(seen.has(type), `never saw ${type}`);
+  // Snow and blizzards of their own belong to cold places. Here, rain falls as snow in winter.
+  const here = new Set(SEASONS.flatMap((season) => Object.keys(season.chances)));
+  for (const type of [...here, 'Snow']) assert.ok(seen.has(type), `never saw ${type}`);
 });
 
 test('rain wets the ground, and drought withers grass except near water', () => {

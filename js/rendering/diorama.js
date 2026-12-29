@@ -217,6 +217,7 @@ export function createIsland(id, cast = null) {
     }
   }
 
+  // The islands are small, so their trees stand lower than in the game.
   function addTrees() {
     const taken = theme.animals.map(([, x, z, , size]) => [x, z, 0.75 * size]);
     for (const [kind, count, size] of theme.trees) for (let n = 0; n < count; n++) {
@@ -227,7 +228,7 @@ export function createIsland(id, cast = null) {
         const y = height(x, z), wet = wetAt(x, z);
         if ((wet && wet.off < 0.35) || y > (theme.dunes ? 0.6 : 0.85) || z > radius * (tries < 40 ? 0.42 : 0.62) || taken.some(([tx, tz, r]) => Math.hypot(x - tx, z - tz) < r) || theme.animals.some(([, ax, az]) => z > az - 0.2 && Math.abs(x - ax) < 1.1)) continue;
         taken.push([x, z, size * 1.75]);
-        const tree = new THREE.Group(), grown = size * (0.82 + rng.next() * 0.36);
+        const tree = new THREE.Group(), grown = size * 0.68 * (0.82 + rng.next() * 0.36);
         for (const [geometry, color] of [[wood, bark], [leaves, leaf(rng.next())]]) {
           const mesh = new THREE.Mesh(geometry, solid({ color: color.clone().lerp(look.snow, (theme.white ?? 0) * 0.4), side: THREE.DoubleSide }));
           mesh.castShadow = mesh.receiveShadow = true;

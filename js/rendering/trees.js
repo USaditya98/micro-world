@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { biomeOf } from '../data/biomes.js';
+import { biomeOf, BIOMES } from '../data/biomes.js';
 import { SEASONS } from '../data/climate.js';
 import { seasonAt } from '../simulation/calendar.js';
 import { FOREST, TREES, WIND } from '../data/trees.js';
@@ -7,8 +7,10 @@ import { leafage, stageOf } from '../simulation/trees.js';
 import { cellAt, isLand, isWet, landBounds, streamNear } from '../world/grid.js';
 import { NATIVE_BARK, NATIVE_LEAVES } from './native-colours.js';
 import { surfaceHeight } from './terrain.js';
+import { graphics } from '../core/graphics.js';
 import { treeShapes, VARIANTS } from './tree-shapes.js';
 import { waterUniforms } from './water-light.js';
+import { leafMaterial, leafShadow } from './leaf-cards.js';
 import { moveTree, pushedBy } from './wind.js';
 import { inWeather } from './wet.js';
 
@@ -25,6 +27,15 @@ const LEAVES = moveTree(flat({ side: THREE.DoubleSide }), { leafy: true });
 // Shadows have to move along with the trees that cast them.
 const WOOD_SHADOW = moveTree(depth(), { leafy: false });
 const LEAF_SHADOW = moveTree(depth(), { leafy: true });
+
+// For someone who walks among them: round trunks with bark, and leaves cut from a picture.
+// Made when the first walk begins.
+let fine = null;
+const fineOnes = () => (fine ??= {
+  wood: moveTree(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95 }), { leafy: false, bark: true }), woodShadow: WOOD_SHADOW,
+  leaves: moveTree(leafMaterial({ vertexColors: true }), { leafy: true, cut: true }), leafShadow: moveTree(leafShadow(), { leafy: true }),
+  shapes: [2, 1].map((cards) => new Proxy({}, { get: (made, kind) => (made[kind] ??= treeShapes(kind, 1, cards)) })),
+});
 
 let faint = false;
 export function fadeTrees(on) {
@@ -45,11 +56,22 @@ const WIDE = 60;
 // none keeps switching.
 const STEPS = [{ from: 0, detail: DETAIL }, { from: 44, detail: 0.5 }, { from: 105, detail: 0.3 }].filter(({ from, detail }) => !from || detail < DETAIL);
 const NEARER = 0.87;
+// Up to where someone on foot sees every twig, and up to where leaves are cut out at all.
+const CLOSE = DETAIL < 1 ? [8, 24] : [17, 44];
+// With little detail, only those right beside someone who walks.
+const BESIDE = DETAIL < 1 ? 9 : 15;
+// Smaller lands do the same once they carry more trees than this. Others wait until far out.
+const MANY = 260, PATIENT = 3;
+// The first step that is used, by how much detail is wanted.
+const LEAST = [STEPS.length - 1, STEPS.findIndex(({ detail }) => detail <= 0.5), 0].map((step) => Math.max(0, step));
 const OUTSIDE = 12;
 const LIGHT = STEPS.map(({ from, detail }) => (from ? new Proxy({}, { get: (made, kind) => (made[kind] ??= treeShapes(kind, detail)) }) : SHAPES));
 const BARK = { maple: '#7d6350', larch: '#8a6650', alder: '#665a4e', pine: '#7b5340', oak: '#80644c', birch: '#ece8dd', willow: '#7c6c52' };
 Object.assign(BARK, NATIVE_BARK);
-const variantOf = (tree) => Math.floor(hash(tree.turn) * VARIANTS);
+// Where many kinds grow together, two shapes of each are enough.
+const FEWER = new Set(Object.values(BIOMES).filter((biome) => biome.trees.length > 8).flatMap((biome) => biome.trees));
+const shapesOf = (kind) => (FEWER.has(kind) ? 2 : VARIANTS);
+const variantOf = (tree) => Math.floor(hash(tree.turn) * shapesOf(tree.kind));
 
 // Leaf colours by season. Each tree has its own mix of the three.
 const PALETTE = {
@@ -88,7 +110,7 @@ function coloursOf(world, kind) {
 }
 
 // The drawn size of a tree. Saplings start as slender shoots.
-const sizeOf = (growth, build) => build * (0.1 + 0.9 * growth ** 0.8);
+const sizeOf = (growth, build) => build * (0.03 + 0.97 * growth ** 0.8);
 const tallness = (tree) => 0.92 + 0.16 * hash(tree.turn * 3.3);
 export const perchOf = (tree) => SHAPES[tree.kind][variantOf(tree)].perch * tallness(tree) * sizeOf(tree.growth, tree.build);
 
@@ -103,7 +125,7 @@ export function createTrees(world) {
   const sorts = [];
   for (const kind of biomeOf(world).trees) {
     const shapes = SHAPES[kind];
-    shapes.forEach((shape, variant) => {
+    shapes.slice(0, shapesOf(kind)).forEach((shape, variant) => {
       const now = cells.filter((i) => { const { tree } = world.cells[i]; return tree?.kind === kind && variantOf(tree) === variant; }).length;
       const capacity = Math.min(cells.length, now + SPARE) || 1;
       const make = (geometry, material, shadow, look) => {
@@ -123,11 +145,11 @@ export function createTrees(world) {
         group.add(mesh);
         return mesh;
       };
-      const layer = (drawn) => {
+      const layer = (drawn, look3 = { wood: WOOD, woodShadow: WOOD_SHADOW, leaves: LEAVES, leafShadow: LEAF_SHADOW }) => {
         const look = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4);
-        return { look, trees: [], wood: make(drawn.wood, WOOD, WOOD_SHADOW, look), leaves: make(drawn.leaves, LEAVES, LEAF_SHADOW, look) };
+        return { look, trees: [], wood: make(drawn.wood, look3.wood, look3.woodShadow, look), leaves: make(drawn.leaves, look3.leaves, look3.leafShadow, look) };
       };
-      sorts.push({ kind, variant, shape, capacity, trees: [], layers: wide ? LIGHT.map((made) => layer(made[kind][variant])) : [layer(shape)] });
+      sorts.push({ kind, variant, shape, capacity, trees: [], refine() { if (this.layers.length === LIGHT.length) for (const made of fineOnes().shapes) this.layers.push(layer(made[kind][variant], fine)); }, layers: LIGHT.map((made) => layer(made[kind][variant])) });
     });
   }
   const sortOf = (tree) => sorts.find((sort) => sort.kind === tree.kind && sort.variant === variantOf(tree));
@@ -221,8 +243,8 @@ export function createTrees(world) {
     for (const sort of sorts) {
       const colours = today[sort.kind];
       const bark = new THREE.Color(BARK[sort.kind]);
-      for (const layer of sort.layers) layer.trees = wide ? [] : sort.trees;
-      if (wide) for (const view of sort.trees) if (!view.hidden) sort.layers[view.step ?? 0].trees.push(view);
+      for (const layer of sort.layers) layer.trees = [];
+      for (const view of sort.trees) if (!view.hidden) (sort.layers[view.step ?? LEAST[graphics.values.detail]] ?? sort.layers[0]).trees.push(view);
       for (const layer of sort.layers) {
         layer.trees.forEach((view, k) => {
           const { tree } = view;
@@ -252,19 +274,28 @@ export function createTrees(world) {
 
   // Trees that only stand in the country around the land, for someone who walks in it. They are
   // of the kinds that grow here, and follow the seasons. places: { x, h, z, near, roll: (k) => 0..1 }
+  const facing = new THREE.Vector3();
+  function inView(camera) {
+    camera.getWorldDirection(facing);
+    const { x, z } = camera.position, yaw = Math.atan2(facing.x, facing.z), half = Math.atan(Math.tan(THREE.MathUtils.degToRad(Math.max(camera.fov, 40) / 2)) * Math.max(1, camera.aspect)) + 0.42;
+    // Straight up or down, everything around counts.
+    const least = Math.abs(facing.y) > 0.8 ? -1 : Math.cos(Math.min(Math.PI, half));
+    return (px, pz) => { const dx = px - x, dz = pz - z, far = Math.hypot(dx, dz); return far < 9 || (dx * Math.sin(yaw) + dz * Math.cos(yaw)) / far > least; };
+  }
+
   function plantAround(places) {
     const grown = [...views.values()].filter(({ tree }) => tree.growth > 0.4 && !tree.dead).map(({ tree }) => tree.kind);
     const kinds = grown.length > 8 ? grown : biomeOf(world).trees;
     const around = new THREE.Group(), stands = new Map();
     for (const { x, h, z, near, roll } of places) {
       const tree = { kind: kinds[Math.floor(roll(1) * kinds.length)], turn: roll(2) * Math.PI * 2, build: 0.85 + roll(3) * 0.3, growth: 0.65 + roll(4) * 0.35, age: 20, health: 95, disease: 0 };
-      const made = LIGHT[near ? 0 : LIGHT.length - 1][tree.kind][variantOf(tree)];
+      const cut = near && graphics.values.detail > 0 && DETAIL === 1, made = (cut ? fineOnes().shapes[1] : LIGHT[near ? 0 : LIGHT.length - 1])[tree.kind][variantOf(tree)];
       if (!stands.has(made)) stands.set(made, []);
-      stands.get(made).push({ tree, x, z, h });
+      stands.get(made).push({ tree, x, z, h, cut });
     }
     const layers = [...stands].map(([made, trees]) => {
       const look = new THREE.InstancedBufferAttribute(new Float32Array(trees.length * 4), 4);
-      const [wood, leaves] = [[made.wood, WOOD], [made.leaves, LEAVES]].map(([geometry, material]) => {
+      const [wood, leaves] = (trees[0].cut ? [[made.wood, fine.wood], [made.leaves, fine.leaves]] : [[made.wood, WOOD], [made.leaves, LEAVES]]).map(([geometry, material]) => {
         const own = new THREE.BufferGeometry();
         for (const [name, attribute] of Object.entries(geometry.attributes)) own.setAttribute(name, attribute);
         own.setAttribute('look', look);
@@ -289,22 +320,48 @@ export function createTrees(world) {
       }
     };
     paintAround();
-    return { group: around, paint: paintAround, dispose: () => around.children.forEach((mesh) => mesh.dispose()) };
+    // Only what is in view, in the first places of each list.
+    const lookAround = (camera) => {
+      const seen = inView(camera);
+      for (const layer of layers) {
+        layer.trees = (layer.every ??= layer.trees).filter((view) => seen(view.x, view.z));
+        layer.wood.count = layer.leaves.count = layer.trees.length;
+      }
+      paintAround();
+    };
+    return { group: around, paint: paintAround, lookFrom: lookAround, dispose: () => around.children.forEach((mesh) => mesh.dispose()) };
   }
 
-  // Called now and then with the camera. Does nothing on smaller lands.
+  // Called now and then with the camera.
   const frustum = new THREE.Frustum(), sight = new THREE.Matrix4(), ball = new THREE.Sphere(new THREE.Vector3(), OUTSIDE);
-  // all: draws those out of sight too, for someone who may turn around at any moment.
-  function lookFrom(camera, all = false) {
-    if (!wide) return;
+  // all: for someone who stands among them. Those out of sight are drawn if they are close, for
+  // their shadows, or would come into view with a small turn.
+  // Nothing further than reach is drawn.
+  function lookFrom(camera, all = false, reach = Infinity) {
+    const least = LEAST[graphics.values.detail], scale = wide || views.size > MANY ? 1 : PATIENT;
     frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-    let changed = false;
+    let changed = false, nearest = Infinity;
+    const seen = inView(camera);
+    const detailed = all, close = graphics.values.detail > 0 ? CLOSE[1] : BESIDE;
+    if (detailed) for (const sort of sorts) if (sort.trees.length) sort.refine();
+    // Smaller lands are seen as a whole, so there all the trees change together.
+    const together = !wide && !all;
+    if (together) for (const view of views.values()) nearest = Math.min(nearest, camera.position.distanceTo(ball.center.set(view.x, view.h, view.z)));
     for (const view of views.values()) {
       ball.center.set(view.x, view.h, view.z);
-      const hidden = !all && !frustum.intersectsSphere(ball);
-      const away = camera.position.distanceTo(ball.center), now = view.step ?? 0;
-      let step = STEPS.findLastIndex(({ from }) => away >= from);
-      if (step < now && away > STEPS[now].from * NEARER) step = now;
+      const away = together ? nearest : camera.position.distanceTo(ball.center), now = view.step ?? least;
+      const hidden = away > reach || (all ? !seen(view.x, view.z) : !frustum.intersectsSphere(ball));
+      let step = STEPS.findLastIndex(({ from }) => away >= from * scale);
+      if (detailed && away < close * (now >= STEPS.length ? 1.08 : 1)) {
+        // Not back and forth for someone who stands right at the limit.
+        step = STEPS.length + (graphics.values.detail > 1 && away < CLOSE[0] * (now === STEPS.length ? 1.12 : 1) ? 0 : 1);
+        if (hidden === Boolean(view.hidden) && step === now) continue;
+        Object.assign(view, { hidden, step });
+        changed = true;
+        continue;
+      }
+      if (now < STEPS.length && step < now && away > STEPS[now].from * scale * NEARER) step = now;
+      step = Math.max(step, least);
       if (hidden === Boolean(view.hidden) && step === now) continue;
       Object.assign(view, { hidden, step });
       changed = true;
@@ -342,7 +399,7 @@ export function createTrees(world) {
     // True when more trees have grown than there was room for, and a rebuild is due.
     get full() { return full; },
     // Trunks that nobody can walk through.
-    trunks: () => [...views.values()].filter((view) => view.tree.growth >= FOREST.blocks && !view.goal.fallen).map((view) => ({ x: view.x, z: view.z, r: 0.12 + 0.16 * view.goal.size })),
+    trunks: () => [...views.values()].filter((view) => view.tree.growth >= FOREST.blocks && !view.goal.fallen).map((view) => ({ x: view.x, z: view.z, h: view.h, tree: view.tree, r: 0.12 + 0.16 * view.goal.size })),
     // Everything standing, with how wide and how dark it shades the ground.
     shades: () => [...views.values()].filter((view) => view.goal.size > 0.12 && !view.goal.fallen).flatMap((view) => {
       const { shape } = sortOf(view.tree);
@@ -395,11 +452,26 @@ const LEAF_COUNT = 170;
 const AFLOAT = 150;
 const FLOATS = 55;
 // How many leaves are in the air while each kind of weather blows.
-const TORN = { storm: 0.55, rain: 0.06 };
+const TORN = { storm: 0.55, hail: 0.6, windy: 0.3, blizzard: 0.3, rain: 0.06 };
+
+// Trees that bloom for insects drop their petals in spring.
+const PETALS = {
+  willow: '#e9e6a8', white_willow: '#e9e6a8', arctic_willow: '#ead9b0', maple: '#dfe39c', nagkesar: '#fdfaf0', wild_durian: '#f2e4ca', pali: '#fdf3e2', black_dammar: '#f5efd8', jamun: '#f9f6e8',
+  kindal: '#f1ecd2', ben_teak: '#cbaade', teak: '#fbf9f2', mango: '#f5e2b2', nilgiri_rhododendron: '#c92a42', tree_rhododendron: '#cf2c42', pongam: '#e0c8ea', dipterocarp: '#f6cfd8', umbrella_thorn: '#f9f4de',
+  marula: '#f0cbc2', sausage_tree: '#96303f', fever_tree: '#f5d855', brazil_nut: '#f7edc2', rubber_tree: '#f4f0c8', red_gum: '#fcf8e6', twisted_acacia: '#f9f2d6', ghaf: '#f3e49c', jujube: '#ebe9ac', tamarisk: '#eebfd0',
+};
+const petals = Object.fromEntries(Object.entries(PETALS).map(([kind, hex]) => [kind, new THREE.Color(hex)]));
 
 // Leaves drifting down from the trees that are losing them.
+// Round in the middle and pointed at both ends.
+function leafShape() {
+  const shape = new THREE.CircleGeometry(0.085, 10), at = shape.getAttribute('position');
+  for (let i = 0; i < at.count; i++) at.setY(i, at.getY(i) * 0.62 * (1 - 0.35 * Math.abs(at.getX(i) / 0.085)));
+  return shape;
+}
+
 export function createFallingLeaves() {
-  const mesh = new THREE.InstancedMesh(new THREE.CircleGeometry(0.085, 4).scale(1, 0.58, 1), inWeather(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 })), LEAF_COUNT + AFLOAT);
+  const mesh = new THREE.InstancedMesh(leafShape(), inWeather(new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 1 })), LEAF_COUNT + AFLOAT);
   mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array((LEAF_COUNT + AFLOAT) * 3).fill(1), 3);
   mesh.frustumCulled = false;
   const leaves = Array.from({ length: LEAF_COUNT }, (_, i) => ({ live: false, phase: i * 2.4, x: 0, y: 0, z: 0, floor: 0 }));
@@ -433,7 +505,7 @@ export function createFallingLeaves() {
       // At the bank they come to rest.
       if (next !== null) { leaf.x += vx * dt; leaf.z += vz * dt; leaf.top = next; }
       leaf.phase += dt;
-      const size = Math.min(1, leaf.left / 4) * Math.min(1, (leaf.life - leaf.left) * 4 + 0.3) * 1.25;
+      const size = Math.min(1, leaf.left / 4) * Math.min(1, (leaf.life - leaf.left) * 4 + 0.3) * (leaf.petal ? 0.8 : 1.25);
       const bob = waterUniforms.waterTime.value * 1.5 + leaf.x * 1.5;
       dummy.position.set(leaf.x, leaf.top + clear + Math.sin(bob) * 0.008, leaf.z);
       dummy.rotation.set(-Math.PI / 2 + Math.sin(bob) * 0.08, 0, leaf.turn + leaf.phase * 0.12);
@@ -447,11 +519,13 @@ export function createFallingLeaves() {
     return count;
   }
 
-  function update(world, trees, dt, wind) {
+  // near: whoever walks sees what falls around them: { x, z }, or null from above.
+  function update(world, trees, dt, wind, near = null) {
     // In autumn the rate follows how fast the trees are really shedding.
     const day = { ...world.clock };
     const shedding = biomeOf(world).trees.filter((kind) => !TREES[kind].evergreen).some((kind) => { const now = leafage(kind, day); return now > 0 && now < 1 && leafage(kind, { ...day, day: day.day + 1 }) < now; });
-    const rate = shedding ? 0.35 + wind * 0.65 : TORN[world.weather.type] ?? 0;
+    const torn = TORN[world.weather.type] ?? 0, blooms = !shedding && !torn && SEASONS[seasonAt(world.clock).index].id === 'spring' && !(world.weather.snow > 0.1);
+    const rate = shedding ? 0.35 + wind * 0.65 : blooms ? 0.45 + wind * 0.5 : torn;
     owed = Math.min(6, owed + dt * rate * LEAF_COUNT * 0.3);
     let count = 0;
     for (const leaf of leaves) {
@@ -460,13 +534,17 @@ export function createFallingLeaves() {
         owed -= 1;
         // Half of them come from trees beside water, where they have somewhere to float.
         let from = trees.leafyTree();
-        const near = (tree) => tree && waterAt(world, tree.x + world.size / 2 + (Math.random() - 0.3) * 5, tree.z + world.size / 2 + (Math.random() - 0.5) * 5) !== null;
-        if (Math.random() < 0.5) for (let tries = 0; tries < 8 && !near(from); tries++) from = trees.leafyTree() ?? from;
-        if (!from || (!shedding && TREES[from.kind].evergreen)) continue;
-        Object.assign(leaf, { live: true, x: from.x + (Math.random() - 0.5) * 2 * from.reach, y: from.y + from.height * (0.5 + Math.random() * 0.45), z: from.z + (Math.random() - 0.5) * 2 * from.reach, floor: from.y - 0.4, colour: from.colour });
+        // Of those further away nobody on foot would see anything.
+        const close = (tree) => tree && Math.hypot(tree.x - near.x, tree.z - near.z) < 12, fits = (tree) => tree && (!near || close(tree)) && (!blooms || petals[tree.kind]);
+        if (near || blooms) for (let tries = 0; tries < 40 && !fits(from); tries++) from = trees.leafyTree() ?? from;
+        if (blooms && !(from && petals[from.kind])) continue;
+        const wets = (tree) => tree && waterAt(world, tree.x + world.size / 2 + (Math.random() - 0.3) * 5, tree.z + world.size / 2 + (Math.random() - 0.5) * 5) !== null;
+        if (!near && !blooms && Math.random() < 0.5) for (let tries = 0; tries < 8 && !wets(from); tries++) from = trees.leafyTree() ?? from;
+        if (!from || (!shedding && !blooms && TREES[from.kind].evergreen)) continue;
+        Object.assign(leaf, { live: true, x: from.x + (Math.random() - 0.5) * 2 * from.reach, y: from.y + from.height * (0.5 + Math.random() * 0.45), z: from.z + (Math.random() - 0.5) * 2 * from.reach, floor: from.y - 0.4, colour: blooms ? petals[from.kind] : from.colour, petal: blooms });
       }
       leaf.phase += dt * 3;
-      leaf.y -= dt * (0.55 + 0.25 * Math.sin(leaf.phase));
+      leaf.y -= dt * (0.55 + 0.25 * Math.sin(leaf.phase)) * (leaf.petal ? 0.62 : 1);
       leaf.x += dt * (WIND.x * wind * 3.2 + Math.sin(leaf.phase * 0.8) * 0.5);
       leaf.z += dt * (WIND.y * wind * 3.2 + Math.cos(leaf.phase * 0.7) * 0.5);
       const half = world.size / 2;
@@ -476,18 +554,20 @@ export function createFallingLeaves() {
         leaf.live = false;
         if (wet !== null) {
           const life = FLOATS * (0.6 + Math.random() * 0.6);
-          Object.assign(afloat[oldest], { left: life, life, x: leaf.x, z: leaf.z, top: wet, turn: leaf.phase, phase: Math.random() * 40, colour: leaf.colour });
+          Object.assign(afloat[oldest], { left: life, life, x: leaf.x, z: leaf.z, top: wet, turn: leaf.phase, phase: Math.random() * 40, colour: leaf.colour, petal: leaf.petal });
           oldest = (oldest + 1) % AFLOAT;
         }
         continue;
       }
       dummy.position.set(leaf.x, leaf.y, leaf.z);
       dummy.rotation.set(leaf.phase, leaf.phase * 0.6, Math.sin(leaf.phase));
+      dummy.scale.setScalar(leaf.petal ? 0.7 : 1);
       dummy.updateMatrix();
       mesh.setMatrixAt(count, dummy.matrix);
       mesh.setColorAt(count, leaf.colour);
       count += 1;
     }
+    dummy.scale.setScalar(1);
     if (!world.water.frozen) count = float(world, dt, wind, count);
     mesh.count = count;
     mesh.visible = count > 0;

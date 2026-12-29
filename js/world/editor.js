@@ -171,6 +171,12 @@ export function createEditor(world) {
     },
 
     paint(ground, cells) {
+      if (ground === 'flowers') {
+        const meadow = cells.filter(({ x, y }) => cellAt(world, x, y).grassMax > 0);
+        if (!meadow.length) return 'Flowers grow among grass. Sow some first.';
+        for (const { x, y } of meadow) Object.assign(touchCell(index(world, x, y)), { flowers: 0.9, sown: true });
+        return null;
+      }
       const land = cells.filter(({ x, y }) => cellAt(world, x, y).type !== 'water');
       if (!land.length) return 'Raise the land above the water first.';
       for (const { x, y } of land) {

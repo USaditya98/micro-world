@@ -404,7 +404,7 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
 // long: the neck, longer for geese.
 export function duck({
   BODY = '#8f8272', HEAD = '#2f7a4d', BREAST = '#7a4a34', PALE = '#efe9dc', BILL = '#e3a72f', DARK = '#1e1a18', RING = PALE, NECK = HEAD, TIP = null, CAP = null, EYE = null,
-  WING = '#7b7061', FLASH = '#3a63a8', long = 1, size = 0.75, build = {},
+  WING = '#7b7061', FLASH = '#3a63a8', long = 1, size = 0.6, build = {},
 } = {}) {
   const top = 0.2 * long;
   const root = new THREE.Object3D();
@@ -424,7 +424,7 @@ export function duck({
   ]);
   const wings = [-1, 1].map((s) => bone(body, s * 0.13, 0.06, 0, [[ball(0.19, 1.1, 0.2, 0.75), WING, s * 0.16, 0, -0.02], [ball(0.1, 1, 0.24, 0.5), FLASH, s * 0.24, 0.005, -0.08]]));
   return {
-    root, size, markerAt: 0.6 + top, hop: 0, cadence: 2.2,
+    root, size, markerAt: 0.5 + top, hop: 0, cadence: 2.2,
     pose({ fly, rest, eat, walk, gait, time }) {
       body.rotation.x = mix(eat * (0.45 + Math.sin(time * 1.6) * 0.3), -0.1, fly);
       // Waddles on land.

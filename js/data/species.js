@@ -339,9 +339,11 @@ export const SPECIES = {
 addNatives(SPECIES, NATIVE_ANIMALS);
 // Hunters take whatever fills the niches of their own prey.
 for (const group of Object.values(NATIVE_ANIMALS)) {
-  for (const [id, { like, prey }] of Object.entries(group)) {
+  for (const [id, { like, prey, young, diet: own }] of Object.entries(group)) {
     const { diet } = SPECIES[like];
-    SPECIES[id].diet = { ...diet, prey: prey ?? inNiches(group, diet.prey), ...(diet.young && { young: inNiches(group, diet.young) }) };
+    const usual = own ? [] : inNiches(group, diet.prey), little = young ?? (own || prey ? null : diet.young && inNiches(group, diet.young));
+    SPECIES[id].diet = { ...(own ?? diet), prey: prey ?? usual, young: undefined, ...(little && { young: little }) };
+    if (!little) delete SPECIES[id].diet.young;
   }
 }
 
@@ -349,6 +351,9 @@ for (const group of Object.values(NATIVE_ANIMALS)) {
 export const nicheOf = (id) => SPECIES[id].niche ?? id;
 // Names the colour that stands for it in counts and graphs.
 export const markOf = (id) => SPECIES[id]?.mark ?? SPECIES[id]?.niche ?? id;
+
+// The heading that a species stands under in long lists.
+export const kindOf = (id) => SPECIES[id].kind ?? (SPECIES[id].flies ? 'Birds' : 'Mammals');
 
 // Shared rules for every animal.
 export const BODY = {
@@ -364,6 +369,14 @@ export const BODY = {
   breedingHealth: 70,
   breedingEnergy: 60,
   breedingHunger: 40,
+};
+
+// Frogs, bears and some birds pick insects from grass, dead leaves and tree trunks.
+export const INSECTS = {
+  // Hunger that an hour of searching stills, and the fallen leaves that hide enough of them.
+  meal: 22, litterAt: 0.06,
+  // Too cold for insects below this.
+  warmth: 3,
 };
 
 export const GRASS = {

@@ -10,6 +10,7 @@ import { stockFish } from '../simulation/fish.js';
 import { populate } from '../simulation/organism.js';
 import { createWater } from '../simulation/water.js';
 import { createWeather } from '../simulation/weather.js';
+import { settleInsects } from '../simulation/insects.js';
 import { createForest, grassRoom, grownTree } from '../simulation/trees.js';
 import { isShore, mainland } from './grid.js';
 import { naturalGrass } from './ground.js';
@@ -108,7 +109,7 @@ function createLand(rng, size, shape, large = false, LAND = landOf()) {
     const high = clamp01((LAND.treeLine - cell.elevation) / (LAND.treeLine - LAND.treesThin));
     const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees)) * LAND.trees;
     if (roll < density) {
-      cell.tree = grownTree(rng, LAND.woods ? nativeFor(LAND.woods, cell, rng.next()) : kindFor(cell, rng.next(), large));
+      cell.tree = grownTree(rng, LAND.woods ? nativeFor(LAND.woods, cell, rng.next(), LAND.woodsFrom) : kindFor(cell, rng.next(), large));
     }
     cell.grassMax = naturalGrass(cell);
     cell.grass = grassRoom(cell) * (0.45 + rng.next() * 0.55);
@@ -164,6 +165,7 @@ export function generateWorld(seed, name = 'My Forest', size = WORLD_SIZE, biome
   }
   populate(world, rng, mainland(world));
   stockFish(world, rng);
+  settleInsects(world);
   recordPopulation(world);
   world.rngState = rng.state;
   return world;
@@ -174,6 +176,7 @@ export function generateEmpty(seed) {
   const world = generateWorld(seed);
   Object.assign(world, { organisms: [], fish: [], nests: [], history: [] });
   for (const cell of world.cells) cell.tree = null;
+  settleInsects(world, { bare: true });
   recordPopulation(world);
   return world;
 }
@@ -198,6 +201,7 @@ export function generateLevels(seed, name = 'My Forest') {
   world.rngState = rng.state;
   const { x, y } = world.levels;
   settle(world, [[x, y, START_SIZE, START_SIZE]]);
+  settleInsects(world);
   recordPopulation(world);
   return world;
 }
@@ -299,10 +303,10 @@ function kindFor({ elevation, moisture, fertility }, roll, large) {
   return roll < 0.45 ? 'birch' : roll < 0.75 ? 'pine' : 'oak';
 }
 
-// Which native grows at a place: on the heights, beside water, on the best soil, or
-// anywhere else.
-function nativeFor(woods, { elevation, moisture, fertility }, roll) {
-  const shares = Object.entries(elevation > 2.6 ? woods.high : elevation < WATER_LEVEL + 0.5 && moisture > 0.55 ? woods.wet : fertility > 0.6 ? woods.rich : woods.other);
+// Which native grows at a place: on the heights, beside water, on the best soil, on soil
+// that comes close to it, or anywhere else.
+function nativeFor(woods, { elevation, moisture, fertility }, roll, { high = 2.6, rich = 0.6, semi = 0.5 } = {}) {
+  const shares = Object.entries(elevation > high ? woods.high : elevation < WATER_LEVEL + 0.5 && moisture > 0.55 ? woods.wet : fertility > rich ? woods.rich : woods.semi && fertility > semi ? woods.semi : woods.other);
   for (const [kind, share] of shares) if ((roll -= share) < 0) return kind;
   return shares[0][0];
 }

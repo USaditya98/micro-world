@@ -9,6 +9,8 @@ import { isAdult } from './organism.js';
 import { natureOf, stepsFor, visibility } from './traits.js';
 import { isSheltered } from './trees.js';
 
+export const seeks = (hunter, id) => SPECIES[hunter].diet.prey.includes(id) || Boolean(SPECIES[hunter].diet.young?.includes(id));
+
 function hunts(predator, animal) {
   const { prey, young = [] } = SPECIES[predator.speciesId].diet;
   return prey.includes(animal.speciesId) || (young.includes(animal.speciesId) && !isAdult(animal));
@@ -59,7 +61,7 @@ export function nearestThreat(ctx, animal) {
   const { threatRadius } = SPECIES[animal.speciesId];
   if (!threatRadius) return null;
   let threat = null;
-  for (const other of ctx.predators) {
+  for (const other of ctx.hunters[animal.speciesId] ?? []) {
     if (!other.alive || other.state === 'rest' || other.state === 'sleep' || !hunts(other, animal)) continue;
     const d = distance(animal, other);
     // A predator that is not hunting only matters up close, or prey could never
@@ -91,14 +93,23 @@ export function flee(ctx, animal, threat) {
     if (water) fly(animal, water, species.fleeSpeed);
     return;
   }
+  if (species.flies) {
+    // Up and away, over whatever is in between.
+    animal.path = [];
+    const away = Math.atan2(animal.y - threat.y || ctx.rng.next() - 0.5, animal.x - threat.x || ctx.rng.next() - 0.5);
+    const to = { x: animal.x + Math.round(Math.cos(away) * species.fleeSpeed), y: animal.y + Math.round(Math.sin(away) * species.fleeSpeed) };
+    const { size } = ctx.world;
+    fly(animal, { x: Math.min(size - 1, Math.max(0, to.x)), y: Math.min(size - 1, Math.max(0, to.y)) }, species.fleeSpeed);
+    return;
+  }
   runFrom(ctx.world, animal, threat, stepsFor(animal, SPECIES[animal.speciesId].fleeSpeed));
 }
 
-// Up a tree or out on the water, nothing on foot can get at it.
+// Up a tree or out on the water, nothing on foot can get at it, but for climbers.
 function isOutOfReach(world, predator, prey) {
   if (SPECIES[predator.speciesId].flies) return false;
   const { escapesUp, swims } = SPECIES[prey.speciesId];
-  return Boolean((escapesUp && isSheltered(world, prey.x, prey.y)) || (swims && isWet(world, cellAt(world, prey.x, prey.y))));
+  return Boolean((escapesUp && !SPECIES[predator.speciesId].reachesUp && isSheltered(world, prey.x, prey.y)) || (swims && isWet(world, cellAt(world, prey.x, prey.y))));
 }
 
 // Returns true when the predator spent its turn hunting.
@@ -107,7 +118,8 @@ export function hunt(ctx, predator) {
   if (predator.daunted > ctx.world.clock.tick) return false;
   delete predator.daunted;
   let prey = null;
-  for (const other of ctx.living) {
+  const quarry = ctx.quarry[predator.speciesId] ??= ctx.living.filter((o) => seeks(predator.speciesId, o.speciesId));
+  for (const other of quarry) {
     if (!other.alive || !hunts(predator, other)) continue;
     const d = distance(predator, other);
     if (d > species.perception + 1) continue;

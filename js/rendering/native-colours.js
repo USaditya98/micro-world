@@ -3,9 +3,20 @@
 // Leaves in spring, summer, autumn and winter. Each tree has its own mix of the three
 // colours, so a flower's colour among them shows on only some. A season left out looks like the one before.
 export const NATIVE_LEAVES = {
+  dipterocarp: ['4f8a3a 5b9845 6aa652', '2f6b33 397a3c 458746'],
+  // New leaves of some of these come out red.
+  ironwood: ['2f6636 3b7540 7a7440', '2a5e33 35693a 40763f'],
+  nagkesar: ['9a5a44 2f6238 3b7042', '2a5834 35653b 417245'],
+  wild_durian: ['4c8a48 5f9a55 8f9a58', '3f7a3e 4b8847 7f8f55'],
+  pali: ['3c7f45 498d50 7f8a48', '35723f 417f49 4e8c53'],
+  black_dammar: ['b8452f 4f8f40 5f9a48', '3f7f3c 4b8d45 589a4f'],
+  jamun: ['3a7d48 478b53 d8dcae', '2f6f40 3b7d4a 488a54'],
   jackfruit: ['3f7a35 4a8a3c 579a45'],
+  cluster_fig: ['5a9a48 68a853 78b55e', '4a8a3f 57984a 65a556'],
+  kindal: ['8fb552 9dc05e aacb6b', '5a9042 67a04c 75ac57', '7f9443 b0673f c47a5a', '9a7f58 9a7f58 9a7f58'],
+  ben_teak: ['93b85a a0c466 c79ac0', '62983f 6fa54a c59acb', 'a5893f b59545 98803a', '9a8060 9a8060 9a8060'],
+  mango: ['5f8f3e 8fa04e b8a058', '3a7538 468343 539050'],
   teak: ['8fb04a 9dbb56 a9c561', '5f9440 6da14a 7bad54', 'a08a3e b0933f 9a7b3a', '9a7748 9a7748 9a7748'],
-  ironwood: ['2f6636 3b7540 86703c', '2a5e33 35693a 40763f'],
   nilgiri_rhododendron: ['3f6b3c 4a7743 c2314a', '3a6638 44733f 4e7f47'],
   pongam: ['5d9a45 6fa952 d3a7cc', '4c8a3e 589646 64a24f'],
   umbrella_thorn: ['7e9a45 8ba650 98b15b', '76923f 829d49 8ea853', 'a09a4c aba355 9a9145', 'a8914e b39a56 a08a4a'],
@@ -46,7 +57,8 @@ export const NATIVE_LEAVES = {
 };
 
 export const NATIVE_BARK = {
-  jackfruit: '#6e5a48', teak: '#a08c72', ironwood: '#7a6656', nilgiri_rhododendron: '#8a6a54', pongam: '#84786a',
+  dipterocarp: '#b5ab9a', ironwood: '#7a6656', nagkesar: '#8c6e5c', wild_durian: '#9a917f', pali: '#7d6a58', black_dammar: '#a59c8c',
+  jamun: '#9c9284', jackfruit: '#6e5a48', cluster_fig: '#b59f84', kindal: '#75685a', ben_teak: '#cbbba0', mango: '#5f5148', teak: '#a08c72', nilgiri_rhododendron: '#8a6a54', pongam: '#84786a',
   umbrella_thorn: '#6b5846', baobab: '#a8968a', marula: '#8f8272', sausage_tree: '#8a7a68', fever_tree: '#c5c25e',
   kapok: '#a5a196', brazil_nut: '#75614f', cecropia: '#d5d2c6', acai: '#a09484', rubber_tree: '#b3a795',
   deodar: '#6a5a4c', blue_pine: '#75645a', tree_rhododendron: '#93674f', himalayan_birch: '#e6d5c4', himalayan_alder: '#6e6256',
@@ -60,7 +72,8 @@ export const NATIVE_BARK = {
 // stretches it across, up and along, and whiskers are for catfish and loaches.
 export const NATIVE_FISH_LOOKS = {
   danio: { like: 'minnow', colours: ['#5fa3c4', '#f2e6c2', '#e0a43a', '#7fb2c0'] },
-  mahseer: { like: 'carp', colours: ['#c79a3e', '#efe2b8', '#d8b45c', '#b5562f', '#c9683a'], body: [0.9, 0.95, 1.2] },
+  mahseer: { like: 'carp', colours: ['#b59a52', '#efe2b8', '#d2b566', '#3f7aa8', '#3a6f9e'], body: [0.9, 0.95, 1.2] },
+  denison_barb: { like: 'minnow', colours: ['#c9d2cf', '#d8342c', '#23262a', '#e8c53a'], body: [1, 1.05, 1.15], size: 0.4 },
   snakehead: { like: 'perch', colours: ['#4f5a44', '#e6dcc0', '#262c22', '#3a4434', '#5a6650'], body: [1, 0.75, 1.45] },
   straightfin: { like: 'minnow', colours: ['#cfc6a8', '#f5f1e4', '#8a7f56', '#d9b24a'] },
   nile_tilapia: { like: 'carp', colours: ['#8f9a8c', '#dcdccc', '#a3ada0', '#6a746a', '#b0665a'], body: [0.95, 1.2, 0.95] },

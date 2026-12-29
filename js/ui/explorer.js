@@ -24,7 +24,8 @@ export function figuresOf(id) {
   const { diet } = s;
   const hunters = Object.values(SPECIES).filter((other) => other.diet.prey.includes(id));
   const young = Object.values(SPECIES).filter((other) => !other.diet.prey.includes(id) && [other.diet.young].flat().includes(id));
-  const eats = diet.prey.length ? list(diet.prey) : diet.nuts ? 'Nuts and seeds from trees' : diet.weed ? 'Water plants and grass' : 'Grass';
+  const picks = [diet.insects && 'insects', diet.nuts && (s.flies || diet.insects ? 'fruit from trees' : 'nuts and seeds from trees')].filter(Boolean).join(' and ');
+  const eats = diet.prey.length ? [list(diet.prey), diet.insects && 'insects'].filter(Boolean).join(', ') : picks ? picks[0].toUpperCase() + picks.slice(1) : diet.weed ? 'Water plants and grass' : 'Grass';
   const fast = s.huntSpeed ?? s.fleeSpeed ?? s.speed;
   return [
     ['Eats', eats],

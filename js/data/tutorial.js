@@ -53,7 +53,7 @@ export const LESSONS = [
       { text: 'Open a line to learn more about it.', target: '#dashboard', needs: { when: (now) => now.dashboard, text: 'Click Eco-Health to open the dashboard again.', target: '#eco' }, done: (now, before) => now.lines !== before.lines },
       { text: 'Now click Maps. Blueprint Mode colours the land by what you want to know.', target: '#blueprint-button', done: (now) => now.blueprint },
       { text: 'Choose another map, such as Water, Food or Predators.', target: '#blueprint .layers', needs: LAYERS, done: (now, before) => now.layer !== before.layer },
-      { text: 'Click any place on the map to read what it is like there. Then close Blueprint Mode.', target: '#blueprint .heading button', done: (now) => !now.blueprint },
+      { text: 'Click any place on the map to read what it is like there. Then close Blueprint Mode.', target: '#blueprint .shut', done: (now) => !now.blueprint },
     ],
   },
   {

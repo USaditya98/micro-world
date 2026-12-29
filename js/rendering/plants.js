@@ -3,6 +3,8 @@ import { isLand, landBounds } from '../world/grid.js';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
 import { dryness, steepness, surfaceHeight } from './terrain.js';
+import { cellOf, leafMaterial } from './leaf-cards.js';
+import { stony } from './stone.js';
 import { wetStone } from './wet.js';
 import { swayInWind } from './wind.js';
 
@@ -68,9 +70,49 @@ export function createRocks(world) {
     mesh.userData.cells = rocks.map((rock) => rock.cell);
     group.add(mesh);
   }
+  group.userData.closer = (on) => {
+    const [mesh] = group.children;
+    if (on) closeUps().stone.color.copy(material(ROCK[0][1]).color).multiplyScalar(1.15);
+    mesh.geometry = on ? fine.boulder : ROCK[0][0];
+    mesh.material = on ? fine.stone : material(ROCK[0][1]);
+  };
   group.userData.shades = rocks.map((rock) => [rock.x, rock.z, 0.85 * rock.scale, 0.5]);
   return group;
 }
+
+// The same plants and stones for someone who stands right in front of them.
+let fine = null;
+function closeUps() {
+  if (fine) return fine;
+  const { u, v, wide, high } = cellOf('grass'), corners = [], uvs = [], normals = [];
+  for (let i = 0; i < 2; i++) {
+    const a = i * 1.571 + 0.3, x = Math.cos(a) * 0.2, z = Math.sin(a) * 0.2;
+    for (const [s, t] of [[-1, 0], [1, 0], [-1, 1], [1, 0], [1, 1], [-1, 1]]) { corners.push(x * s, t * 0.36, z * s); uvs.push(u + ((s + 1) / 2) * wide, v + (1 - t) * high); normals.push(0, 1, 0); }
+  }
+  const blades = new THREE.BufferGeometry();
+  for (const [name, list, size] of [['position', corners, 3], ['normal', normals, 3], ['uv', uvs, 2]]) blades.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
+  // A boulder that wind and water have worn: flat sides, with soft edges.
+  const boulder = new THREE.IcosahedronGeometry(0.46, 5), at = boulder.getAttribute('position'), p = new THREE.Vector3();
+  const sides = Array.from({ length: 15 }, (_, i) => new THREE.Vector3(hash(i + 0.1) - 0.5, hash(i + 0.4) - 0.5, hash(i + 0.7) - 0.5).normalize());
+  for (let i = 0; i < at.count; i++) {
+    p.fromBufferAttribute(at, i).normalize();
+    // Softly the nearest of a few planes around it.
+    const sum = sides.reduce((total, side) => total + Math.exp(-7 * (0.86 / Math.max(0.15, p.dot(side)))), 0), far = Math.min(1.12, -Math.log(sum) / 7);
+    p.multiplyScalar(0.46 * far * (1 + 0.02 * Math.sin(p.x * 19) * Math.sin(p.y * 17 + p.z * 13)));
+    at.setXYZ(i, p.x, p.y * 0.75 + 0.18, p.z * 0.9);
+  }
+  // Without their own corners, neighbouring faces are lit as one.
+  const seen = new Map();
+  boulder.computeVertexNormals();
+  const normal = boulder.getAttribute('normal'), key = (i) => [at.getX(i), at.getY(i), at.getZ(i)].map((n) => Math.round(n * 2000)).join();
+  for (let i = 0; i < at.count; i++) { const sum = seen.get(key(i)) ?? new THREE.Vector3(); seen.set(key(i), sum.add(p.fromBufferAttribute(normal, i))); }
+  for (let i = 0; i < at.count; i++) { p.copy(seen.get(key(i))).normalize(); normal.setXYZ(i, p.x, p.y, p.z); }
+  fine = { blades, grass: swayInWind(leafMaterial(), GRASS_FLEX * 0.5, { low: true, cut: true }), boulder, stone: stony(new THREE.MeshStandardMaterial({ roughness: 1 })) };
+  return fine;
+}
+
+// The worn boulder and its stone, for others who need some.
+export const wornStone = () => { const { boulder, stone } = closeUps(); return { boulder, stone }; };
 
 const TUFTS_PER_CELL = 3;
 
@@ -114,10 +156,13 @@ export function createGrass(world) {
     t.sin = Math.sin(t.turn);
     array.set([t.x, t.h, t.z, 1], i * 16 + 12);
   });
+  // The footpath, where nothing grows, for as long as someone walks here.
+  let trail = null;
   const update = () => {
+    if (trail) fine.grass.color.copy(material(GRASS_COLOR, GRASS_FLEX).color).multiplyScalar(1.22);
     for (let i = 0, at = 0; i < tufts.length; i++, at += 16) {
       const t = tufts[i], { grass } = t.cell;
-      const scale = grass < 0.08 ? 0 : t.size * (0.35 + grass);
+      const scale = grass < 0.08 || (trail && trail.at(t.x + world.size / 2, t.z + world.size / 2) > 0.3) ? 0 : t.size * (0.35 + grass);
       array[at] = array[at + 10] = t.cos * scale;
       array[at + 2] = -t.sin * scale;
       array[at + 5] = scale;
@@ -128,7 +173,14 @@ export function createGrass(world) {
   update();
   // From far away on wide lands nobody can tell single tufts apart.
   const lookFrom = (far) => { if (wide) mesh.count = Math.ceil(tufts.length * (far > 150 ? 1 / 3 : far > 90 ? 2 / 3 : 1)); };
-  return { group: mesh, update, lookFrom };
+  const closer = (path) => {
+    trail = path;
+    if (path) closeUps();
+    mesh.geometry = path ? fine.blades : TUFT;
+    mesh.material = path ? fine.grass : material(GRASS_COLOR, GRASS_FLEX);
+    update();
+  };
+  return { group: mesh, update, lookFrom, closer };
 }
 
 const MUSHROOM = [

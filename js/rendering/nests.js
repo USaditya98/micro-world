@@ -3,6 +3,9 @@ import { NESTS } from '../data/nests.js';
 import { nicheOf } from '../data/species.js';
 import { cellAt } from '../world/grid.js';
 import { ball, merge } from './models.js';
+import { refine } from './close-up.js';
+import { nearAndFar } from './near-far.js';
+import { stony } from './stone.js';
 import { surfaceHeight } from './terrain.js';
 import { inWeather } from './wet.js';
 import { perchOf } from './trees.js';
@@ -51,12 +54,29 @@ export function createNestView() {
     group.add(mesh);
     return [id, mesh];
   }));
+  // For someone who stands beside them: loose earth and worn stones, without edges.
+  let fine = null;
+  function closeUps() {
+    if (fine) return fine;
+    const shapes = Object.fromEntries(Object.entries(SHAPES).map(([id, shape]) => {
+      const soft = refine(shape, 2), at = soft.getAttribute('position'), out = soft.getAttribute('normal');
+      if (id !== 'owl') for (let i = 0; i < at.count; i++) {
+        const x = at.getX(i), y = at.getY(i), z = at.getZ(i), lump = 0.022 * Math.sin(x * 17 + z * 5) * Math.sin(y * 19 + x * 7) * Math.sin(z * 15 + 1);
+        at.setXYZ(i, x + out.getX(i) * lump, y + out.getY(i) * lump, z + out.getZ(i) * lump);
+      }
+      return [id, soft];
+    }));
+    return (fine = { shapes, material: stony(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 2) });
+  }
+  const splits = Object.fromEntries(Object.entries(meshes).map(([id, mesh]) => [id, nearAndFar(mesh, 12)]));
+  // x, z: where someone stands who sees them from close by.
+  const closer = (x, z) => { for (const [id, split] of Object.entries(splits)) if (x === undefined) split.nowhere(); else split.around(x, z, 11, { geometry: closeUps().shapes[id], material: closeUps().material }); };
   const dummy = new THREE.Object3D();
 
   function update(world) {
     for (const mesh of Object.values(meshes)) mesh.count = 0;
     for (const { speciesId, x, y, built } of world.nests) {
-      const mesh = meshes[nicheOf(speciesId)];
+      const mesh = meshes[nicheOf(speciesId)] ?? meshes.rabbit;
       if (!built || mesh.count >= MOST) continue;
       const { tree } = cellAt(world, x, y) ?? {};
       const high = NESTS[speciesId].tree && tree ? perchOf(tree) - 0.12 : 0;
@@ -67,7 +87,8 @@ export function createNestView() {
       mesh.setMatrixAt(mesh.count++, dummy.matrix);
     }
     for (const mesh of Object.values(meshes)) mesh.instanceMatrix.needsUpdate = true;
+    for (const split of Object.values(splits)) split.placed();
   }
 
-  return { group, update };
+  return { group, update, closer };
 }

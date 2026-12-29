@@ -9,9 +9,11 @@ import { updateFire } from './fire.js';
 import { growGrass } from './grass.js';
 import { updateLevels } from './levels.js';
 import { manage } from './management.js';
+import { seeks } from './hunting.js';
 import { updateNeeds } from './needs.js';
 import { isDependent, updateNests } from './nests.js';
 import { updateFish } from './fish.js';
+import { updateInsects } from './insects.js';
 import { census, countPopulation } from './organism.js';
 import { updateRunoff } from './runoff.js';
 import { updateCrows } from './scavenge.js';
@@ -28,13 +30,22 @@ import { updatePregnancy, welcomeStrays } from './reproduction.js';
 export function tick(world, report = () => {}) {
   const rng = createRng(world.rngState);
   const living = world.organisms.filter((o) => o.alive);
+  // The living by species, in the same order.
+  const kin = {};
+  for (const o of living) (kin[o.speciesId] ??= []).push(o);
+  const predators = living.filter((o) => SPECIES[o.speciesId].diet.prey.length);
   const ctx = {
     world,
     rng,
     living,
+    kin,
     byId: new Map(living.map((o) => [o.id, o])),
     young: new Map(),
-    predators: living.filter((o) => SPECIES[o.speciesId].diet.prey.length),
+    predators,
+    // All that a species hunts, filled in when the first of them is hungry.
+    quarry: {},
+    // Those that hunt each species, or its young.
+    hunters: Object.fromEntries(Object.keys(kin).map((id) => [id, predators.filter((o) => seeks(o.speciesId, id))])),
     population: countPopulation(world),
     born: [],
     // Warnings called out this hour, and the prey each pack is after.
@@ -60,6 +71,7 @@ export function tick(world, report = () => {}) {
   updateAtmosphere(world);
   updateRunoff(world);
   growGrass(world, report);
+  updateInsects(world);
   updateFire(ctx);
   // Cells crossed during this tick, which the renderer animates between.
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];

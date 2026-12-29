@@ -90,8 +90,9 @@ test('a pair breeds, and the young start small beside their mother', () => {
   const world = worldWith(6, { rabbit: 2 });
   assert.deepEqual(world.organisms.map((o) => o.sex), ['female', 'male']);
   Object.assign(world.organisms[1], { x: world.organisms[0].x, y: world.organisms[0].y });
-  assert.ok(runUntil(world, 400, () => world.organisms.length > 2));
-  const [mother, , ...young] = world.organisms;
+  assert.ok(runUntil(world, 400, () => world.events.some((e) => e.type === 'birth')));
+  // Others may have wandered in meanwhile, but only the newborn have no age yet.
+  const [mother] = world.organisms, young = alive(world, 'rabbit').filter((o) => o.age === 0);
   const [min, max] = SPECIES.rabbit.litter;
   assert.ok(young.length >= min && young.length <= max);
   for (const kit of young) assert.ok(kit.age === 0 && distance(kit, mother) === 0);

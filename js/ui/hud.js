@@ -66,6 +66,7 @@ const ACTIONS = [
   ['species', 'Introduce Species', 'arrows', 'Bring in animals', 'Species'],
   ['blueprint-button', 'Maps', 'layers', 'Blueprint Mode: heatmaps (B)', 'Maps'],
   ['walk-button', 'Walk', 'walk', 'Walk in the forest (V)', 'Walk'],
+  ['safari-button', 'Safari', 'jeep', 'Ride through the forest in a jeep (G)', 'Safari'],
   ['photo-button', 'Photo Mode', 'camera', 'Photo Mode (P)', 'Photo'],
 ];
 

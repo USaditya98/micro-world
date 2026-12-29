@@ -17,7 +17,7 @@ export function dropWaste(world, animal, hungerUsed) {
   const { diet, hungerPerGrass, hungerPerPrey, hungerPerNut, hungerPerWeed } = SPECIES[animal.speciesId];
   const eaten = diet.prey.length
     ? (hungerUsed / hungerPerPrey) * SPECIES.rabbit.body * (1 - SOIL.leftovers)
-    : (hungerUsed / (hungerPerNut ?? hungerPerWeed ?? hungerPerGrass)) * SOIL.uptake;
+    : (hungerUsed / ((diet.insects && !diet.nuts ? null : hungerPerNut) ?? hungerPerWeed ?? hungerPerGrass)) * SOIL.uptake;
   const cell = cellAt(world, animal.x, animal.y);
   if (cell) cell.litter += eaten * SOIL.droppings;
 }

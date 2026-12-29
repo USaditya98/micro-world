@@ -1,5 +1,6 @@
 import { RELEASE } from '../config.js';
 import { calm } from '../core/calm.js';
+import { graphicsPage } from './graphics-settings.js';
 import { BIOMES } from '../data/biomes.js';
 import { createBiomeMap, drawIslands } from './biome-map.js';
 import { wording } from './touch.js';
@@ -185,6 +186,10 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
     show('settings', [heading('Time'), ...timeSettings.page(), button('Back', settings, { primary: true, icon: 'back' })], settings);
   }
 
+  function pictures() {
+    show('settings', [heading('Graphics'), ...graphicsPage(), button('Back', settings, { primary: true, icon: 'back' })], settings);
+  }
+
   function settings() {
     const rows = SOUNDS.map(([kind, label]) => {
       const mute = el('button', { type: 'button' });
@@ -215,7 +220,7 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
       still.replaceChildren(drawIcon('access'), el('span', { textContent: `Less movement: ${calm.matches ? 'on' : 'off'}` }), el('small', { textContent: 'Keeps the camera, weather and menus calmer' }));
     };
     motion();
-    show('settings', [heading('Settings'), ...rows, button('Time', times, { hint: 'How long days, seasons and years last', icon: 'clock' }), tips, still, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true, icon: 'back' })], home);
+    show('settings', [heading('Settings'), ...rows, button('Graphics', pictures, { hint: 'Quality, shadows, reflections and speed', icon: 'eye' }), button('Time', times, { hint: 'How long days, seasons and years last', icon: 'clock' }), tips, still, text('The buttons in the top bar mute these too.'), button('Back', home, { primary: true, icon: 'back' })], home);
   }
 
   const create = (mode, biome) => leave(() => onCreate(mode, biome));

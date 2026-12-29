@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { createRng } from '../core/rng.js';
 import { TREES } from '../data/trees.js';
+import { cellOf } from './leaf-cards.js';
 
 // Builds the shapes of the trees: a trunk with limbs, and clumps of leaves that sit
 // on them. Each corner knows the limb it belongs to, so the graphics card can grow,
@@ -36,6 +37,7 @@ const FORMS = {
   tower: { height: 5, trunk: 0.21, crown: [3.1, 1.45], clumps: 18, clump: 0.5, squash: 0.62, form: (t) => round(0.3 + t * 0.55), limbs: 0.55 },
   column: { height: 4.2, trunk: 0.13, crown: [1.2, 0.72], clumps: 18, clump: 0.42, squash: 1, form: (t) => round(0.15 + t * 0.75), limbs: 0.4 },
   dome: { height: 2.7, trunk: 0.12, crown: [0.7, 0.95], clumps: 17, clump: 0.4, squash: 0.82, form: (t) => round(0.35 + t * 0.6), limbs: 0.5 },
+  cone: { height: 3.6, trunk: 0.11, crown: [0.8, 0.72], clumps: 17, clump: 0.36, squash: 0.95, form: (t) => 1.05 - t * 0.8, limbs: 0.35 },
   bush: { height: 1, trunk: 0.05, crown: [0.12, 0.62], clumps: 13, clump: 0.25, squash: 0.8, form: (t) => round(0.45 + t * 0.5), limbs: 0.3 },
   weeping: { height: 3, trunk: 0.11, crown: [1.35, 0.66], clumps: 11, clump: 0.36, squash: 0.85, form: (t) => round(0.35 + t * 0.6), limbs: 0.5, strands: 26 },
   candle: { height: 3.7, trunk: 0.075, crown: [2, 0.85], clumps: 9, clump: 0.36, squash: 0.4, form: (t) => 1.05 - t * 0.6, limbs: 1, marks: 0.1 },
@@ -45,6 +47,8 @@ const FORMS = {
   acai: { height: 4, trunk: 0.06, crown: [3.1, 0.95], fronds: 13, droop: 0.75, wide: 0.12 },
 };
 const NATIVE_FORMS = {
+  dipterocarp: 'tower', nagkesar: 'cone', wild_durian: 'column', pali: 'tower', black_dammar: 'tower',
+  jamun: 'spreading', cluster_fig: 'spreading', kindal: 'column', ben_teak: 'open', mango: 'dome',
   jackfruit: 'dome', teak: 'column', ironwood: 'column', nilgiri_rhododendron: 'dome', pongam: 'spreading',
   umbrella_thorn: 'umbrella', baobab: 'baobab', marula: 'spreading', sausage_tree: 'dome', fever_tree: 'open',
   kapok: 'tower', brazil_nut: 'tower', cecropia: 'candle', acai: 'acai', rubber_tree: 'column',
@@ -54,11 +58,36 @@ const NATIVE_FORMS = {
   arctic_willow: 'bush', dwarf_birch: 'bush', green_alder: 'bush', black_spruce: 'spire', tamarack: 'larch',
   date_palm: 'datePalm', twisted_acacia: 'umbrella', tamarisk: 'weeping', ghaf: 'open', jujube: 'dome',
 };
-// Scots pines keep a tall bare trunk under a flat crown.
-const ADJUSTED = { scots_pine: { height: 4.2, crown: [2.7, 0.95], clumps: 15, squash: 0.5, trunk: 0.13 } };
+// Scots pines keep a tall bare trunk under a flat crown. Those of the Western Ghats differ
+// in how thick the trunk is, how high the crown starts and how wide it spreads.
+const ADJUSTED = {
+  dipterocarp: { trunk: 0.2, crown: [3.3, 1.2], squash: 0.72 },
+  ironwood: { trunk: 0.15, crown: [1.7, 0.8] },
+  wild_durian: { trunk: 0.17, crown: [1.35, 0.95], clump: 0.47 },
+  pali: { trunk: 0.17, crown: [2.5, 1], clump: 0.42, squash: 0.5 },
+  black_dammar: { trunk: 0.18, crown: [2.8, 1.25], clumps: 14, squash: 0.7 },
+  jamun: { trunk: 0.18, crown: [1.05, 1.1], squash: 0.85 },
+  jackfruit: { trunk: 0.17, crown: [0.75, 0.95] },
+  cluster_fig: { trunk: 0.26, crown: [1.05, 1.42], squash: 0.6 },
+  kindal: { trunk: 0.15, crown: [1.5, 0.86] },
+  ben_teak: { trunk: 0.13, crown: [1.9, 0.9], clumps: 14, marks: 0.08 },
+  mango: { trunk: 0.15, crown: [0.72, 1.05], squash: 0.95 },
+  scots_pine: { height: 4.2, crown: [2.7, 0.95], clumps: 15, squash: 0.5, trunk: 0.13 },
+};
 for (const [kind, name] of Object.entries(NATIVE_FORMS)) {
   const form = { ...(FORMS[name] ?? KINDS[name]), ...ADJUSTED[kind] }, k = TREES[kind].height / form.height;
   KINDS[kind] = { ...form, height: TREES[kind].height, trunk: form.trunk * k, crown: form.crown.map((v) => v * k), ...(form.clump && { clump: form.clump * k }), ...(form.deep && { deep: form.deep * k }), ...(form.wide && { wide: form.wide * k }) };
+}
+
+// Trees stand well above the animals and people, but spread only a little, so that
+// neighbours do not grow into each other. Low shrubs stay low. Taller crowns need more leaves.
+const TALL = 2, SPREAD = 1.2;
+for (const [kind, form] of Object.entries(KINDS)) {
+  if (NATIVE_FORMS[kind] === 'bush') continue;
+  Object.assign(form, { height: form.height * TALL, crown: [form.crown[0] * TALL, form.crown[1] * SPREAD] });
+  if (form.clumps) Object.assign(form, { clumps: Math.round(form.clumps * 1.5), clump: form.clump * 1.1, squash: Math.min(1.15, form.squash * 1.3) });
+  if (form.tiers) Object.assign(form, { tiers: Math.round(form.tiers * 1.4), deep: form.deep * 1.4 });
+  if (form.fronds) form.wide *= SPREAD;
 }
 
 const TURN = Math.PI * 2;
@@ -66,18 +95,20 @@ const TURN = Math.PI * 2;
 const GOLDEN = 2.39996;
 
 function pen() {
-  const data = { position: [], normal: [], color: [], core: [], base: [], part: [] };
+  const data = { position: [], normal: [], color: [], core: [], base: [], part: [], uv: [] };
   const ab = new THREE.Vector3(), ac = new THREE.Vector3();
   return {
-    // Each corner is [place, core, base, order, loose].
+    // Each corner is [place, core, base, order, loose], and for those of leaves cut from a
+    // picture also where they are in it and which way they are lit from.
     face(corners, shade) {
       const [a, b, c] = corners;
       ab.subVectors(b[0], a[0]);
       ac.subVectors(c[0], a[0]);
       ab.cross(ac).normalize();
-      for (const [place, core, base, order, loose] of corners) {
+      for (const [place, core, base, order, loose, uv, normal = ab] of corners) {
         data.position.push(place.x, place.y, place.z);
-        data.normal.push(ab.x, ab.y, ab.z);
+        data.normal.push(normal.x, normal.y, normal.z);
+        if (uv) data.uv.push(...uv);
         data.color.push(...shade);
         data.core.push(core.x, core.y, core.z);
         data.base.push(base.x, base.y, base.z);
@@ -86,7 +117,7 @@ function pen() {
     },
     geometry() {
       const geometry = new THREE.BufferGeometry();
-      for (const [name, values] of Object.entries(data)) geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, name === 'part' ? 2 : 3));
+      for (const [name, values] of Object.entries(data)) if (values.length) geometry.setAttribute(name, new THREE.Float32BufferAttribute(values, name === 'part' || name === 'uv' ? 2 : 3));
       return geometry;
     },
   };
@@ -95,10 +126,11 @@ function pen() {
 const at = (x, y, z) => new THREE.Vector3(x, y, z);
 
 // A tapering limb along some points. rings: [middle, radius, loose].
-function limb(draw, rings, sides, { base, order, shade }) {
+// round: lit as a round limb, not face by face.
+function limb(draw, rings, sides, { base, order, shade, round: rounded = false }) {
   const spot = ([middle, radius, loose], k) => {
     const angle = (k / sides) * TURN;
-    return [at(middle.x + Math.cos(angle) * radius, middle.y, middle.z + Math.sin(angle) * radius), middle, base ?? middle, order, loose];
+    return [at(middle.x + Math.cos(angle) * radius, middle.y, middle.z + Math.sin(angle) * radius), middle, base ?? middle, order, loose, null, rounded ? at(Math.cos(angle), 0.12, Math.sin(angle)) : undefined];
   };
   for (let r = 1; r < rings.length; r++) {
     for (let k = 0; k < sides; k++) {
@@ -138,27 +170,75 @@ function clump(draw, rng, core, radius, squash, limbOf, tone, sprigs) {
 
 const spin4 = (i) => (i / 4) * TURN;
 
-function build(kind, variant, detail) {
-  const form = KINDS[kind];
+// A flat piece of the leaf picture between two edges: [near left, near right, far left, far right].
+const CELLS = new Map();
+function card(draw, [a, b, c, d], cell, [u0, v0, u1, v1], limbOf, core, normal, shade) {
+  if (!CELLS.has(cell)) CELLS.set(cell, cellOf(cell));
+  const { u, v, wide, high } = CELLS.get(cell), to = (x, y) => [u + x * wide, v + y * high];
+  const [p, q, r, s] = [[a, to(u0, v0)], [b, to(u0, v1)], [c, to(u1, v0)], [d, to(u1, v1)]].map(([place, uv]) => [place, core, ...limbOf, uv, normal]);
+  draw.face([p, r, q], shade);
+  draw.face([q, r, s], shade);
+}
+
+// A bough of needles, or a fern-like leaf, that arches out from core. Its halves hang down
+// from the middle like a roof.
+function bough(draw, { core, angle, long, wide, rise, droop, fold, steps, cell, limbOf, tone, up = 0.75 }) {
+  const across = at(-Math.sin(angle), 0, Math.cos(angle)), out = at(Math.cos(angle), 0, Math.sin(angle));
+  const spine = (t) => at(core.x + out.x * long * t, core.y + (rise * t - droop * t * t) * long, core.z + out.z * long * t);
+  for (let k = 0; k < steps; k++) {
+    const t0 = k / steps, t1 = (k + 1) / steps, a = spine(t0), b = spine(t1);
+    for (const side of [-1, 1]) {
+      const edge = (from) => from.clone().addScaledVector(across, side * wide).add(at(0, -fold * wide, 0));
+      const normal = at(out.x * 0.55 + across.x * side * 0.35, up, out.z * 0.55 + across.z * side * 0.35).normalize();
+      card(draw, [a, edge(a), b, edge(b)], cell, [t0, 0.5, t1, side < 0 ? 0 : 1], limbOf(t1), core, normal, tone(0.1 + t1 * 0.55 + (side > 0 ? 0.08 : -0.08)));
+    }
+  }
+}
+
+// Sprays of leaves all around a clump. Together they are lit as one round thing.
+function spray(draw, rng, core, radius, squash, limbOf, tone, { cards, cell, size }) {
+  const start = rng.next() * TURN;
+  for (let i = 0; i < cards; i++) {
+    const up = 1 - ((i + 0.5) / cards) * 1.8, flat = Math.sqrt(Math.max(0, 1 - up * up)), angle = start + i * GOLDEN;
+    const out = at(Math.cos(angle) * flat, up, Math.sin(angle) * flat), middle = at(core.x + out.x * radius * 0.62, core.y + out.y * radius * squash * 0.62, core.z + out.z * radius * 0.62);
+    // Leaning outwards, and turned any way within that.
+    const lean = at(out.x + (rng.next() - 0.5) * 1.1, out.y + 0.35 + (rng.next() - 0.5) * 0.9, out.z + (rng.next() - 0.5) * 1.1).normalize();
+    const one = at(rng.next() - 0.5, rng.next() - 0.5, rng.next() - 0.5).cross(lean).normalize().multiplyScalar(size * radius), two = one.clone().cross(lean);
+    const place = (x, y) => middle.clone().addScaledVector(one, x).addScaledVector(two, y);
+    const normal = at(out.x, out.y * 0.9 + 0.3, out.z).normalize();
+    card(draw, [place(-1, -1), place(-1, 1), place(1, -1), place(1, 1)], cell, [0, 0, 1, 1], limbOf, core, normal, tone(up * 0.85 - 0.05));
+  }
+}
+const FINE = new Set(['birch', 'willow', 'larch', 'umbrella', 'open', 'weeping', 'gum']);
+
+// cards: 0 for shapes made of faces, 1 for a tree far off on a walk, and 2 for one close by,
+// whose leaves are cut from a picture.
+function build(kind, variant, detail, cards = 0) {
+  const form = KINDS[kind], cell = FINE.has(kind) || FINE.has(NATIVE_FORMS[kind]) ? 'fine' : 'broad';
   const rng = createRng(variant * 7919 + kind.length * 104729 + kind.charCodeAt(0));
   const vary = (amount) => 1 + (rng.next() * 2 - 1) * amount;
   const wood = pen(), leaves = pen();
   const height = form.height * vary(0.06);
-  const from = form.crown[0] * vary(0.12), reach = form.crown[1] * vary(0.1);
+  let from = form.crown[0] * vary(0.12);
+  const reach = form.crown[1] * vary(0.1);
 
   // The trunk wanders a little on its way up, and is widest at its roots.
   const drift = rng.next() * TURN, bow = (form.tiers ? 0.02 : 0.09) * vary(0.6) * (height < 2 ? height / 3 : 1);
   const middle = (y) => at(Math.cos(drift) * Math.sin((y / height) * 3.4) * bow, y, Math.sin(drift + 0.8) * Math.sin((y / height) * 2.6) * bow);
   const top = form.tiers ? height * 0.97 : form.fronds ? height * 0.8 : height * 0.86;
-  const thick = (y) => form.trunk * (y < 0.12 ? 1.6 : 1.08 - (form.fronds ? 0.35 : 0.88) * (y / top));
+  const thick = (y) => form.trunk * (cards && y < 0.6 ? 1.08 + 0.85 * Math.exp(-Math.max(0, y) * 9) - 0.88 * (y / top) : y < 0.12 ? 1.6 : 1.08 - (form.fronds ? 0.35 : 0.88) * (y / top));
   const bark = (r, k) => {
+    if (cards && !form.marks) return [1, 1, 1];
     // Birch bark is white with dark bands.
     if (form.marks && rng.next() < (form.marks === true ? 0.2 : form.marks)) return [0.3, 0.29, 0.28];
     const s = 0.86 + rng.next() * 0.2 - (k % 2) * 0.05;
     return [s, s, s];
   };
-  const levels = [-0.08, 0.13, ...[0.25, 0.45, 0.65, 0.84, 1].map((t) => t * top)];
-  limb(wood, levels.map((y) => [middle(y), thick(y), 0]), detail > 0.7 ? 7 : 5, { order: 0, shade: bark });
+  // Someone who walks below tall conifers sees bare trunks with the stubs of old branches.
+  const bole = from;
+  if (cards && form.tiers && height > 5) from = Math.max(from, height * 0.27);
+  const levels = [-0.08, ...(cards ? [0.02, 0.07] : []), 0.13, ...[0.25, 0.45, 0.65, 0.84, 1].map((t) => t * top)];
+  limb(wood, levels.map((y) => [middle(y), thick(y), 0]), cards === 2 ? 14 : cards ? 8 : detail > 0.7 ? 7 : 5, { order: 0, shade: bark, round: cards > 0 });
 
   // Leaves are darker deep inside the tree and low down, where less light gets in.
   const toneOf = (order, y, inside) => {
@@ -171,7 +251,29 @@ function build(kind, variant, detail) {
   // Where small birds can sit: a place, how far above it the leaves reach, and when the
   // limb appears.
   const branches = [];
-  if (form.tiers) {
+  if (form.tiers && cards) {
+    const close = cards === 2, tiers = Math.round((close ? 15 : 9) * Math.min(1.25, height / 8)) + 2;
+    for (let i = 0; i < tiers; i++) {
+      const t = i / (tiers - 1), y = from + (height * 0.94 - from) * t ** 0.94, stem = middle(y);
+      const wide = reach * 1.12 * (1 - t * 0.86) * vary(0.1), many = Math.max(4, Math.round((close ? 9 : 6) * (1 - t * 0.45)));
+      const order = [0.1, 0.75, 0.35, 0.9, 0.2, 0.6, 0.45, 0.8, 0.3][(i * 2 + variant) % 9], turn = i * 1.3 + rng.next();
+      for (let k = 0; k < many; k++) {
+        const angle = turn + ((k + (rng.next() - 0.5) * 0.5) / many) * TURN, long = wide * vary(0.16), rise = 0.12 + t * 0.55 + (rng.next() - 0.5) * 0.12;
+        const core = at(stem.x, y + (rng.next() - 0.5) * 0.2, stem.z), tone = toneOf(order, y, 0);
+        bough(leaves, { core, angle, long, wide: long * (close ? 0.36 : 0.5), rise, droop: 0.42 + (1 - t) * 0.2, fold: 0.42, steps: close ? 3 : 2, cell: form.deep < 0.4 && kind === 'larch' ? 'fine' : 'needles', limbOf: (u) => [core, order, 0.1 + u * 0.8], tone });
+        if (close && k % 2 === 0) limb(wood, [[core, 0.022 + 0.014 * (1 - t), 0], [at(core.x + Math.cos(angle) * long * 0.62, core.y + (rise * 0.62 - 0.18) * long, core.z + Math.sin(angle) * long * 0.62), 0.006, 0.5]], 4, { base: core, order: order * 0.8, shade: bark, round: true });
+      }
+    }
+    // Dead branches below the crown, some of them snapped short.
+    for (let k = 0; k < (close ? 13 : 5) && height > 3; k++) {
+      const y = bole * 0.5 + (from * 1.15 - bole * 0.5) * ((k + rng.next()) / (close ? 13 : 5)), angle = k * GOLDEN + variant, base = middle(y), long = (0.2 + rng.next() ** 2 * 0.75) * reach;
+      const point = (u, side, dy) => at(base.x + Math.cos(angle + side) * long * u, y + dy * long, base.z + Math.sin(angle + side) * long * u), bend = point(0.55, 0.12, 0.05 - rng.next() * 0.12), tip = point(1, -0.1, -0.05 - rng.next() * 0.25);
+      const look = { base, order: 0.2 + 0.5 * rng.next(), shade: bark, round: true };
+      limb(wood, [[base, 0.034, 0], [bend, 0.02, 0.1], [tip, 0.006, 0.25]], close ? 5 : 3, look);
+      if (close && long > reach * 0.4) for (const side of [0.7, -0.6]) limb(wood, [[bend, 0.012, 0.1], [at(bend.x + Math.cos(angle + side) * long * 0.38, bend.y - 0.04 * side, bend.z + Math.sin(angle + side) * long * 0.38), 0.003, 0.3]], 3, look);
+    }
+    perch = height * 0.93;
+  } else if (form.tiers) {
     const tiers = Math.max(5, Math.round(form.tiers * (detail > 0.7 ? 1 : detail > 0.4 ? 0.75 : 0.6)));
     const points = detail > 0.7 ? 16 : detail > 0.4 ? 12 : 8;
     for (let i = 0; i < tiers; i++) {
@@ -207,6 +309,10 @@ function build(kind, variant, detail) {
     for (let i = 0; i < fronds; i++) {
       const t = (i + 0.5) / fronds, angle = i * GOLDEN + rng.next() * 0.4, rise = 1.15 - t * 1.5, far = reach * vary(0.14) * (0.78 + 0.3 * Math.sin(t * Math.PI));
       const order = 0.1 + 0.85 * (((i * 7 + variant) % fronds) / fronds), tone = toneOf(order, height * (0.95 - t * 0.35), 0);
+      if (cards) {
+        bough(leaves, { core: crown, angle, long: far, wide: far * 0.24, rise: rise * 0.75, droop: form.droop * 0.75, fold: 0.6, steps: cards === 2 ? 6 : 3, cell: 'fern', limbOf: (u) => [crown, order, 0.15 + u * 1.1], tone });
+        continue;
+      }
       const across = at(-Math.sin(angle), 0, Math.cos(angle));
       const along = (u) => at(crown.x + Math.cos(angle) * far * u, crown.y + (rise * u - form.droop * u * u) * far * 0.75, crown.z + Math.sin(angle) * far * u);
       const spots = Array.from({ length: steps + 1 }, (_, k) => {
@@ -228,15 +334,18 @@ function build(kind, variant, detail) {
     }
     perch = height * 0.86;
   } else {
+    const leafy = (core, radius, squash, limbOf, tone, sprigs, share = 1) => (cards
+      ? spray(leaves, rng, core, radius, squash, limbOf, tone, { cards: Math.round((cards === 2 ? 15 : 6) * share), cell, size: cards === 2 ? 0.62 : 0.95 })
+      : clump(leaves, rng, core, radius, squash, limbOf, tone, sprigs));
     const count = Math.max(8, Math.round(form.clumps * (detail > 0.7 ? 1 : detail > 0.4 ? 0.68 : 0.5)));
     const size = form.clump * (detail > 0.7 ? 1 : detail > 0.4 ? 1.16 : 1.32);
     const sprigs = detail > 0.7 ? 7 : detail > 0.4 ? 3 : 0;
     // One clump crowns the trunk, where birds sit, and one fills the middle.
     const crown = at(middle(top).x, height - size * form.squash, middle(top).z);
-    clump(leaves, rng, crown, size, form.squash, [middle(top * 0.9), 0.05, 0.5], toneOf(0, crown.y, 0), sprigs);
-    perch = crown.y + size * form.squash * 0.7;
+    leafy(crown, size, form.squash, [middle(top * 0.9), 0.05, 0.5], toneOf(0, crown.y, 0), sprigs);
+    perch = crown.y + size * form.squash * 0.92;
     const heart = middle((from + height) * 0.5);
-    clump(leaves, rng, heart, size * 1.15, 1, [middle(heart.y * 0.8), 0.15, 0.25], toneOf(0, heart.y, 1), 0);
+    leafy(heart, size * 1.15, 1, [middle(heart.y * 0.8), 0.15, 0.25], toneOf(0, heart.y, 1), 0);
     const spin = rng.next() * TURN, outside = count - 2;
     for (let i = 0; i < outside; i++) {
       const t = (i + 0.5) / outside;
@@ -247,11 +356,11 @@ function build(kind, variant, detail) {
       const order = 0.22 + 0.78 * (((i * 7 + variant * 3) % outside) / outside);
       const base = middle(Math.max(from * 0.72, y - wide * form.limbs - 0.2));
       const own = size * vary(0.24) * (0.82 + 0.28 * form.form(t));
-      clump(leaves, rng, core, own, form.squash * vary(0.12), [base, order, 0.7 + wide * 0.4], toneOf(order, y, 0), sprigs);
+      leafy(core, own, form.squash * vary(0.12), [base, order, 0.7 + wide * 0.4], toneOf(order, y, 0), sprigs);
       branches.push({ at: core.clone(), rise: own * form.squash * 0.92, order });
       const bend = at((base.x + core.x) / 2, (base.y * 0.62 + core.y * 0.38), (base.z + core.z) / 2);
       const girth = thick(base.y) * 0.62 + 0.012;
-      if (detail > 0.4) limb(wood, [[base, girth, 0], [bend, girth * 0.72, 0.3], [core, girth * 0.28, 0.7]], 4, { base, order: order * 0.85, shade: bark });
+      if (detail > 0.4) limb(wood, [[base, girth, 0], [bend, girth * 0.72, 0.3], [core, girth * 0.28, 0.7]], cards === 2 ? 7 : 4, { base, order: order * 0.85, shade: bark, round: cards > 0 });
       else limb(wood, [[base, girth, 0], [core, girth * 0.4, 0.7]], 3, { base, order: order * 0.85, shade: bark });
       if (detail > 0.7) {
         for (const [side, start, far] of [[0.9, bend, 0.55], [-0.8, bend, 0.5], [0.7, core, 0.32]]) {
@@ -266,11 +375,17 @@ function build(kind, variant, detail) {
       const base = at(Math.cos(angle) * wide, height * (0.6 + rng.next() * 0.12), Math.sin(angle) * wide);
       const order = 0.2 + 0.75 * rng.next(), end = kind === 'willow' ? 0.3 + rng.next() * 0.7 : from * (0.3 + rng.next() * 0.5), tone = toneOf(order, from + 0.3, 0);
       const hang = [0, 0.4, 0.75, 1].map((t, r) => [at(base.x * (1 + 0.16 * Math.sin(t * 2)), base.y + (end - base.y) * t, base.z * (1 + 0.16 * Math.sin(t * 2))), [0.17, 0.15, 0.1, 0.015][r], 0.7 + t * 1.5]);
-      limb(leaves, hang, 3, { base, order, shade: (r, k) => tone(0.5 - r * 0.28 + (k % 2) * 0.12) });
+      if (cards) {
+        const out = at(Math.cos(angle), 0.4, Math.sin(angle)).normalize(), wide = 0.16, side = at(-Math.sin(angle) * wide, 0, Math.cos(angle) * wide);
+        for (let r = 1; r < hang.length; r++) {
+          const [a, , la] = hang[r - 1], [b] = hang[r];
+          card(leaves, [a.clone().sub(side), a.clone().add(side), b.clone().sub(side), b.clone().add(side)], 'needles', [(r - 1) / 3, 0.2, r / 3, 0.8], [base, order, la], a, out, tone(0.5 - r * 0.28));
+        }
+      } else limb(leaves, hang, 3, { base, order, shade: (r, k) => tone(0.5 - r * 0.28 + (k % 2) * 0.12) });
     }
   }
   const foliage = leaves.geometry();
-  return { wood: wood.geometry(), leaves: foliage, perch, reach, branches: form.tiers ? branches : exposed(branches, foliage), conifer: Boolean(form.tiers) };
+  return { wood: wood.geometry(), leaves: foliage, perch, reach, branches: cards || form.tiers ? branches : exposed(branches, foliage), conifer: Boolean(form.tiers) };
 }
 
 // Sets each branch's rise to where the leaves above it end, and leaves out those that
@@ -293,6 +408,6 @@ function exposed(branches, foliage) {
 
 // detail 1 is for computers. Phones get fewer, larger clumps, and 0.3 is for trees seen
 // from very far away.
-export function treeShapes(kind, detail = 1) {
-  return Array.from({ length: VARIANTS }, (_, v) => build(kind, v, detail));
+export function treeShapes(kind, detail = 1, cards = 0) {
+  return Array.from({ length: VARIANTS }, (_, v) => build(kind, v, detail, cards));
 }

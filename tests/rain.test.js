@@ -71,22 +71,28 @@ test('puddles gather in dips, not on slopes, and dry up after the rain', () => {
 });
 
 test('animals take cover in a downpour, owls stay in, and all go back to normal after it', () => {
-  const world = worldWith(8, { rabbit: 14, deer: 6, owl: 3 });
-  run(world, 5);
-  const calm = () => { for (const o of world.organisms) Object.assign(o, { hunger: 20, thirst: 0, energy: 90, breedingRest: 100 }); };
-  const covered = () => { const list = [...alive(world, 'rabbit'), ...alive(world, 'deer')]; return list.filter((o) => isSheltered(world, o.x, o.y)).length / list.length; };
-  const hours = (n) => { for (let i = 0; i < n; i++) { calm(); run(world, 1); } };
-  hours(6);
-  const usual = covered();
-  forceWeather(world, 'storm');
-  hours(16);
-  assert.ok(isSevere(world.weather));
-  assert.ok(covered() > Math.max(0.85, usual), `${usual} -> ${covered()}`);
-  assert.ok(alive(world, 'owl').every((o) => o.state === 'rest'));
-  forceWeather(world, 'sunny');
-  hours(8);
-  assert.ok(world.organisms.some((o) => o.state === 'wander' || o.state === 'idle'));
-  assert.ok(!world.organisms.some((o) => o.state === 'shelter'));
+  // Where a few of them happen to stand is luck, so several worlds are looked at together.
+  const before = [], during = [];
+  for (const seed of [2, 5, 8, 11]) {
+    const world = worldWith(seed, { rabbit: 14, deer: 6, owl: 3 });
+    run(world, 5);
+    const calm = () => { for (const o of world.organisms) Object.assign(o, { hunger: 20, thirst: 0, energy: 90, breedingRest: 100 }); };
+    const covered = () => [...alive(world, 'rabbit'), ...alive(world, 'deer')].map((o) => Number(isSheltered(world, o.x, o.y)));
+    const hours = (n) => { for (let i = 0; i < n; i++) { calm(); run(world, 1); } };
+    hours(6);
+    before.push(...covered());
+    forceWeather(world, 'storm');
+    hours(16);
+    assert.ok(isSevere(world.weather));
+    during.push(...covered());
+    assert.ok(alive(world, 'owl').every((o) => o.state === 'rest'));
+    forceWeather(world, 'sunny');
+    hours(8);
+    assert.ok(world.organisms.some((o) => o.state === 'wander' || o.state === 'idle'));
+    assert.ok(!world.organisms.some((o) => o.state === 'shelter'));
+  }
+  const share = (list) => list.reduce((sum, v) => sum + v, 0) / list.length;
+  assert.ok(share(during) > 0.85 && share(during) > share(before) + 0.3, `${share(before)} -> ${share(during)}`);
 });
 
 test('snow leaves no puddles', () => {

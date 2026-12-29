@@ -1,7 +1,9 @@
 import { felt } from '../data/biomes.js';
 import { LIFE } from '../data/nests.js';
 import { CARRION } from '../data/scavengers.js';
-import { BODY, GRASS, SPECIES } from '../data/species.js';
+import { INSECT_LIFE } from '../data/insects.js';
+import { BODY, GRASS, INSECTS, SPECIES } from '../data/species.js';
+import { insectsAt, pickInsects } from './insects.js';
 import { FOREST } from '../data/trees.js';
 import { WATER } from '../data/water.js';
 import { cellAt, distance, findPath, isLand, isShore, isWalkable, isIce, isRunningNear, isWet } from '../world/grid.js';
@@ -184,6 +186,34 @@ function drink(ctx, animal) {
 const BESIDE = [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const NUTS_WORTH = 0.2, WEED_WORTH = 0.3;
 
+// Picks insects from grass, dead leaves and bark, where enough of them live.
+function forageInsects(ctx, animal, species) {
+  const { world } = ctx;
+  if (felt(world) < INSECTS.warmth) return false;
+  const crawling = (cell) => Boolean(cell) && (cell.type === 'soil' || cell.type === 'sand') && !isWet(world, cell) && (cell.grass >= GRASS.edibleAt || cell.litter >= INSECTS.litterAt);
+  const worthIt = (x, y) => insectsAt(world, x, y) >= INSECT_LIFE.worthIt;
+  if (crawling(cellAt(world, animal.x, animal.y)) && worthIt(animal.x, animal.y)) {
+    animal.state = 'eat';
+    animal.path = [];
+    animal.hunger = clamp(animal.hunger - INSECTS.meal * (0.6 + 0.5 * insectsAt(world, animal.x, animal.y)));
+    pickInsects(world, animal.x, animal.y);
+    animal.energy = clamp(animal.energy + BODY.pauseEnergy);
+    return true;
+  }
+  if (animal.hunger < species.hungryAt) return false;
+  if (!species.flies) return travel(world, animal, 'search_food', (x, y) => crawling(cellAt(world, x, y)) && worthIt(x, y), species.perception);
+  return flyToFood(world, animal, species, (cell, x, y) => crawling(cell) && worthIt(x, y));
+}
+
+function flyToFood(world, animal, species, suits) {
+  const goal = nearestCell(world, animal, suits, species.perception);
+  if (!goal) return false;
+  animal.path = [];
+  animal.state = 'search_food';
+  fly(animal, goal, species.speed);
+  return true;
+}
+
 // Squirrels eat what ripens on the trees beside them.
 function forageNuts(ctx, animal, species) {
   const { world } = ctx;
@@ -204,7 +234,9 @@ function forageNuts(ctx, animal, species) {
     animal.energy = clamp(animal.energy + BODY.pauseEnergy);
     return true;
   }
-  return animal.hunger >= species.hungryAt && travel(world, animal, 'search_food', (x, y) => bearing(x, y) !== null, species.perception);
+  if (animal.hunger < species.hungryAt) return false;
+  if (species.flies) return flyToFood(world, animal, species, ({ tree: one }) => isShelter(one) && !one.dead && (one.nuts ?? 1) >= NUTS_WORTH);
+  return travel(world, animal, 'search_food', (x, y) => bearing(x, y) !== null, species.perception);
 }
 
 // Ducks eat waterweed, or graze on land when there is none to reach.
@@ -253,8 +285,9 @@ function drift(world, animal, species, rng) {
 function feed(ctx, animal, species) {
   if (species.diet.prey.length) {
     if (animal.hunger < species.hungryAt) return false;
-    return (animal.hunger >= CARRION.starving && scavenge(ctx, animal)) || hunt(ctx, animal) || scavenge(ctx, animal);
+    return (animal.hunger >= CARRION.starving && scavenge(ctx, animal)) || hunt(ctx, animal) || scavenge(ctx, animal) || (species.diet.insects === true && forageInsects(ctx, animal, species));
   }
+  if (species.diet.insects) return (species.diet.nuts && !species.flies && forageNuts(ctx, animal, species)) || forageInsects(ctx, animal, species) || (species.diet.nuts === true && forageNuts(ctx, animal, species));
   if (species.diet.nuts) return forageNuts(ctx, animal, species);
   if (species.diet.weed) return dabble(ctx, animal, species);
   const { world } = ctx;

@@ -4,6 +4,7 @@ import { BOARD, CORNERS, FULL_SIZE, LEVELS, OLD_LEVELS, PIECE, START_SIZE, STEP 
 import { SPECIES } from '../data/species.js';
 import { mainland, terrainChanged } from '../world/grid.js';
 import { stockFish } from './fish.js';
+import { flowerNewLand } from './insects.js';
 import { countPopulation, createAnimal, placesFor } from './organism.js';
 import { seasonOf } from './weather.js';
 
@@ -176,6 +177,7 @@ export function addLand(world, id) {
   levels.ready = false;
   terrainChanged(world);
   settle(world, spot.rects);
+  flowerNewLand(world, (x, y) => within(spot.rects, x, y));
   return true;
 }
 

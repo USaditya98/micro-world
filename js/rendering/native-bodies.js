@@ -365,7 +365,7 @@ export function hopper({ COAT, PALE, DARK = '#2b211c', size, markerAt, ears = 1,
 // elephant, a giraffe, a bison, a camel or a tapir.
 export function beast({
   COAT, PALE = COAT, DARK = '#2e2822', size, markerAt, leg = 0.62, stout = 1, long = 1, neck = 0.3, up = 0.35, headSize = 1, muzzle = 1,
-  trunk = 0, tusks = 0, ears = 0.1, hump = null, shoulder = 0, horns = null, HORN = '#d8cdb8', skirt = null, beard = null, patches = null, mane = null, tailTuft = DARK,
+  trunk = 0, tusks = 0, ears = 0.1, hump = null, shoulder = 0, horns = null, HORN = '#d8cdb8', skirt = null, beard = null, patches = null, mane = null, tailTuft = DARK, tailed = true, socks = null, chest = null,
 }) {
   const root = new THREE.Object3D();
   const g = 0.33 * stout, r = 0.17 * headSize, back = tone(COAT, trunk ? 0.92 : 0.82);
@@ -379,8 +379,9 @@ export function beast({
     ...(hump && !skirt ? [[loft([[0.6 * g, -0.27, 0.06, 0.1], [0.98 * g, -0.17, 0.11, 0.17], [1.16 * g, -0.03, 0.115, 0.2], [0.95 * g, 0.12, 0.09, 0.16], [0.6 * g, 0.2, 0.05, 0.09]], 10), hump, 0, 0, 0]] : []),
     // Long hair that hangs almost to the knees.
     ...(skirt ? [[loft([[-0.3 * g, -0.5 * long, 0.4 * g, 0.4 * g], [-0.42 * g, -0.3 * long, 0.86 * g, 0.72 * g], [-0.5 * g, 0, 0.92 * g, 0.78 * g], [-0.42 * g, 0.28 * long, 0.82 * g, 0.75 * g], [-0.2 * g, 0.44 * long, 0.4 * g, 0.45 * g]], 14), (at, facing) => (facing.y < -0.2 ? tone(skirt, 0.75) : skirt), 0, 0, 0]] : []),
-    [loft([[0.12 * g, -0.54 * long, 0.024, 0.026], [-0.12, -0.58 * long, 0.016, 0.017], [-0.26, -0.59 * long, 0.013, 0.013]], 6), COAT, 0, 0, 0],
-    [ball(0.034, 0.8, 1.9, 0.8), tailTuft, 0, -0.3, -0.59 * long],
+    ...(chest ? pair((s) => [[ball(0.03, 0.7, 2.6, 0.5).rotateZ(-s * 0.6), chest, s * 0.065, -0.02 * g, 0.475 * long]]) : []),
+    ...(!tailed ? [] : [[loft([[0.12 * g, -0.54 * long, 0.024, 0.026], [-0.12, -0.58 * long, 0.016, 0.017], [-0.26, -0.59 * long, 0.013, 0.013]], 6), COAT, 0, 0, 0],
+    [ball(0.034, 0.8, 1.9, 0.8), tailTuft, 0, -0.3, -0.59 * long]]),
   ]);
   const tip = [Math.sin(up) * neck, Math.cos(up) * neck]; // up, out
   const thickNeck = neck > 0.6 ? 0.62 : 1;
@@ -422,7 +423,7 @@ export function beast({
     const rear = end < 0 ? 1 : 0, foot = t * (trunk ? 1.02 : 0.72);
     const rings = [[0.12, 0, t * 0.9, t * 1.7], [-0.12 * L, 0.01, t * 1.05, t * 1.45], [-0.36 * L, 0.012 * rear, t * 0.95 * mix(1, pillar, 0.6), t * 1.08 * mix(1, pillar, 0.6)], [-0.5 * L, -0.035 * rear, t * 0.88 * pillar, t * 0.98 * pillar], [-0.58 * L, -0.03 * rear, t * 0.78 * pillar, t * 0.85 * pillar], [-0.86 * L, -0.008 * rear, t * 0.8 * pillar, t * 0.84 * pillar], [-0.94 * L, 0, foot, foot * 1.05]];
     return bone(body, s * g * 0.5, -g * 0.45, end * 0.31 * long, [
-      [loft(dense(rings, many), sides > 12 ? 12 : 9), marked((at) => (skirt && at.y < -0.45 * L ? PALE : COAT), patches && 'patches', patches, (at) => at.y > -0.5 * L, (at) => at.y), 0, 0, 0],
+      [loft(dense(rings, many), sides > 12 ? 12 : 9), marked((at) => (socks && at.y < -0.42 * L ? socks : skirt && at.y < -0.45 * L ? PALE : COAT), patches && 'patches', patches, (at) => at.y > -0.5 * L, (at) => at.y), 0, 0, 0],
       [new THREE.CylinderGeometry(foot, foot * 1.1, 0.06 * L + 0.02, 12), DARK, 0, -L + 0.03, 0],
     ]);
   });

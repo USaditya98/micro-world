@@ -1,10 +1,20 @@
 import { MODELS } from './home-models.js';
 import { beast, cat, climber, climberOfTrees, emu, hare, hind, hopper, hound, raptor, waterfowl } from './native-bodies.js';
+import { frog, glider, lizard, maned, perchingBird, serpent } from './small-bodies.js';
 
 // The animals of the real world biomes, with their own colours and proportions.
 
 const eagle = (more) => raptor({ eagle: true, ...more });
 const goose = (more) => waterfowl({ long: 1.7, size: 0.86, ...more });
+
+// Markings of the snakes, by the share of the way from head to tail and around the body.
+const bands = (coat, band, many, thin) => (t) => (t > 0.05 && (t * many) % 1 < thin ? band : coat);
+const blotches = (coat, dark, edge) => (t, around) => {
+  const along = Math.abs(((t * 17) % 1) - 0.5) * 2, side = Math.abs(((t * 17 + 0.5) % 1) - 0.5) * 2;
+  const top = along + Math.abs(around) * 0.9, flank = side + Math.abs(Math.abs(around) - 0.9) * 2.6;
+  return t < 0.05 ? coat : Math.min(top, flank) < 0.68 ? dark : Math.min(top, flank) < 0.84 ? edge : coat;
+};
+const zigzag = (coat, dark, spot) => (t, around) => (Math.abs(around - Math.sin(t * 95) * 0.45) < 0.27 ? dark : Math.sin(t * 140 + around * 9) > 0.86 ? spot : coat);
 
 export const NATIVE_MODELS = {
   // Western Ghats
@@ -17,6 +27,28 @@ export const NATIVE_MODELS = {
   hawk_eagle: () => eagle({ BROWN: '#7a5b40', WING: '#57402e', PALE: '#eadcc3', crest: 1 }),
   tiger: () => cat({ COAT: '#df7f2a', PALE: '#fbf1e0', DARK: '#251b17', stripes: '#251b17', size: 1.32, markerAt: 1.3, longer: 1.05, bulk: 1.12 }),
   asian_elephant: () => beast({ COAT: '#837d7b', DARK: '#5f5a58', size: 1.75, markerAt: 2.2, stout: 1.28, leg: 0.5, neck: 0.12, up: 0.5, headSize: 1.3, trunk: 0.72, tusks: 0.26, ears: 0.17, muzzle: 0.5 }),
+  gaur: () => beast({ COAT: '#3a2a22', PALE: '#a08a72', DARK: '#231c18', HORN: '#c8bd84', horns: 'curved', socks: '#d9cba8', shoulder: 0.5, stout: 1.12, leg: 0.58, neck: 0.3, up: 0.2, headSize: 0.92, ears: 0.1, size: 1.32, markerAt: 2 }),
+  leopard: () => cat({ COAT: '#dcb676', PALE: '#fbf0dc', DARK: '#2a1f18', spots: '#4a3421', solid: true, size: 1.02, markerAt: 1.15, longer: 1.02, long: 1.15 }),
+  sloth_bear: () => beast({ COAT: '#211c1b', PALE: '#b5a692', DARK: '#15110f', tailed: false, chest: '#e6dcc2', beard: '#1b1716', shoulder: 0.25, stout: 1.02, long: 0.82, leg: 0.3, neck: 0.2, up: 0.28, headSize: 0.82, muzzle: 0.95, ears: 0.12, size: 1, markerAt: 1.25 }),
+  barking_deer: () => hind({ COAT: '#a55a2c', PALE: '#f0dfc4', DARK: '#2c1d15', HORN: '#8a6d4c', horns: 'spikes', tusks: true, stout: 1.1, size: 0.66, markerAt: 1.35 }),
+  nilgiri_langur: () => maned({ FUR: '#211d1e', PALE: '#a87b45', FACE: '#26211e', TIP: '#211d1e', MANE: '#a97c46', full: 0.7, size: 0.98, markerAt: 1.05, ear: 0.4 }),
+  macaque: () => maned({ FUR: '#262122', PALE: '#b9b2a4', FACE: '#26211e', TIP: '#262122', MANE: '#cfc8b8', TUFT: '#cfc8b8', size: 0.86, markerAt: 0.95, ear: 0.4 }),
+  flying_squirrel: () => glider({ FUR: '#6b4a38', PALE: '#e2d2bb', BACK: '#5a3d30', TIP: '#33251f', SKIN: '#7a5442', size: 0.62, markerAt: 0.8 }),
+  great_hornbill: () => perchingBird({ COAT: '#1d1c20', BELLY: '#1d1c20', HEAD: '#1b1a1d', NECK: '#efdf9d', WING: '#1b1a1e', BAR: '#efe2ae', TAIL: '#f3eedd', BAND: '#1b1a1d', BILL: '#f2c14a', TIP: '#e08a2c', CASQUE: '#f0b53a', IRIS: '#b3261e', bill: [0.3, 0.046, 0.075, 1.15], tail: 0.44, neck: 1.7, size: 0.8, markerAt: 0.95 }),
+  pied_hornbill: () => perchingBird({ COAT: '#1c1c22', BELLY: '#f4f1e8', HEAD: '#1c1c21', NECK: '#1c1c21', WING: '#1c1c22', TAIL: '#f4f1e8', BAND: null, BILL: '#ecd9a0', TIP: '#e6cf92', CASQUE: '#ecd9a0', IRIS: '#b3261e', bill: [0.24, 0.042, 0.06, 0.95], tail: 0.38, neck: 1.35, size: 0.64, markerAt: 0.85 }),
+  grey_hornbill: () => perchingBird({ COAT: '#77736f', BELLY: '#b5b0a8', HEAD: '#6a6562', NECK: '#8b8681', WING: '#4a4644', TAIL: '#3e3b3a', BILL: '#eab54e', TIP: '#e79f36', IRIS: '#a5441e', bill: [0.19, 0.032, 0.05, 0], tail: 0.4, neck: 1.1, crest: 0.8, size: 0.56, markerAt: 0.8 }),
+  whistling_thrush: () => perchingBird({ COAT: '#1c2036', BELLY: '#23294a', HEAD: '#15172a', NECK: '#1c2036', WING: '#2a49a5', TAIL: '#2745a0', BILL: '#1a1818', FEET: '#1d1a1a', IRIS: '#3a2a20', bill: [0.075, 0.018, 0.008, 0], tail: 0.24, up: 0.5, size: 0.46, markerAt: 0.65 }),
+  malabar_parakeet: () => perchingBird({ COAT: '#6f9a86', BELLY: '#87ab98', HEAD: '#7d9c94', NECK: '#2fae95', WING: '#2f6fae', TAIL: '#3c7cc0', BILL: '#d8352c', TIP: '#e7a07f', FEET: '#7d746c', IRIS: '#e8c948', bill: [0.052, 0.036, 0.05, 0], tail: 0.5, plump: 0.88, up: 0.85, size: 0.46, markerAt: 0.7 }),
+  barbet: () => perchingBird({ COAT: '#4f9a3c', BELLY: '#7fb35a', HEAD: '#5f4a38', NECK: '#9a8a70', WING: '#3f8832', TAIL: '#3c8436', SKIN: '#f4f0e4', BILL: '#e0b59a', TIP: '#cfa38c', IRIS: '#6a3a22', bill: [0.075, 0.032, 0.012, 0], tail: 0.17, plump: 1.08, up: 0.7, size: 0.46, markerAt: 0.65 }),
+  wood_pigeon: () => perchingBird({ COAT: '#6f4a48', BELLY: '#a59fa6', HEAD: '#a9a8b2', NECK: '#8f8f9c', WING: '#5e3f40', TAIL: '#3c383c', BILL: '#d8563f', TIP: '#e8d9c0', FEET: '#c24c3c', IRIS: '#d8803a', SKIN: null, bill: [0.055, 0.017, 0.008, 0], tail: 0.28, plump: 1.12, size: 0.52, markerAt: 0.7 }),
+  serpent_eagle: () => eagle({ BROWN: '#5a4535', WING: '#3f3027', PALE: '#a98a68', EYES: '#f0c93a', crest: 0.7, size: 0.6 }),
+  king_cobra: () => serpent({ skin: bands('#5c5a3a', '#cdbf8a', 21, 0.24), HEAD: '#6d6a45', BELLY: '#d8c98f', IRIS: '#c9a24a', long: 2.7, thick: 0.05, wideHead: 1.05, raised: 0.85, hood: 1.15, markerAt: 1.05 }),
+  pit_viper: () => serpent({ skin: zigzag('#6f9a48', '#4d3b26', '#d2c25a'), HEAD: '#66903f', BELLY: '#cdd49a', IRIS: '#d8b04a', long: 1.05, thick: 0.034, wideHead: 1.45, raised: 0.3, pieces: 11, markerAt: 0.45 }),
+  rock_python: () => serpent({ skin: blotches('#c2a878', '#6b4a2e', '#e2d2a6'), HEAD: '#b5966a', BELLY: '#eadfc0', IRIS: '#8a6a3a', long: 2.5, thick: 0.085, wideHead: 0.8, markerAt: 0.6 }),
+  monitor: () => lizard({ COAT: '#6e6549', PALE: '#c9bd8c', DARK: '#3f3a2b', size: 0.86, markerAt: 0.65 }),
+  gliding_frog: () => frog({ COAT: '#4fae3f', BELLY: '#f0ecc8', LEG: '#58b546', WEB: '#e8602f', IRIS: '#e6dba8', size: 0.46, markerAt: 0.5 }),
+  purple_frog: () => frog({ COAT: '#5f4560', BELLY: '#8b7d92', LEG: '#54405a', IRIS: '#1b1418', round: true, size: 0.46, markerAt: 0.5 }),
+  torrent_toad: () => frog({ COAT: '#4b3b30', BELLY: '#c9402f', SPOT: '#8f7a4e', LEG: '#4f3e33', IRIS: '#c9a23a', size: 0.38, markerAt: 0.45 }),
   // African Savanna
   scrub_hare: () => hare({ FUR: '#a5937b', PALE: '#f4eddf', ear: 1.6, size: 0.6 }),
   zebra: () => hind({ COAT: '#f3efe6', PALE: '#f3efe6', DARK: '#26221f', horns: null, stripes: '#26221f', mane: '#26221f', TAIL: '#26221f', stout: 1.12, size: 1.05, markerAt: 2 }),
@@ -52,11 +84,11 @@ export const NATIVE_MODELS = {
   brown_hare: () => hare({ FUR: '#a9814f', PALE: '#f4ead8', ear: 1.55, size: 0.64 }),
   roe_deer: () => hind({ COAT: '#b06a36', PALE: '#f0dfc4', horns: 'spikes', size: 0.82, markerAt: 1.7 }),
   chamois: () => climber({ COAT: '#8a6440', SHADE: '#5c422d', DARK: '#2a211b', HORN: '#26211e', horn: 0.45, beard: false, mask: '#f2e6cf' }),
-  red_squirrel: () => climberOfTrees({ FUR: '#b24d22', PALE: '#f8ecda', TIP: '#c8683a' }),
+  red_squirrel: () => climberOfTrees({ FUR: '#b24d22', PALE: '#f8ecda', TIP: '#c8683a', size: 0.38, markerAt: 0.68 }),
   mallard: () => MODELS.duck(),
   red_fox: () => MODELS.fox(),
   tawny_owl: () => raptor({ BROWN: '#8a6040', WING: '#6d4a32', PALE: '#e6cfae', tufts: 0 }),
-  grey_wolf: () => hound({ COAT: '#7f858c', PALE: '#d6d3cb', DARK: '#33353a', LEG: '#8d9196', size: 1.12, markerAt: 1.15, longer: 1.28, brush: 0.72 }),
+  grey_wolf: () => hound({ COAT: '#7f858c', PALE: '#d6d3cb', DARK: '#33353a', LEG: '#8d9196', size: 1, markerAt: 1.15, longer: 1.28, brush: 0.72 }),
   bison: () => beast({ COAT: '#5e3f2a', PALE: '#4a3222', DARK: '#241a14', size: 1.5, markerAt: 1.95, stout: 1.16, leg: 0.5, neck: 0.22, up: -0.05, headSize: 1.15, shoulder: 0.34, horns: 'curved', HORN: '#3a322c', beard: '#38261a' }),
   // Australian Woodland
   bettong: () => hopper({ COAT: '#a96f4a', PALE: '#e6cfb4', size: 0.62, markerAt: 0.95, ears: 0.75, feet: 0.85 }),
@@ -76,7 +108,7 @@ export const NATIVE_MODELS = {
   snow_goose: () => goose({ BODY: '#f8f6f0', HEAD: '#f8f6f0', BREAST: '#f8f6f0', BILL: '#e58a7c', RING: '#f8f6f0', WING: '#f1eee6', FLASH: '#26262a', PALE: '#f8f6f0' }),
   arctic_fox: () => hound({ COAT: '#f1efe9', PALE: '#ffffff', DARK: '#2f2d2d', LEG: '#ebe8e1', ear: 0.75, muzzle: 0.2, size: 0.74, markerAt: 1.05, longer: 0.85, brush: 1.2, TIPS: '#e4e0d8' }),
   snowy_owl: () => raptor({ BROWN: '#f7f6f1', WING: '#e6e4dc', PALE: '#ffffff', BEAK: '#3a3734', EYES: '#e2ad24', tufts: 0, size: 0.68 }),
-  arctic_wolf: () => hound({ COAT: '#efece4', PALE: '#ffffff', DARK: '#3a3735', LEG: '#e3dfd5', TAIL: '#dcd7cb', TIPS: '#d6d1c6', size: 1.12, markerAt: 1.15, longer: 1.25, brush: 0.85 }),
+  arctic_wolf: () => hound({ COAT: '#efece4', PALE: '#ffffff', DARK: '#3a3735', LEG: '#e3dfd5', TAIL: '#dcd7cb', TIPS: '#d6d1c6', size: 1, markerAt: 1.15, longer: 1.25, brush: 0.85 }),
   muskox: () => beast({ COAT: '#4a382c', PALE: '#a5937e', DARK: '#221a15', size: 1.3, markerAt: 1.65, stout: 1.22, leg: 0.38, neck: 0.22, up: 0, headSize: 1.05, shoulder: 0.18, horns: 'drooping', skirt: '#38291f', hump: '#a08a6e' }),
   // Desert
   desert_hare: () => hare({ FUR: '#d6b98c', PALE: '#fbf3e2', ear: 1.9, size: 0.56 }),

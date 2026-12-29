@@ -91,6 +91,7 @@ function burnOut(world, i, rng, report) {
   const x = i % world.size, y = Math.floor(i / world.size);
   let food = cell.litter + cell.grass * 0.95 * SOIL.uptake;
   cell.grass *= 0.05;
+  if (cell.flowers) cell.flowers *= 0.25;
   if (tree?.growth > 0) {
     const grown = tree.growth >= FOREST.mature;
     if (isAlive(tree) && grown && rng.next() >= FIRE.kills) {

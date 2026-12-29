@@ -67,7 +67,7 @@ test('squirrels by a tree and ducks on the water are out of reach of hunters on 
   prey.push('squirrel', 'duck');
   try {
     const seen = (animal) => {
-      const ctx = { world, living: [animal], rng: { next: () => 1, int: () => 0 }, population: {}, record() {} };
+      const ctx = { world, living: [animal], kin: { [animal.speciesId]: [animal] }, quarry: {}, rng: { next: () => 1, int: () => 0 }, population: {}, record() {} };
       Object.assign(wolf, { x: animal.x, y: animal.y, path: [], state: 'idle' });
       return hunt(ctx, wolf);
     };

@@ -1,13 +1,13 @@
 // A small picture for each species in lists. Where no exact one exists, the closest relative.
 const GROUPS = {
   '🐇': 'rabbit ghats_hare scrub_hare woolly_hare brown_hare arctic_hare desert_hare',
-  '🦌': 'deer sambar klipspringer brocket musk_deer roe_deer caribou dorcas',
+  '🦌': 'deer sambar barking_deer klipspringer brocket musk_deer roe_deer caribou dorcas',
   '🐐': 'goat nilgiri_tahr himalayan_tahr chamois ibex',
   '🐑': 'dall_sheep',
-  '🐿️': 'squirrel giant_squirrel red_squirrel',
+  '🐿️': 'squirrel giant_squirrel flying_squirrel red_squirrel',
   '🐹': 'agouti lemming',
   '🐭': 'bettong jerboa',
-  '🐒': 'vervet squirrel_monkey',
+  '🐒': 'vervet squirrel_monkey nilgiri_langur macaque',
   '🐨': 'koala',
   '🐾': 'red_panda quoll',
   '🐗': 'peccary tapir',
@@ -15,19 +15,25 @@ const GROUPS = {
   '🦓': 'zebra',
   '🦒': 'giraffe',
   '🐘': 'asian_elephant african_elephant',
-  '🦬': 'bison',
+  '🦬': 'bison gaur',
+  '🐻': 'sloth_bear',
+  '🦜': 'malabar_parakeet great_hornbill pied_hornbill grey_hornbill barbet',
+  '🕊️': 'wood_pigeon',
+  '🐍': 'king_cobra pit_viper rock_python',
+  '🦎': 'monitor',
+  '🐸': 'gliding_frog purple_frog torrent_toad',
   '🐂': 'yak muskox',
   '🐪': 'camel',
-  '🐦': 'emu',
+  '🐦': 'emu whistling_thrush',
   '🦆': 'duck spotbill egyptian_goose muscovy bar_headed_goose mallard wood_duck snow_goose marbled_duck',
-  '🦅': 'hawk_eagle martial_eagle harpy wedge_tail',
+  '🦅': 'hawk_eagle serpent_eagle martial_eagle harpy wedge_tail',
   '🦉': 'owl himalayan_owl tawny_owl snowy_owl eagle_owl',
   '🦊': 'fox jackal hill_fox red_fox arctic_fox fennec',
   '🐺': 'wolf dhole grey_wolf arctic_wolf arabian_wolf',
   '🐕': 'dingo',
   '🐅': 'tiger',
   '🦁': 'lion',
-  '🐆': 'ocelot jaguar snow_leopard',
+  '🐆': 'ocelot jaguar snow_leopard leopard',
   '🐟': 'fish',
 };
 
@@ -50,7 +56,7 @@ export function moonPicture(turn) {
 }
 
 // Beside the weather: the weather itself, or in sunshine the season.
-const SKIES = { Snow: '🌨️', Drizzle: '🌦️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', drought: '🏜️' };
+const SKIES = { Snow: '🌨️', Drizzle: '🌦️', cloudy: '☁️', rain: '🌧️', storm: '⛈️', drought: '🏜️', hail: '🌨️', blizzard: '🌨️', fog: '🌁', windy: '🌬️', heatwave: '🌡️' };
 const SUNNY = {
   Spring: '🌷', Summer: '🌻', Autumn: '🍂', Winter: '❄️',
   'Hot season': '🌞', Monsoon: '🌿', 'Post-monsoon': '🌾', 'Dry winter': '🍂',
