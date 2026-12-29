@@ -1,6 +1,7 @@
 import { calm } from '../core/calm.js';
 import { WALKER } from '../data/walker.js';
-import { setWalker } from '../simulation/walker.js';
+import { temperOf, WARNINGS } from '../data/tempers.js';
+import { hasYoung, noticeWalker, setWalker } from '../simulation/walker.js';
 import { distance, isRiver, isWalkable, isWet, nearestWalkable } from '../world/grid.js';
 import { SPECIES } from '../data/species.js';
 import { ratePhoto } from '../core/journal.js';
@@ -36,7 +37,7 @@ const WAITS = { sunrise: { hour: 6, name: 'Watch the sunrise', done: 'The sun is
 // just behind them or through their own eyes.
 // onObserve is told which animal was chosen, or null. onToggle is told when it begins and ends.
 // journal: { nameOf, has, note, open } keeps what has been found. A sight is what view.ahead tells of.
-export function createWalk({ root, canvas, view, journal, onObserve, onToggle }) {
+export function createWalk({ root, canvas, view, journal, onObserve, onMoved, onToggle }) {
   const held = new Set();
   let world = null, on = false, running = false, last = 0, seen = null, observed = null, shot = null, told = 0;
   let stick = null, swipe = null, drag = null, locks = false, lockedAt = 0;
@@ -46,7 +47,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
   // Crouching, looking through binoculars, and sitting on a log: { spot, until, near }.
   let low = false, glasses = false, lens = EYES, zoom = WALKER.glasses.view, rest = null, pinch = null, sunk = 0;
   // What the compass shows, and how things were an hour ago.
-  let water = null, lookedAt = 0, calls = [], moods = new Map(), moodTick = -1, warnedAt = 0;
+  let water = null, lookedAt = 0, calls = [], moods = new Map(), moodTick = -1, moodAt = 0, warnedAt = 0, warning = null, advised = null;
   // The road of a safari, how far it went, and when the curtain may open.
   let road = null, driven = 0, curtainAt = 0;
   const sightings = new Map(), path = [];
@@ -286,23 +287,40 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
     map.toggle(world);
     if (map.on && locks) { locks = false; document.exitPointerLock(); }
   }
-  // Once an hour: whether someone close by has just run off.
+  // What an animal that wants to be left alone is doing, once for each time.
+  function noticeWarning(o, now) {
+    const { name } = SPECIES[o.speciesId], stares = o.state === 'stare';
+    if (!stares) warning = { of: o };
+    // Another kind may have its say sooner.
+    if ((advised && now < advised.at + (advised.kind === o.speciesId ? 14000 : 4000)) || (stares && now < warnedAt)) return;
+    advised = { kind: o.speciesId, at: now };
+    warnedAt = Math.max(warnedAt, now + 8000);
+    const back = ride.on ? 'Give it room.' : stares ? 'Do not run.' : 'Step back slowly.';
+    tell(`The ${name} ${stares ? 'is staring at you' : `${WARNINGS[temperOf(o.speciesId).warns]}${hasYoung(world, o) ? ' to guard its young' : ''}`}. ${back}`);
+  }
+  // Whether someone close by has just run off, or warns them.
   function noticeStartled(now) {
-    if (moodTick === world.clock.tick) return;
+    if (moodTick === world.clock.tick && now < moodAt) return;
     moodTick = world.clock.tick;
+    moodAt = now + 180;
+    if (view.settled) noticeWalker(world);
     const before = moods;
     moods = new Map();
+    let upset = null;
     for (const o of world.organisms) {
       if (!o.alive) continue;
       const far = distance(o, world.walker);
       if (far > 12) continue;
       const bolts = ['flee', 'hide'].includes(o.state), was = before.get(o.id);
-      moods.set(o.id, { bolts, far });
+      moods.set(o.id, { bolts, far, state: o.state });
+      // The nearest one, and warnings before stares.
+      if (['warn', 'stare'].includes(o.state) && was?.state !== o.state && (!upset || (o.state === 'warn') - (upset.state === 'warn') || distance(upset, world.walker) - far) > 0) upset = o;
       if (bolts && was && !was.bolts && was.far <= WALKER.scares[world.walker.pace] + 1 && world.walker.pace && now > warnedAt) {
         warnedAt = now + 25000;
         tell(`You startled ${/^[aeiou]/i.test(SPECIES[o.speciesId].name) ? 'an' : 'a'} ${SPECIES[o.speciesId].name}. ${low ? 'Stand still for a while.' : ride.on ? 'Slow down to come closer.' : isTouch ? 'Crouch to come closer.' : 'Crouch with X to come closer.'}`);
       }
     }
+    if (upset) noticeWarning(upset, now);
   }
   function nearestWater() {
     let best = null;
@@ -333,7 +351,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
     const near = trunk.r + WALKER.body, now = Math.hypot(trunk.x - x, trunk.y - y);
     // Whoever is inside one already may always step out.
     return now < near && now < Math.hypot(trunk.x - me.x, trunk.y - me.y);
-  });
+  }) || view.inTheWay(x, y, me) !== null;
   function step(dx, dy) {
     const far = Math.hypot(dx, dy);
     if (!far) return false;
@@ -490,6 +508,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
       x: me.x, y: me.y, lens, h: me.h + WALKER.eyes - sunk + bob * (1 - Math.min(1, away)), yaw: me.yaw, tilt: me.tilt, away,
       body: { h: me.h, facing: me.facing, speed: me.speed, far: me.far, running: walker.pace === 2, grounded: me.grounded, wet: me.wet, crouched: low, lit: isLit(), seated: Boolean(rest) || ride.on, watching: Boolean(observed) || (ride.on && glasses) },
     });
+    if (me.far) onMoved(me.far * METRES, ride.on);
     if (ride.on) driven += me.far * METRES;
     else if (me.far) walked += me.far * METRES;
     if (!curtain.hidden && view.settled && now > curtainAt) { curtain.classList.add('open'); if (now > curtainAt + 700) curtain.hidden = true; }
@@ -573,6 +592,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
     crouch(false);
     sightings.clear();
     moods.clear();
+    warning = null;
     waits.hidden = true;
     showHelp(false);
     news.hidden = true;
@@ -736,5 +756,6 @@ export function createWalk({ root, canvas, view, journal, onObserve, onToggle })
     get ground() { return soundOfStep(world, me.x, me.y); },
     // Changes at each sight along the road.
     get cue() { return ride.on ? ride.sight : null; },
+    get warning() { return warning; },
     heard, get listening() { return Boolean(listening); }, set water(far) { nearWater = far; }, open, stop, update, drawn };
 }

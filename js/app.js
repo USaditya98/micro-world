@@ -11,7 +11,7 @@ import { addLand, availableSpots, beginCare } from './simulation/levels.js';
 import { forceWeather, isWet, seasonOf, weatherName, windSpeed } from './simulation/weather.js';
 import { setSeasonDays } from './simulation/calendar.js';
 import { hourMs, USUAL_TIME } from './data/time.js';
-import { loadJournal, loadWorld, saveJournal, saveWorld } from './storage/database.js';
+import { loadAchievements, loadJournal, loadWorld, saveAchievements, saveJournal, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
@@ -27,13 +27,19 @@ import { createSaveMenu, describeWorld, keepCopy, nameFor } from './ui/save-menu
 import { createExplorer } from './ui/explorer.js';
 import { createJournal, nameOf } from './core/journal.js';
 import { createJournalBook } from './ui/journal.js';
+import { ALL, createAchievements, shiningIn } from './core/achievements.js';
+import { beginStory, closeStory, isNews, watchStory, wordsOf, writeStory } from './core/story.js';
+import { TIER_NAMES } from './data/achievements.js';
+import { createAchievementsBook } from './ui/achievements.js';
+import { createLifeForm } from './ui/life-form.js';
+import { createToast, drawMedal } from './ui/toast.js';
 import { createTimeSettings } from './ui/time-settings.js';
 import { createTutorial } from './ui/tutorial.js';
 import { LESSONS } from './data/tutorial.js';
 import { createWalk } from './ui/walk.js';
 import { WALKER } from './data/walker.js';
 import { isInside } from './simulation/nests.js';
-import { scaredFrom } from './simulation/walker.js';
+import { reactionTo } from './simulation/walker.js';
 import { SPECIES } from './data/species.js';
 import { TREES } from './data/trees.js';
 import { createStartMenu } from './ui/start-menu.js';
@@ -63,8 +69,13 @@ let edits = 0, bought = 0;
 const PRACTICE_SEED = 5;
 // The speed to go back to after a walk.
 let speedBefore = 1;
-let explorer, book;
+let explorer, book, deeds, lifeForm, toast;
 const journal = createJournal(null, (pages) => saveJournal(pages).catch((error) => console.error('The journal could not be saved', error)));
+// Medals and life stories, for all worlds together. Nothing is counted or saved until what was
+// there before has been read.
+const achievements = createAchievements(() => keepAchievements());
+let counting = false, countedAt = 0;
+const COUNT_EVERY_MS = 2000;
 let view;
 let updatePopulation;
 let updateLevel;
@@ -103,9 +114,59 @@ const narrow = window.matchMedia('(max-width: 700px)');
 
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
+function keepAchievements() {
+  if (counting) saveAchievements(achievements.record()).catch((error) => console.error('The achievements could not be saved', error));
+}
+
+async function openAchievements() {
+  try {
+    const [pages, record] = await Promise.all([loadJournal(), loadAchievements()]);
+    journal.load(pages);
+    if (record) achievements.load(record);
+    else {
+      // The first time, what was done before there were medals counts as well.
+      achievements.add('stars', shiningIn(journal));
+      try { achievements.add('walked', Number(localStorage.getItem('micro-world-walked')) || 0); } catch { /* Counted from here on, then. */ }
+    }
+    counting = true;
+  } catch (error) {
+    console.error('The achievements could not be read', error);
+  }
+}
+
+// Hands out medals that are due, and tells about them.
+function countDeeds(now) {
+  if (!counting || waiting || now - countedAt < COUNT_EVERY_MS) return;
+  countedAt = now;
+  const won = achievements.check(journal, world.story);
+  if (!won.length) return;
+  const [{ goal, tier, need }] = won, name = goal.name ?? goal.place.name;
+  toast.show(won.length === 1
+    ? { picture: drawMedal(goal.icon ?? 'globe', tier), title: `${TIER_NAMES[tier]} medal: ${name}`, text: goal.says ? goal.says(need) : `${need} of ${goal.all} living things found.`, open: () => deeds.open(goal.says ? 'goals' : 'species') }
+    : { picture: drawMedal('medal', 'gold'), title: `${won.reduce((sum, one) => sum + one.medals, 0)} medals won`, text: won.slice(0, 3).map((one) => one.goal.name ?? one.goal.place.name).join(', ') + (won.length > 3 ? ' and more' : ''), open: () => deeds.open('goals') });
+}
+
+// One hour of the player's own world is over. before: the followed animal as it was.
+function followLife(before) {
+  achievements.follow(world);
+  const news = writeStory(world, before);
+  if (!news.length) return;
+  let { story } = world;
+  if (story.ended) { story = closeStory(world); achievements.keep(story); }
+  const told = news.filter(isNews).at(-1);
+  if (told) toast.show({ kind: 'life', picture: drawMedal('quill', 'life'), title: story.name, text: wordsOf(told, story), open: () => deeds.open('lives', story) });
+  deeds.refresh();
+}
+
+// Puts the story of this world into the book, as nobody follows that animal any more.
+function endStory(of) {
+  if (of?.story) achievements.keep(closeStory(of));
+}
+
 async function save() {
   // The practice world of the tutorial is never kept.
   if (waiting) { unsaved = false; return; }
+  keepAchievements();
   const id = ++saveCount;
   clearTimeout(saveTimer);
   unsaved = false;
@@ -168,6 +229,7 @@ function showCard() {
   const busy = godMode.on || blueprint.on;
   $('animal').hidden = !animal || busy;
   if (animal) updateAnimalCard(animal, world);
+  lifeForm.update(world, busy ? null : animal);
   soilCard.update(world, busy);
   showTools();
   if (!busy && !care.picked) view.showBrush(soilCard.place ? [soilCard.place] : []);
@@ -193,7 +255,12 @@ const hourLength = () => (walk.resting ? walk.hour : Math.max(walk.on ? walk.hou
 // An animal that is about to bolt from someone close by does not wait for the hour to end.
 // Only every other hour is cut short, so time never races while someone stands in a crowd.
 let hurried = false, hurrying = false;
-const bolting = () => walk.on && !walk.resting && !hurried && world.organisms.some((o) => o.alive && !['flee', 'hide'].includes(o.state) && !isInside(world, o) && Math.max(Math.abs(o.x - world.walker.x), Math.abs(o.y - world.walker.y)) <= scaredFrom(world, o));
+const HASTY = ['flee', 'leave'];
+const bolting = () => walk.on && !walk.resting && !hurried && world.organisms.some((o) => {
+  if (!o.alive || ['flee', 'hide'].includes(o.state)) return false;
+  const next = reactionTo(world, o);
+  return next !== o.state && HASTY.includes(next);
+});
 
 // What can be heard from where the walker stands: the nearest water, and the animals around.
 function surroundings() {
@@ -204,10 +271,12 @@ function surroundings() {
     if (cell?.type === 'water') water = Math.min(water, Math.hypot(dx, dy) * (cell.river === undefined ? 1.8 : 1));
   }
   walk.water = water;
-  return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, steps: !walk.riding && grounded && speed > 0.3 ? step : null, wet, ground: walk.ground, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
+  return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, warning: walk.warning, steps: !walk.riding && grounded && speed > 0.3 ? step : null, wet, ground: walk.ground, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
 }
 
 function showWorld(next) {
+  // Another world takes its place for good, so the story of its animal ends here.
+  if (world !== next && !waiting) endStory(world);
   world = next;
   applySeasons();
   beginCare(world);
@@ -383,6 +452,7 @@ function drawStart(elapsed) {
 function startLesson(id) {
   waiting ??= { world, kept };
   $('saves-button').disabled = true;
+  $('achievements-button').disabled = true;
   view.setMenu(false);
   const { world: kind } = LESSONS.find((lesson) => lesson.id === id);
   showWorld(kind === 'levels' ? generateLevels(PRACTICE_SEED) : generateWorld(PRACTICE_SEED, 'Practice Forest'));
@@ -401,6 +471,7 @@ function endPractice() {
   ({ world, kept } = waiting);
   waiting = null;
   $('saves-button').disabled = false;
+  $('achievements-button').disabled = false;
 }
 
 // What the tutorial looks at to see whether a step is done.
@@ -516,7 +587,9 @@ function frame(now) {
     elapsedRunning += (elapsed / 1000) * Math.min(1, world.speed);
     let ticked = false;
     for (let hour = hourLength(); accumulator >= hour; hour = hourLength()) {
+      const before = waiting ? null : watchStory(world);
       tick(world, log.report);
+      if (!waiting) followLife(before);
       hurried = hurrying;
       hurrying = false;
       log.follow(world);
@@ -538,6 +611,7 @@ function frame(now) {
   blueprint.update(now);
   dashboard.update(now);
   updateHealth(now);
+  countDeeds(now);
   tutorial.update(now);
   hints.update(now, { running, busy: tutorial.on || photo.on || Boolean(care.picked) || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil', 'shop'].some((id) => !$(id).hidden)) });
   view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on || photo.on ? null : selectedId);
@@ -671,6 +745,8 @@ function bindControls() {
   $('wind').prepend(drawIcon('wind'));
   setIcon($('journal-button'), 'book', 'Field journal');
   $('journal-button').addEventListener('click', () => { menu.close(); book.open(world?.biome); });
+  setIcon($('achievements-button'), 'medal', 'Achievements');
+  $('achievements-button').addEventListener('click', () => { menu.close(); deeds.open(); });
   setIcon($('home'), 'home', 'Start screen');
   $('home').addEventListener('click', () => startMenu.open());
   const showSound = () => {
@@ -679,11 +755,42 @@ function bindControls() {
   };
   hints = createHints({
     root: $('hint'),
-    state: () => ({ world, selected: Boolean(selectedId), following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
+    state: () => ({ world, selected: Boolean(selectedId), animal: !$('life').hidden, following, ground: Boolean(soilCard.place), dashboard: dashboard.on, blueprint: blueprint.on, god: godMode.on, population: !$('population').hidden }),
   });
   explorer = createExplorer({ dialog: $('explorer'), sound });
   book = createJournalBook({ dialog: $('journal'), journal, sound });
-  loadJournal().then(journal.load).catch(() => {});
+  toast = createToast({ root: $('toast'), held: () => photo.on || startMenu.isOpen || tutorial.on || Boolean(document.querySelector('dialog[open]')) });
+  deeds = createAchievementsBook({
+    dialog: $('achievements'),
+    achievements,
+    journal,
+    world: () => waiting?.world ?? world,
+    canShow: () => !startMenu.isOpen && !waiting,
+    onJournal: (biome) => book.open(biome),
+    onShow(animal) {
+      clearView();
+      select(animal.id);
+      setFollowing(true);
+    },
+    onStop() {
+      endStory(waiting?.world ?? world);
+      showCard();
+      save();
+    },
+  });
+  lifeForm = createLifeForm({
+    button: $('life'),
+    form: $('life-form'),
+    mayFollow: () => !waiting,
+    onRead: () => deeds.open('lives'),
+    onBegin(animal, name) {
+      endStory(world);
+      beginStory(world, animal, name);
+      showCard();
+      save();
+    },
+  });
+  openAchievements();
   timeSettings = createTimeSettings();
   tutorial = createTutorial({
     root: $('lesson'),
@@ -698,6 +805,8 @@ function bindControls() {
     onLesson(id) { showSound(); startLesson(id); },
     timeSettings,
     onExplore: () => explorer.open(),
+    onAchievements: () => deeds.open('goals'),
+    medals: () => (achievements.won ? `${achievements.won} of ${ALL} medals` : 'Goals, species found and life stories'),
     hints,
     root: $('start'),
     veil: $('veil'),
@@ -784,13 +893,17 @@ function bindControls() {
     canvas: $('world'),
     view,
     journal: {
-      nameOf: (sight) => (sight.id && !world.organisms.some((o) => o.id === sight.id && o.alive) ? null : nameOf(sight)),
+      nameOf: (sight) => (sight.id && !world.organisms.some((o) => o.id === sight.id && o.alive) ? null : sight.id && sight.id === world.story?.id ? world.story.name : nameOf(sight)),
       has: journal.has,
       count: () => Object.values(journal.counts(biomeOf(world))).reduce((sum, { found, all }) => ({ found: sum.found + found, all: sum.all + all }), { found: 0, all: 0 }),
-      note: (sight, picture) => journal.note(sight, world, $('weather').title.split(',')[1].trim(), picture),
+      note: (sight, picture) => {
+        if (picture?.stars === 3 && !waiting) achievements.add('stars');
+        return journal.note(sight, world, $('weather').title.split(',')[1].trim(), picture);
+      },
       open: () => book.open(world.biome),
     },
     onObserve: select,
+    onMoved(metres, byJeep) { if (!waiting) achievements.add(byJeep ? 'driven' : 'walked', metres); },
     onToggle(on) {
       if (on) {
         speedBefore = world.speed;

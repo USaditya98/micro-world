@@ -1,6 +1,14 @@
 import * as THREE from 'three';
+import { downFor, FOLDS, limb, LYING, standing, stepLegs } from './legs.js';
 
-export const ball = (r, sx = 1, sy = 1, sz = 1) => new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz);
+// Remembers what a simple shape is and how it has been turned since, for skin.js.
+function known(geometry, shape) {
+  const turn = new THREE.Matrix4(), { applyMatrix4 } = geometry;
+  geometry.userData.shape = { ...shape, turn };
+  geometry.applyMatrix4 = function apply(matrix) { turn.premultiply(matrix); return applyMatrix4.call(this, matrix); };
+  return geometry;
+}
+export const ball = (r, sx = 1, sy = 1, sz = 1) => known(new THREE.IcosahedronGeometry(r, 1).scale(sx, sy, sz), { radii: [r * sx, r * sy, r * sz] });
 export const cone = (r, h, sides = 4) => new THREE.ConeGeometry(r, h, sides);
 
 // One skin stretched over rings along a spine: [y, z, half width, half height] each.
@@ -23,8 +31,11 @@ export function loft(rings, sides = 8) {
     }
     faces.push(end(rings[0]), points[0][next], points[0][k], end(rings.at(-1)), points.at(-1)[k], points.at(-1)[next]);
   }
-  return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3));
+  return known(new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(faces.flat(), 3)), { rings });
 }
+
+// A line drawn on the skin, on both sides alike when asked: a mouth.
+export const drawn = (line, colour, wide = 0.0035) => [new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)), colour, 0, 0, 0, { line, wide }];
 
 // A horn that tapers to a point along a curve.
 export function horned(points, thick, sides = 7) {
@@ -45,10 +56,11 @@ export function horned(points, thick, sides = 7) {
 // Joins coloured parts into one mesh, so a whole body costs a single draw call.
 // A colour can also be a function of where a face is and which way it faces.
 export function merge(parts) {
-  const positions = [], colors = [], paints = [];
+  const positions = [], colors = [], paints = [], pieces = [];
   const at = new THREE.Vector3(), facing = new THREE.Vector3(), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  for (const [geometry, hex, x, y, z] of parts) {
+  for (const [geometry, hex, x, y, z, more] of parts) {
     const flat = (geometry.index ? geometry.toNonIndexed() : geometry).translate(x, y, z);
+    pieces.push({ ...more, geometry: flat, paint: hex, shape: flat.userData.shape });
     const paint = typeof hex === 'function';
     const color = new THREE.Color(paint ? '#ffffff' : hex);
     const vertices = flat.getAttribute('position').array;
@@ -69,6 +81,8 @@ export function merge(parts) {
   merged.computeVertexNormals();
   // How each face was painted, for close-ups that paint them finer.
   merged.userData.paints = paints;
+  // The pieces themselves, for the skin that joins them: see skin.js.
+  merged.userData.pieces = pieces;
   return merged;
 }
 
@@ -87,18 +101,53 @@ export const TURN = Math.PI * 2;
 // Now and then an animal that has nothing to do looks to one side.
 export const glance = (time) => Math.sin(time * 0.43) * THREE.MathUtils.smoothstep(Math.sin(time * 0.31 + 1), 0.1, 0.6);
 
-// Four legs, front pair first. They trot in diagonal pairs, and gallop with front and
-// hind legs together. A leg is drawn up while it swings forward.
-export function stepLegs(legs, { walk, run, rest, gait }, reach, folded) {
-  legs.forEach((leg, i) => {
-    const front = i < 2, right = i % 2;
-    const trot = front === Boolean(right) ? Math.PI : 0;
-    const gallop = (front ? 0 : Math.PI * 0.85) + right * 0.55;
-    const at = TURN * gait + mix(trot, gallop, run);
-    leg.rotation.x = mix(Math.sin(at) * reach * (1 + run * 0.45) * walk, front ? -folded : folded, rest);
-    leg.scale.y = 1 - 0.24 * walk * (1 - rest) * Math.max(0, -Math.cos(at));
+// The back half of a body, which bends in a gallop and in sleep. Hind legs and the tail hang on it.
+export function rearOf(body, z, soft = 0.17) {
+  const rear = standing(bone(body, 0, 0, z));
+  (body.userData.joints ??= []).push({ node: rear, branch: true, along: (at) => z - at.z, soft });
+  return rear;
+}
+// Joints along a neck: each at a height above its foot, measured along the way it points.
+export function neckOf(node, [ay, az], ...stops) {
+  const size = Math.hypot(ay, az);
+  let last = node, from = [0, 0];
+  return stops.map(([y, z, soft]) => {
+    const next = bone(last, 0, y - from[0], z - from[1]), start = (y * ay + z * az) / size;
+    (node.userData.joints ??= []).push({ node: next, along: (at) => (at.y * ay + at.z * az) / size - start, soft });
+    last = next;
+    from = [y, z];
+    return next;
   });
 }
+// Parts that belong to the legs of a small animal, marked { limb: 'hind', 'foot' or 'fore' }, on bones of
+// their own. hip, heel and shoulder: where they turn, as [x, y, z] on the right side.
+function smallLegs(body, parts, { hip, heel, shoulder }) {
+  const from = (limb, side, [x, y, z]) => (parts ?? []).filter((part) => part[5]?.limb === limb && Math.sign(part[2]) === side).map(([shape, paint, px, py, pz, more]) => {
+    const away = new THREE.Vector3(side * x, y, z), seen = new THREE.Vector3();
+    return [shape, typeof paint === 'function' ? (at, facing) => paint(seen.copy(at).add(away), facing) : paint, px - side * x, py - y, pz - z, more];
+  });
+  return [-1, 1].map((side) => {
+    const hind = bone(body, side * hip[0], hip[1], hip[2], from('hind', side, hip));
+    const foot = bone(hind, side * (heel[0] - hip[0]), heel[1] - hip[1], heel[2] - hip[2], from('foot', side, heel));
+    const fore = bone(body, side * shoulder[0], shoulder[1], shoulder[2], from('fore', side, shoulder));
+    return { side, hind, foot, fore };
+  });
+}
+const trunk = (parts) => parts?.filter((part) => !part[5]?.limb);
+const LEGS = [[-1, 1], [1, 1], [-1, -1], [1, -1]];
+// Two forelegs on the body and two hind legs on the back half. Gives a function that moves them, and how
+// many strides go in one step of an animal of this size.
+export function fourLegs(body, rear, { x, y, z, size, parts, fore, hind, sole, folds = [FOLDS.fore, FOLDS.hind], lying = LYING.tucked, lift = 0.14, short, loose }) {
+  standing(body);
+  const legs = LEGS.map(([s, end]) => limb(bone, end > 0 ? body : rear, [s * x, y, end > 0 ? z : -z - rear.position.z], parts(end > 0), { front: end > 0, joints: end > 0 ? fore : hind, sole, fold: folds[end > 0 ? 0 : 1], short, loose }));
+  const stride = 1.12 * -sole;
+  return {
+    cadence: 1 / (stride * size),
+    step: (does) => stepLegs(legs, { lift: -sole * lift, lying, ...does, stride: stride / (1 - 0.25 * (does.run ?? 0)) }, [body], [body, rear]),
+  };
+}
+// How a body rises and falls with its strides.
+const heave = ({ walk, trot, run, gait }, much) => walk * much * (Math.cos(TURN * 2 * gait) * mix(0.012, 0.03, trot) * (1 - run) + Math.sin(TURN * gait + 0.6) * 0.075 * run - 0.02);
 
 // size keeps the animals in proportion to each other and to the trees. Small ones
 // are a little larger than life, so they can still be seen.
@@ -111,7 +160,7 @@ export function stepLegs(legs, { walk, run, rest, gait }, reach, folded) {
 export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DARK = '#2b211c', NAPE = null, TIPS = null, ear: long = 1, size = 0.55, markerAt = 0.95, build = {} } = {}) {
   const root = new THREE.Object3D();
   const both = (make) => [-1, 1].flatMap(make);
-  const body = bone(root, 0, 0, 0, build.body ?? [
+  const body = bone(root, 0, 0, 0, trunk(build.body) ?? [
     [ball(0.26, 0.85, 0.9, 1.2), FUR, 0, 0.29, -0.06],
     [ball(0.2, 0.85, 0.9, 1), FUR, 0, 0.3, 0.17],
     [ball(0.1), PALE, 0, 0.33, -0.39],
@@ -121,6 +170,7 @@ export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DA
       [ball(0.055, 0.9, 1.6, 1), PALE, s * 0.09, 0.09, 0.27],
     ]),
   ]);
+  const legs = smallLegs(body, build.body, { hip: [0.14, 0.22, -0.13], heel: [0.15, 0.05, -0.2], shoulder: [0.08, 0.27, 0.15] });
   const head = bone(body, 0, 0.46, 0.28, build.head ?? [
     [ball(0.17, 0.9, 0.95, 1.1), FUR, 0, 0.04, 0.05],
     [ball(0.085, 1.1, 0.8, 1), PALE, 0, -0.03, 0.19],
@@ -143,13 +193,20 @@ export function rabbit({ FUR = '#c9a27c', PALE = '#f6ead9', PINK = '#dc9b92', DA
     markerAt,
     hop: 0.14,
     cadence: 1.3,
-    pose({ walk, rest, down, gait, time }) {
-      const hop = gait % 1;
+    fur: 0.022,
+    pose({ walk, rest, down, gait, time, sleep = 0 }) {
+      const hop = gait % 1, kick = Math.sin(TURN * hop - 0.35) * walk;
+      // Hind legs push off together and swing past the forelegs before they land.
+      for (const { hind, foot, fore } of legs) {
+        hind.rotation.x = kick * 1.05 + (kick < 0 ? kick * 0.2 : 0);
+        foot.rotation.x = kick > 0 ? kick * 0.5 : -kick * 0.9;
+        fore.rotation.x = -kick * 0.85 + 0.5 * rest;
+      }
       body.rotation.x = Math.cos(Math.PI * hop) * -0.24 * walk;
       // Stretched in the air, and gathered on landing.
       body.scale.z = 1 + (Math.sin(Math.PI * hop) * 0.2 - 0.06) * walk;
       body.scale.y = mix(1 + Math.sin(time * 4) * 0.012 * (1 - walk), 0.78 + Math.sin(time * 2) * 0.015, rest);
-      head.rotation.x = down * (0.65 + Math.sin(time * 14) * 0.07);
+      head.rotation.x = down * (0.65 + Math.sin(time * 14) * 0.07) + 0.2 * rest * sleep - 0.12 * walk;
       head.rotation.y = glance(time) * 0.6 * (1 - walk) * (1 - down) * (1 - rest);
       head.position.y = mix(0.46, 0.3, down);
       const twitch = Math.max(0, Math.sin(time * 1.7) - 0.93) * 4;
@@ -180,7 +237,10 @@ export function canine({
     [ball(0.14, 0.85, 1.1, 0.8), PALE, 0, -0.03, 0.34],
     ...marks,
   ]);
-  const head = bone(body, 0, 0.2, 0.42, build.head ?? [
+  const rear = rearOf(body, -0.06), neck = bone(body, 0, 0.07, 0.29);
+  body.userData.joints.push({ node: neck, branch: true, along: (at) => (at.z - 0.31) * 0.8 + (at.y - 0.07) * 0.6, soft: 0.1 });
+  neck.rotation.order = 'YXZ';
+  const head = bone(neck, 0, 0.13, 0.13, build.head ?? [
     [ball(0.18, 1, 0.85, 0.95), COAT, 0, 0.02, 0.04],
     ...(cat ? [[ball(0.095, 1.1, 0.8, 0.6 + muzzle), PALE, 0, -0.045, 0.17]] : [[cone(0.1, muzzle, 5).rotateX(Math.PI / 2), PALE, 0, -0.03, 0.12 + muzzle / 2]]),
     [ball(cat ? 0.026 : 0.032), NOSE, 0, cat ? -0.015 : -0.03, cat ? 0.215 + muzzle * 0.08 : 0.125 + muzzle],
@@ -193,7 +253,7 @@ export function canine({
         : [[cone(0.075 * Math.min(1.5, ear), 0.2 * ear), COAT, s * 0.11 * (ear > 1.5 ? 1.15 : 1), 0.1 + 0.1 * ear, 0], [cone(0.045 * Math.min(1.5, ear), 0.1 * ear), TIPS, s * 0.11 * (ear > 1.5 ? 1.15 : 1), ear > 1.5 ? 0.3 : 0.1 + 0.165 * ear, ear > 1.5 ? 0.035 : 0]]),
     ]),
   ]);
-  const tail = bone(body, 0, 0.04, -0.4, build.tail ?? (cat ? [
+  const tail = bone(rear, 0, 0.04, -0.34, build.tail ?? (cat ? [
     [new THREE.CylinderGeometry(0.03 * thick, 0.036 * thick, 0.5, 6).rotateX(-Math.PI / 2), COAT, 0, 0, -0.25],
     [ball(0.036 * thick, 1, 1, 2), tuft ?? stripes ?? (spots && COAT !== spots ? COAT : DARK), 0, 0, -0.52],
     ...(stripes || spots ? [0.18, 0.3, 0.42].map((z) => [new THREE.CylinderGeometry(0.035 * thick, 0.035 * thick, 0.035, 6).rotateX(Math.PI / 2), stripes ?? spots, 0, 0, -z]) : []),
@@ -202,29 +262,44 @@ export function canine({
     [ball(0.13, 0.85 * brush, 0.85 * brush, 2 * brush), COAT, 0, 0, -0.24 * brush],
     [ball(0.09, 0.85 * brush, 0.85 * brush, 1.5), TAIL ?? (brush < 1 ? DARK : PALE), 0, 0, -0.47 * brush],
   ]));
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.1, -0.08, end * 0.24, build.leg?.(end > 0) ?? [
-    [new THREE.CylinderGeometry(0.05 * (cat ? 1.2 * bulk : 1), 0.035 * (cat ? 1.35 : 1), 0.36 * longer, 5), LEG ?? COAT, 0, -0.18 * longer, 0],
-  ]));
+  head.userData.fur = 0.55;
+  head.rotation.order = 'YXZ';
+  tail.userData.fur = cat ? 0.7 : 1.7;
+  // A long tail curls a little along its way.
+  const [middle, tip] = neckOf(tail, [0, -1], [0, -0.2 * (cat ? 1 : brush), 0.1], [0, -0.38 * (cat ? 1 : brush), 0.1]);
+  const L = longer, legs = fourLegs(body, rear, {
+    x: 0.1, y: -0.08, z: 0.24, size, sole: -0.36 * L, lying: LYING.sphinx, folds: [FOLDS.paw, FOLDS.hind], lift: 0.17,
+    parts: (front) => build.leg?.(front) ?? [[new THREE.CylinderGeometry(0.05 * (cat ? 1.2 * bulk : 1), 0.035 * (cat ? 1.35 : 1), 0.36 * longer, 5), LEG ?? COAT, 0, -0.18 * longer, 0]],
+    fore: [[-0.1 * L, -0.012], [-0.282 * L, 0], [-0.33 * L, 0.012]], hind: [[-0.075 * L, 0.03], [-0.213 * L, -0.052], [-0.325 * L, -0.018]],
+  });
   return {
-    root,
-    size,
-    markerAt,
-    hop: 0.04,
-    cadence: 1.25 / longer,
-    pose({ walk, run, rest, down, stalk, gait, time }) {
-      const calm = (1 - walk) * (1 - down) * (1 - rest);
-      const beat = Math.sin(TURN * gait);
-      body.position.y = mix(stand - 0.04 * stalk, 0.2, rest);
-      body.rotation.x = 0.16 * down + beat * mix(0.02, 0.13, run) * walk;
-      body.scale.y = 1 + Math.sin(time * 2) * 0.018 * (1 - walk);
-      body.scale.z = 1 + Math.cos(TURN * gait) * 0.07 * run * walk;
-      head.rotation.x = mix(down * (0.6 + Math.sin(time * 10) * 0.08) - beat * 0.09 * run * walk, 0.35, rest);
-      head.rotation.y = glance(time) * 0.75 * calm;
-      head.position.y = mix(mix(mix(0.2, 0.12, stalk), 0.02, down), 0.08, rest);
-      // Held out behind when moving.
-      tail.rotation.x = mix(mix(-0.45, 0.12, walk), 0, rest);
-      tail.rotation.y = mix(Math.sin(time * 2.2) * 0.22 + Math.sin(TURN * gait) * 0.12 * walk, 1.1, rest);
-      stepLegs(legs, { walk, run, rest, gait }, 0.65, 1.45);
+    root, size, markerAt, hop: 0, cadence: legs.cadence, fur: 0.02,
+    pose({ walk, run, rest, down, stalk: creeps, gait, time, trot = 0, sleep = 0, warn = 0 }) {
+      // Low and tense, with a lashing tail, to warn someone.
+      const stalk = Math.max(creeps, warn * 0.8), tense = Math.max(creeps * (1 - walk), warn);
+      const calm = (1 - walk) * (1 - down) * (1 - rest) * (1 - tense), at = TURN * gait, beat = Math.sin(at), asleep = rest * sleep;
+      const gallop = run * walk;
+      body.position.y = mix(stand - (cat ? 0.13 : 0.05) * stalk * L - 0.07 * down * L + heave({ walk, trot, run, gait }, L), 0.185, rest);
+      body.rotation.x = mix(0.24 * down + beat * 0.13 * gallop, 0.02, rest);
+      body.rotation.z = 0.1 * asleep + Math.sin(at) * 0.025 * walk * (1 - run);
+      body.scale.y = 1 + Math.sin(time * (rest ? 1.3 : 2)) * 0.016 * (1 - walk);
+      // The back bends as the hind legs reach forward, and curls in sleep.
+      rear.rotation.x = -Math.cos(at + 0.5) * (cat ? 0.34 : 0.24) * gallop;
+      rear.rotation.y = Math.sin(at) * 0.07 * walk * (1 - run) + 0.95 * asleep;
+      neck.rotation.x = mix(1.0 * down + 0.34 * stalk + 0.16 * walk - beat * 0.12 * gallop, mix(-0.12, 0.75, sleep), rest);
+      neck.rotation.y = glance(time) * 0.3 * calm - 0.95 * asleep;
+      head.rotation.x = mix(down * (0.24 + Math.sin(time * 9) * 0.07) - 0.12 * walk - 0.3 * stalk + Math.sin(at * 2) * 0.03 * walk, mix(0.08, -0.35, sleep), rest);
+      head.rotation.y = glance(time) * 0.55 * calm - 0.35 * asleep;
+      head.rotation.z = -0.2 * asleep;
+      // Held out behind when moving, and laid around the body in sleep.
+      const wag = (Math.sin(time * 2.2) * 0.16 * (1 - warn) + Math.sin(time * 5.2) * 0.34 * warn) * (1 - rest);
+      tail.rotation.x = mix(mix(cat ? -0.75 : -0.62, 0.05, walk), cat ? -0.06 : -0.1, rest);
+      tail.rotation.y = wag + Math.sin(at) * 0.1 * walk + 0.75 * rest;
+      middle.rotation.x = mix(cat ? 0.3 : 0.12, 0.05, Math.max(walk, rest));
+      tip.rotation.x = cat ? mix(0.75, 0.3, Math.max(walk, rest)) : 0.12 * (1 - rest);
+      middle.rotation.y = wag * 0.8 + 0.8 * rest;
+      tip.rotation.y = wag * 0.9 + 0.7 * rest + Math.sin(time * 1.3) * 0.12 * (1 - walk);
+      legs.step({ walk, trot, run, rest, gait });
     },
   };
 }
@@ -257,45 +332,66 @@ export function deer({
     ...(mane ? [0.06, 0.18, 0.3, 0.42].map((y, i) => [ball(0.09, stripes ? 0.35 : 1.25, 1, 0.9), mane, 0, y + (stripes ? 0.06 : -0.02), (stripes ? -0.09 : 0.02) + i * 0.045]) : []),
     ...(stripes ? [0.06, 0.15, 0.24, 0.33].map((y) => [new THREE.CylinderGeometry(0.12 - y * 0.09, 0.128 - y * 0.09, 0.035, 6).rotateX(0.35), stripes, 0, y, 0.02 + y * 0.35]) : []),
   ]);
-  const antler = (s, x, y, z, length, lean, pitch, thick = 1) => [
-    new THREE.CylinderGeometry(0.012 * thick, 0.022 * thick, length, 4).translate(0, length / 2, 0).rotateZ(-s * lean).rotateX(pitch), HORN, s * x, y, z,
-  ];
+  // Beams and points that bend and taper: [x, y, z] along each of them.
+  const antler = (s, thick, ...points) => [horned(points.map(([x, y, z]) => [s * x, y, z]), thick, 7), HORN, 0, 0, 0];
   const HORNS = {
-    // A main beam that bends upwards, with four points on it.
-    stag: (s) => [antler(s, 0.05, 0, 0, 0.24, 0.8, -0.45, 1.35), antler(s, 0.215, 0.14, -0.07, 0.34, 0.12, -0.05, 1.2), antler(s, 0.08, 0.03, 0, 0.17, 0.25, 0.95), antler(s, 0.2, 0.13, -0.06, 0.18, 0.3, 0.75), antler(s, 0.225, 0.27, -0.08, 0.17, 0.75, 0.3), antler(s, 0.24, 0.35, -0.08, 0.15, -0.5, 0.2)],
-    spikes: (s) => [antler(s, 0.05, 0, 0, 0.2, 0.2, -0.3), antler(s, 0.08, 0.1, -0.03, 0.08, 0.1, 0.7)],
-    lyre: (s) => [antler(s, 0.045, 0, 0, 0.2, 0.4, -0.55), antler(s, 0.115, 0.15, -0.09, 0.18, -0.15, 0.05)],
-    tall: (s) => [antler(s, 0.05, 0, 0, 0.4, 0.5, -0.5), antler(s, 0.23, 0.3, -0.18, 0.36, -0.1, 0.45), antler(s, 0.06, 0.02, 0.03, 0.2, 0.2, 1.1), antler(s, 0.26, 0.45, -0.1, 0.18, 0.5, 0.2), antler(s, 0.24, 0.38, -0.14, 0.16, 0.5, -0.5)],
+    // A main beam that bends out and upwards, with points along its front.
+    stag: (s) => [
+      antler(s, 0.021, [0.045, -0.02, 0], [0.12, 0.09, -0.07], [0.215, 0.24, -0.12], [0.255, 0.4, -0.1], [0.21, 0.53, -0.04]),
+      antler(s, 0.013, [0.062, 0.01, -0.01], [0.075, 0.03, 0.08], [0.09, 0.11, 0.15]), antler(s, 0.012, [0.12, 0.09, -0.07], [0.14, 0.12, 0.02], [0.155, 0.21, 0.07]),
+      antler(s, 0.013, [0.21, 0.23, -0.12], [0.235, 0.27, -0.03], [0.24, 0.36, 0.03]), antler(s, 0.012, [0.25, 0.37, -0.105], [0.31, 0.45, -0.12], [0.33, 0.54, -0.1]),
+    ],
+    spikes: (s) => [antler(s, 0.015, [0.045, -0.02, 0], [0.06, 0.08, -0.03], [0.075, 0.2, -0.05]), antler(s, 0.009, [0.06, 0.09, -0.03], [0.07, 0.12, 0.02], [0.075, 0.17, 0.035])],
+    // Ringed, and bent like a lyre.
+    lyre: (s) => [antler(s, 0.018, [0.035, -0.02, 0], [0.06, 0.08, -0.06], [0.115, 0.19, -0.12], [0.115, 0.29, -0.13], [0.085, 0.36, -0.1])],
+    // Long beams that sweep back and then forward, as reindeer have.
+    tall: (s) => [
+      antler(s, 0.02, [0.045, -0.02, 0], [0.13, 0.13, -0.13], [0.24, 0.32, -0.21], [0.29, 0.52, -0.16], [0.25, 0.7, -0.02]),
+      antler(s, 0.014, [0.05, 0, 0.01], [0.05, 0.05, 0.12], [0.035, 0.14, 0.2]), antler(s, 0.011, [0.045, 0.07, 0.15], [0.05, 0.13, 0.17], [0.07, 0.19, 0.17]), antler(s, 0.012, [0.12, 0.11, -0.11], [0.15, 0.15, 0], [0.17, 0.25, 0.07]),
+      antler(s, 0.012, [0.29, 0.5, -0.17], [0.32, 0.58, -0.22], [0.33, 0.68, -0.22]), antler(s, 0.011, [0.28, 0.6, -0.11], [0.31, 0.68, -0.09], [0.32, 0.77, -0.06]),
+    ],
   };
-  const antlers = bone(neck, 0, 0.5, 0.14, horns && [-1, 1].flatMap((s) => HORNS[horns]?.(s) ?? [
-    antler(s, 0.05, 0, 0, 0.4, 0.55, -0.25),
-    antler(s, 0.12, 0.12, -0.03, 0.2, -0.1, 0.6),
-    antler(s, 0.18, 0.22, -0.05, 0.18, 0.1, 0.4),
-  ]));
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.12, -0.12, end * 0.28, build.leg?.(end > 0) ?? [
-    [new THREE.CylinderGeometry(0.055, 0.032, 0.6, 5), COAT, 0, -0.3, 0],
-    ...(stripes ? [0.12, 0.24, 0.36, 0.48].map((y) => [new THREE.CylinderGeometry(0.056 - y * 0.035, 0.055 - y * 0.035, 0.04, 5), stripes, 0, -y, 0]) : []),
-    [new THREE.CylinderGeometry(0.036, 0.04, 0.07, 5), DARK, 0, -0.625, 0],
-  ]));
+  const antlered = (s) => HORNS[horns]?.(s) ?? [
+    antler(s, 0.02, [0.045, -0.02, 0], [0.13, 0.12, -0.07], [0.22, 0.27, -0.1], [0.24, 0.42, -0.03]),
+    antler(s, 0.012, [0.09, 0.06, -0.04], [0.1, 0.1, 0.04], [0.11, 0.19, 0.08]), antler(s, 0.012, [0.2, 0.23, -0.1], [0.27, 0.32, -0.12], [0.29, 0.41, -0.1]),
+  ];
+  const rear = rearOf(body, -0.07), [middle, head] = neckOf(neck, [0.95, 0.3], [0.2, 0.05, 0.13], [0.43, 0.1, 0.055]);
+  neck.rotation.order = 'YXZ';
+  neck.userData.fur = (at) => mix(0.9, 0.4, THREE.MathUtils.smoothstep(at.y + at.z * 0.3, 0.36, 0.5));
+  const antlers = bone(head, 0, 0.07, 0.04, horns && [-1, 1].flatMap(antlered));
+  const legs = fourLegs(body, rear, {
+    x: 0.12, y: -0.12, z: 0.28, size, sole: -0.66,
+    parts: (front) => build.leg?.(front) ?? [
+      [new THREE.CylinderGeometry(0.055, 0.032, 0.6, 5), COAT, 0, -0.3, 0],
+      ...(stripes ? [0.12, 0.24, 0.36, 0.48].map((y) => [new THREE.CylinderGeometry(0.056 - y * 0.035, 0.055 - y * 0.035, 0.04, 5), stripes, 0, -y, 0]) : []),
+      [new THREE.CylinderGeometry(0.036, 0.04, 0.07, 5), DARK, 0, -0.625, 0],
+    ],
+    fore: [[-0.1, -0.01], [-0.32, 0.004], [-0.59, 0.005]], hind: [[-0.1, 0.03], [-0.305, -0.058], [-0.59, -0.014]],
+  });
   return {
-    root,
-    size,
-    markerAt,
-    hop: 0.07,
-    cadence: 1,
-    pose({ walk, run, rest, down, gait, time, antlered }) {
-      const calm = (1 - walk) * (1 - down) * (1 - rest);
-      const beat = Math.sin(TURN * gait);
+    root, size, markerAt, hop: 0, cadence: legs.cadence, fur: 0.012,
+    pose({ walk, run, rest, down, gait, time, antlered, trot = 0, sleep = 0 }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest), at = TURN * gait, beat = Math.sin(at), asleep = rest * sleep, gallop = run * walk;
       // Nothing can be scaled to exactly zero.
       antlers.scale.setScalar(bothHorned ? 1 : Math.max(antlered, 0.0001));
-      body.position.y = mix(0.78, 0.27, rest);
-      body.rotation.x = 0.12 * down + beat * mix(0.015, 0.12, run) * walk;
-      body.scale.y = 1 + Math.sin(time * 1.6) * 0.014 * (1 - walk);
-      // The head nods with every step, and stays level when the body rocks.
-      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.05 + walk * (0.25 + Math.sin(TURN * 2 * gait) * 0.05 - beat * 0.1 * run), 1.75 + Math.sin(time * 6) * 0.06, down);
-      neck.rotation.y = glance(time) * 0.7 * calm + Math.sin(time * 0.6) * 0.18 * down;
-      stepLegs(legs, { walk, run, rest, gait }, 0.55, 1.5);
-      if (down > 0) for (const leg of legs) leg.rotation.x -= 0.12 * down * (1 - rest) * (1 - walk);
+      body.position.y = mix(0.78 - 0.05 * down + heave({ walk, trot, run, gait }, 1), 0.2, rest);
+      body.rotation.x = mix(0.2 * down + beat * 0.12 * gallop, 0.03, rest);
+      body.rotation.z = 0.05 * rest + beat * 0.02 * walk * (1 - run);
+      body.scale.y = 1 + Math.sin(time * 1.6) * 0.012 * (1 - walk);
+      rear.rotation.x = -Math.cos(at + 0.5) * 0.2 * gallop;
+      rear.rotation.y = beat * 0.05 * walk * (1 - run) + 0.2 * asleep;
+      const curl = asleep * (1 - (bothHorned || horns === null ? Number(bothHorned) : antlered)), flat = asleep - curl;
+      // The head nods with every step, and stays level when the body rocks. To graze, the neck reaches
+      // down and the nose points at the ground. In sleep it lies back along the side.
+      const nod = Math.sin(at * 2) * 0.035 * walk, graze = down * (1 + Math.sin(time * 0.9) * 0.05);
+      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.03 + walk * 0.24 + run * walk * 0.2 - beat * 0.1 * gallop + nod + 1.5 * graze, 0.12 + curl + 1.3 * flat, rest);
+      neck.rotation.y = glance(time) * 0.35 * calm + Math.sin(time * 0.6) * 0.16 * down + 1.35 * curl + 0.3 * flat;
+      middle.rotation.x = mix(0.05 * walk + 0.65 * graze, 0.1 + 0.1 * flat, rest);
+      middle.rotation.z = -0.95 * curl;
+      head.rotation.x = mix(-0.2 * walk - nod - 0.85 * graze + down * Math.sin(time * 7) * 0.035, -0.05 + 0.25 * curl - 1.15 * flat, rest);
+      head.rotation.y = glance(time) * 0.6 * calm;
+      head.rotation.z = -0.35 * curl;
+      legs.step({ walk, trot, run, rest, gait });
     },
   };
 }
@@ -355,7 +451,7 @@ export function owl({ BROWN = '#8d6e58', WING = '#725744', PALE = '#f0e3cd', DAR
 export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', FACE = null, BELLY = PALE, BACK = null, TIP = PALE, EARS = FUR, NOSE = null, tail: tailed = 'bushy', ear = 1, size = 0.62, markerAt = 0.85, build = {} } = {}) {
   const sharp = tailed === 'bushy';
   const root = new THREE.Object3D();
-  const body = bone(root, 0, 0.2, 0, build.body ?? [
+  const body = bone(root, 0, 0.2, 0, trunk(build.body) ?? [
     [ball(0.17, 0.8, 0.95, 1.25), FUR, 0, 0, -0.02],
     [ball(0.11, 0.8, 1, 0.9), BELLY, 0, -0.02, 0.12],
     ...(BACK ? [[ball(0.15, 0.82, 0.9, 1.3), BACK, 0, 0.035, -0.04]] : []),
@@ -364,6 +460,7 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
       [ball(0.04, 0.8, 1.6, 0.9), FUR, s * 0.07, -0.12, 0.14],
     ]),
   ]);
+  const legs = smallLegs(body, build.body, { hip: [0.1, -0.05, -0.08], heel: [0.1, -0.175, -0.13], shoulder: [0.064, 0.02, 0.095] });
   const head = bone(body, 0, 0.17, 0.2, build.head ?? [
     [ball(0.12, 0.9, 0.95, 1.1), FUR, 0, 0, 0.02],
     [ball(0.055), PALE, 0, -0.035, 0.12],
@@ -386,12 +483,21 @@ export function squirrel({ FUR = '#b5652f', PALE = '#f5e6d2', DARK = '#2b1d16', 
     [ball(0.09, 0.7, 0.8, 0.9), TIP, 0, 0.46, 0.04],
   ]);
   return {
-    root, size, markerAt, hop: 0.16, cadence: 1.5,
-    pose({ walk, rest, eat, gait, time }) {
-      const hop = gait % 1;
+    root, body, head, tail, size, markerAt, hop: sharp ? 0.16 : 0.03, cadence: sharp ? 1.5 : 1.35, fur: tailed === null ? 0.03 : 0.018,
+    pose({ walk, rest, eat, gait, time, sleep = 0 }) {
+      const hop = gait % 1, bound = sharp ? 1 : 0, at = TURN * gait;
       // Sits up to eat, with the nut in its paws.
-      body.rotation.x = -0.75 * eat - Math.cos(Math.PI * hop) * 0.28 * walk;
-      body.scale.z = 1 + (Math.sin(Math.PI * hop) * 0.22 - 0.06) * walk;
+      body.rotation.x = -0.75 * eat - Math.cos(Math.PI * hop) * 0.28 * walk * bound + 0.12 * rest * sleep;
+      body.rotation.y = Math.sin(at) * 0.1 * walk * (1 - bound);
+      body.scale.z = 1 + (Math.sin(Math.PI * hop) * 0.22 - 0.06) * walk * bound;
+      legs.forEach(({ side, hind, foot, fore }, i) => {
+        // Squirrels bound; monkeys, pandas and koalas put one foot before the other.
+        const kick = mix(Math.sin(at + i * Math.PI) * 0.75, Math.sin(TURN * hop - 0.35), bound) * walk, reach = mix(Math.sin(at + (1 - i) * Math.PI) * 0.75, -kick, bound) * (bound ? 1 : walk);
+        hind.rotation.x = kick * 0.95 + 0.75 * eat;
+        foot.rotation.x = (kick > 0 ? kick * 0.5 : -kick * 0.85) - 0.02 * eat;
+        fore.rotation.x = reach * 0.9 - eat * (1.15 + Math.sin(time * 9) * 0.08) - 0.35 * rest;
+        fore.rotation.z = -side * 0.4 * eat;
+      });
       body.scale.y = 1 + Math.sin(time * 3.4) * 0.016 * (1 - walk);
       head.rotation.x = mix(eat * (0.75 + Math.sin(time * 16) * 0.06), 0.4, rest);
       head.rotation.y = glance(time * 1.6) * 0.8 * (1 - walk) * (1 - rest) * (1 - eat);
@@ -480,21 +586,32 @@ export function goat({
       ...sweep(s),
     ]),
   ]);
-  const legs = [[-1, 1], [1, 1], [-1, -1], [1, -1]].map(([s, end]) => bone(body, s * 0.13, -0.14, end * 0.25, build.leg?.(end > 0) ?? [
-    [new THREE.CylinderGeometry(0.075, 0.042, 0.42, 5), COAT, 0, -0.21, 0],
-    [new THREE.CylinderGeometry(0.044, 0.05, 0.07, 5), DARK, 0, -0.445, 0],
-  ]));
+  const rear = rearOf(body, -0.06), [middle, head] = snout ? neckOf(neck, [0.2, 1], [0.05, 0.03, 0.08], [0.13, 0.15, 0.05]) : neckOf(neck, [0.94, 0.34], [0.13, 0.03, 0.1], [0.285, 0.08, 0.05]);
+  neck.rotation.order = 'YXZ';
+  neck.userData.fur = (at) => (at.z > (snout ? 0.14 : 0.12) ? 0.4 : 1);
+  const legs = fourLegs(body, rear, {
+    x: 0.13, y: -0.14, z: 0.25, size, sole: -0.48, lift: 0.17,
+    parts: (front) => build.leg?.(front) ?? [[new THREE.CylinderGeometry(0.075, 0.042, 0.42, 5), COAT, 0, -0.21, 0], [new THREE.CylinderGeometry(0.044, 0.05, 0.07, 5), DARK, 0, -0.445, 0]],
+    fore: [[-0.09, -0.01], [-0.25, 0.004], [-0.415, 0.004]], hind: [[-0.09, 0.02], [-0.235, -0.044], [-0.415, -0.012]],
+  });
   return {
-    root, size, markerAt, hop: 0.12, cadence: 1.1,
-    pose({ walk, run, rest, down, gait, time }) {
-      const calm = (1 - walk) * (1 - down) * (1 - rest);
-      const beat = Math.sin(TURN * gait);
-      body.position.y = mix(0.62, 0.27, rest);
-      body.rotation.x = 0.12 * down + beat * mix(0.02, 0.14, run) * walk;
-      body.scale.y = 1 + Math.sin(time * 1.7) * 0.014 * (1 - walk);
-      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.05 + walk * (0.2 + Math.sin(TURN * 2 * gait) * 0.05 - beat * 0.1 * run), 1.35 + Math.sin(time * 6) * 0.06, down);
-      neck.rotation.y = glance(time) * 0.7 * calm + Math.sin(time * 0.7) * 0.16 * down;
-      stepLegs(legs, { walk, run, rest, gait }, 0.55, 1.5);
+    root, size, markerAt, hop: 0, cadence: legs.cadence, fur: snout ? 0.02 : 0.026,
+    pose({ walk, run, rest, down, gait, time, trot = 0, sleep = 0 }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest), at = TURN * gait, beat = Math.sin(at), asleep = rest * sleep, gallop = run * walk;
+      body.position.y = mix(0.62 - 0.05 * down + heave({ walk, trot, run, gait }, 0.9), 0.235, rest);
+      body.rotation.x = mix(0.2 * down + beat * 0.14 * gallop, 0.02, rest);
+      body.rotation.z = 0.04 * rest + beat * 0.025 * walk * (1 - run);
+      body.scale.y = 1 + Math.sin(time * 1.7) * 0.012 * (1 - walk);
+      rear.rotation.x = -Math.cos(at + 0.5) * 0.22 * gallop;
+      rear.rotation.y = beat * 0.05 * walk * (1 - run) + 0.2 * asleep;
+      const nod = Math.sin(at * 2) * 0.035 * walk, graze = down * (1 + Math.sin(time * 0.9) * 0.05), low = snout ? 0.45 : 1;
+      neck.rotation.x = mix(Math.sin(time * 0.8) * 0.03 + walk * 0.2 * low + nod - beat * 0.1 * gallop + 1.3 * low * graze, mix(0.1, 1.05 * low, sleep), rest);
+      neck.rotation.y = glance(time) * 0.35 * calm + Math.sin(time * 0.7) * 0.14 * down + 1.2 * asleep;
+      middle.rotation.x = mix(0.5 * low * graze, 0.08, rest);
+      middle.rotation.z = -0.8 * asleep * low;
+      head.rotation.x = mix(-0.16 * walk * low - nod - (snout ? -0.1 : 0.55) * graze + down * Math.sin(time * 7) * 0.035, mix(-0.05, 0.2, sleep), rest);
+      head.rotation.y = glance(time) * 0.6 * calm;
+      legs.step({ walk, trot, run, rest, gait });
     },
   };
 }

@@ -652,7 +652,8 @@ export function createRenderer(canvas, { onLightning }) {
     undergrowth.group.visible = fineGround;
     grass.closer(on ? trail : null);
     rocks.userData.closer(on);
-    for (const things of [pond, nests]) if (fineGround) things.closer(eyes.x - world.size / 2, eyes.y - world.size / 2); else things.closer();
+    // Dens are few, so they are always smooth from close by.
+    for (const things of [pond, nests]) if (fineGround || (on && things === nests)) things.closer(eyes.x - world.size / 2, eyes.y - world.size / 2); else things.closer();
     if (fineGround) undergrowth.build(world, trail);
     trunks = null;
   }
@@ -731,8 +732,9 @@ export function createRenderer(canvas, { onLightning }) {
     showPerson(half);
     if (fineGround) {
       undergrowth.follow(eyes.x, eyes.y);
-      for (const things of [pond, nests]) things.closer(eyes.x - half, eyes.y - half);
+      pond.closer(eyes.x - half, eyes.y - half);
     }
+    nests.closer(eyes.x - half, eyes.y - half);
     // Moves in steps, so that shadows do not shimmer.
     sun.target.position.set(Math.round(camera.position.x / 2) * 2, 0, Math.round(camera.position.z / 2) * 2);
     sun.target.updateMatrixWorld();
@@ -966,6 +968,7 @@ export function createRenderer(canvas, { onLightning }) {
     uncover();
     if (menu) return drawMenu(progress, time);
     herd.car = walking ? eyes.drive : null;
+    herd.person = walking && !eyes.drive ? { x: eyes.x, y: eyes.y } : null;
     herd.update(world, progress, time, camera, 1 / pixelSize());
     const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
     marker.visible = !!spot;
@@ -1124,6 +1127,7 @@ export function createRenderer(canvas, { onLightning }) {
     surfaceHeight,
     trail: tracks.trail,
     trunks: trunksNow,
+    inTheWay: (x, y, from) => herd?.inTheWay(x, y, from) ?? null,
     pathNear: trail.near,
     // Where the camera looks, and which way.
     get centre() { return { x: controls.target.x + world.size / 2, y: controls.target.z + world.size / 2, yaw: Math.atan2(controls.target.x - camera.position.x, camera.position.z - controls.target.z), far: camera.position.distanceTo(controls.target) }; },

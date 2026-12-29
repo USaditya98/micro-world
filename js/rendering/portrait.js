@@ -2,20 +2,18 @@ import * as THREE from 'three';
 import { OrbitControls } from '../../vendor/three/OrbitControls.js';
 import { calm } from '../core/calm.js';
 import { SPECIES } from '../data/species.js';
-import { coat, refine } from './close-up.js';
 import { clean, createIsland } from './diorama.js';
-import { MODELS } from './home-models.js';
-import { NATIVE_MODELS } from './native-models.js';
+import { createOne, roomOf } from './bodies.js';
 import { createPedestal } from './pedestal.js';
 
 // One animal at a time, close up. The herd draws hundreds of simple bodies; here there is
 // time to round them off and to give them fur, feathers and bright eyes.
-const still = { walk: 0, run: 0, fly: 0, rest: 0, down: 0, eat: 0, stalk: 0 };
+const still = { walk: 0, trot: 0, run: 0, fly: 0, rest: 0, down: 0, eat: 0, stalk: 0 };
 // What an animal can be shown doing. The poses are those of the living world.
 export const ACTIONS = {
   stand: { name: 'Stand', does: {} },
   walk: { name: 'Walk', does: { walk: 1 }, pace: 1.5 },
-  run: { name: 'Run', does: { walk: 1, run: 1 }, pace: 3.4 },
+  run: { name: 'Run', does: { walk: 1, trot: 1, run: 1 }, pace: 3.4 },
   fly: { name: 'Fly', does: { fly: 1 }, pace: 0 },
   eat: { name: 'Eat', does: { down: 1, eat: 1 } },
   rest: { name: 'Rest', does: { rest: 1 } },
@@ -97,33 +95,23 @@ export function createPortrait(canvas, onTurn = () => {}) {
     leaveHabitat();
     if (shown) {
       scene.remove(shown.stand);
-      shown.stand.traverse((node) => { if (node.isMesh) { node.geometry.dispose(); node.material.dispose(); } });
+      shown.one.dispose();
     }
-    const model = (MODELS[id] ?? NATIVE_MODELS[id])();
-    const material = coat(Boolean(SPECIES[id].flies));
-    const nodes = [];
-    model.root.traverse((node) => { if (node.userData.geometry) nodes.push(node); });
-    for (const node of nodes) {
-      const mesh = new THREE.Mesh(refine(node.userData.geometry), material);
-      mesh.castShadow = mesh.receiveShadow = true;
-      node.add(mesh);
-    }
+    const one = createOne(id, { detail: 2, layers: 10, receive: true }), { model } = one.body;
     Object.assign(does, still);
     action = 'stand';
     gait = 0;
-    model.pose({ ...does, gait, antlered: 1, time: 0 });
     // Every animal fills the picture, however small it is.
     const stand = new THREE.Group();
-    stand.add(model.root);
-    stand.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(stand), size = box.getSize(new THREE.Vector3());
+    stand.add(one.group);
+    const box = roomOf(one.body), size = box.getSize(new THREE.Vector3());
     const scale = 2.05 / Math.max(size.y, size.z * 0.85, size.x);
     stand.scale.setScalar(scale);
     const centre = box.getCenter(new THREE.Vector3());
     // Perched birds are made to sit above their feet.
-    model.root.position.set(0, -box.min.y, -centre.z);
+    one.group.position.set(0, -box.min.y, -centre.z);
     scene.add(stand);
-    shown = { model, stand, scale, high: size.y * scale };
+    shown = { one, model, stand, scale, lift: -box.min.y, high: size.y * scale };
     if (pedestal) { scene.remove(pedestal); clean(pedestal); }
     pedestal = createPedestal(colour);
     scene.add(pedestal);
@@ -162,11 +150,11 @@ export function createPortrait(canvas, onTurn = () => {}) {
     if (!shown) return;
     const { does: goal, pace = 0 } = ACTIONS[action];
     for (const part of Object.keys(does)) does[part] += ((goal[part] ?? 0) - does[part]) * (1 - Math.exp(-dt * 6));
-    const { model } = shown;
+    const { model, one } = shown;
     gait += dt * pace * model.cadence * (1 - does.run * 0.25) * 0.75;
-    model.pose({ ...does, gait, antlered: 1, time: now / 1000 });
-    model.root.position.y = shown.lift ?? (shown.lift = model.root.position.y);
-    model.root.position.y += (Math.sin(Math.PI * (gait % 1)) * model.hop * (1 + does.run * 0.8) * does.walk + does.fly * (0.6 + Math.sin(now / 420) * 0.04)) * model.size;
+    // It blinks now and then.
+    one.pose({ ...does, gait, time: now / 1000 }, (now / 4700) % 1 > 0.975 ? 1 : 0);
+    one.group.position.y = shown.lift + (Math.sin(Math.PI * (gait % 1)) * model.hop * (1 + does.run * 0.8) * does.walk + does.fly * (0.6 + Math.sin(now / 420) * 0.04)) * model.size;
     // Open wings need more room.
     shown.stand.scale.setScalar(shown.scale * (1 - 0.42 * does.fly));
     if (ahead) {

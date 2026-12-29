@@ -12,8 +12,8 @@ export const WALKER = {
   carRoom: 2,
   // They look up from this much further off.
   watches: 3, watchesLow: 1,
-  // The largest animals let people come closer, by this much.
-  bold: 2, boldFrom: 3,
+  // Nobody minds a person further off than this. How each kind takes them is in tempers.js.
+  minds: 12,
   // How far off an animal can be observed.
   observes: 22,
   // Through binoculars it is further. The width of their view, in degrees: usual, least, most.

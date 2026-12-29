@@ -29,7 +29,7 @@ export const NATIVE_MODELS = {
   asian_elephant: () => beast({ COAT: '#837d7b', DARK: '#5f5a58', size: 1.75, markerAt: 2.2, stout: 1.28, leg: 0.5, neck: 0.12, up: 0.5, headSize: 1.3, trunk: 0.72, tusks: 0.26, ears: 0.17, muzzle: 0.5 }),
   gaur: () => beast({ COAT: '#3a2a22', PALE: '#a08a72', DARK: '#231c18', HORN: '#c8bd84', horns: 'curved', socks: '#d9cba8', shoulder: 0.5, stout: 1.12, leg: 0.58, neck: 0.3, up: 0.2, headSize: 0.92, ears: 0.1, size: 1.32, markerAt: 2 }),
   leopard: () => cat({ COAT: '#dcb676', PALE: '#fbf0dc', DARK: '#2a1f18', spots: '#4a3421', solid: true, size: 1.02, markerAt: 1.15, longer: 1.02, long: 1.15 }),
-  sloth_bear: () => beast({ COAT: '#211c1b', PALE: '#b5a692', DARK: '#15110f', tailed: false, chest: '#e6dcc2', beard: '#1b1716', shoulder: 0.25, stout: 1.02, long: 0.82, leg: 0.3, neck: 0.2, up: 0.28, headSize: 0.82, muzzle: 0.95, ears: 0.12, size: 1, markerAt: 1.25 }),
+  sloth_bear: () => beast({ COAT: '#211c1b', PALE: '#b5a692', DARK: '#15110f', tailed: false, paws: true, fur: 0.045, chest: '#e6dcc2', shoulder: 0.25, stout: 1.02, long: 0.82, leg: 0.3, neck: 0.2, up: 0.28, headSize: 0.82, muzzle: 0.95, ears: 0.12, size: 1, markerAt: 1.25 }),
   barking_deer: () => hind({ COAT: '#a55a2c', PALE: '#f0dfc4', DARK: '#2c1d15', HORN: '#8a6d4c', horns: 'spikes', tusks: true, stout: 1.1, size: 0.66, markerAt: 1.35 }),
   nilgiri_langur: () => maned({ FUR: '#211d1e', PALE: '#a87b45', FACE: '#26211e', TIP: '#211d1e', MANE: '#a97c46', full: 0.7, size: 0.98, markerAt: 1.05, ear: 0.4 }),
   macaque: () => maned({ FUR: '#262122', PALE: '#b9b2a4', FACE: '#26211e', TIP: '#262122', MANE: '#cfc8b8', TUFT: '#cfc8b8', size: 0.86, markerAt: 0.95, ear: 0.4 }),
@@ -59,7 +59,7 @@ export const NATIVE_MODELS = {
   martial_eagle: () => eagle({ BROWN: '#4b3f38', WING: '#3a312c', PALE: '#f1ebe0', crest: 0.4, size: 0.72 }),
   lion: () => cat({ COAT: '#cf9d57', PALE: '#efdcb6', DARK: '#4a3021', mane: '#7c4a26', tuft: '#4a3021', size: 1.32, markerAt: 1.35, longer: 1.08, bulk: 1.1 }),
   african_elephant: () => beast({ COAT: '#8d847c', DARK: '#67605a', size: 1.95, markerAt: 2.45, stout: 1.28, leg: 0.55, neck: 0.12, up: 0.6, headSize: 1.2, trunk: 0.8, tusks: 0.38, ears: 0.27, muzzle: 0.5 }),
-  giraffe: () => beast({ COAT: '#e6c485', PALE: '#efd9ae', DARK: '#4a3727', patches: '#a5622d', size: 1.45, markerAt: 3.5, stout: 0.86, leg: 1.12, long: 0.85, neck: 1.25, up: 1.12, headSize: 0.72, horns: 'knobs', shoulder: 0.1 }),
+  giraffe: () => beast({ COAT: '#e6c485', PALE: '#efd9ae', DARK: '#4a3727', patches: '#a5622d', size: 1.45, markerAt: 3.5, stout: 0.86, leg: 1.12, long: 0.85, neck: 1.25, up: 1.12, headSize: 0.72, horns: 'knobs', shoulder: 0.1, browses: true }),
   // Amazon Rainforest
   agouti: () => hare({ FUR: '#8a4f2a', PALE: '#b5794a', PINK: '#a86f5a', ear: 0.32, size: 0.6 }),
   brocket: () => hind({ COAT: '#a34a26', PALE: '#d9a57c', DARK: '#2e1c16', HORN: '#8b735a', horns: 'spikes', size: 0.8, markerAt: 1.65 }),

@@ -3,11 +3,9 @@ import { createRng } from '../core/rng.js';
 import { BIOMES } from '../data/biomes.js';
 import { DIORAMAS } from '../data/dioramas.js';
 import { SPECIES } from '../data/species.js';
-import { MODELS } from './home-models.js';
-import { NATIVE_MODELS } from './native-models.js';
+import { createOne, roomOf } from './bodies.js';
 import { sampleTree } from './trees.js';
 
-const still = { walk: 0, run: 0, fly: 0, rest: 0, down: 0, eat: 0, stalk: 0 };
 const solid = (more) => new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1, vertexColors: true, ...more });
 const smooth = (t) => { const v = Math.min(1, Math.max(0, t)); return v * v * (3 - 2 * v); };
 
@@ -157,26 +155,17 @@ export function createIsland(id, cast = null) {
   addWater();
   addTrees();
   const animals = theme.animals.map(([kind, x, z, turn, size, level = null, soars = false]) => {
-    const model = (MODELS[kind] ?? NATIVE_MODELS[kind])(), coat = solid();
-    const nodes = [];
-    model.root.traverse((node) => { if (node.userData.geometry) nodes.push(node); });
-    for (const node of nodes) {
-      const mesh = new THREE.Mesh(node.userData.geometry, coat);
-      mesh.castShadow = mesh.receiveShadow = true;
-      node.add(mesh);
-    }
+    const one = createOne(kind, { detail: 1, receive: true }), root = one.group;
     if (cast) {
       // Sizes of a cast are its longest side.
-      model.pose({ ...still, gait: 0, antlered: 1, time: 0 });
-      model.root.updateMatrixWorld(true);
-      const side = new THREE.Box3().setFromObject(model.root).getSize(new THREE.Vector3());
-      model.root.scale.multiplyScalar(size / Math.max(side.x, side.y, side.z));
-    } else model.root.scale.setScalar(model.size * size);
-    model.root.position.set(x, level ?? height(x, z), z);
-    model.root.rotation.y = turn;
-    model.pose({ ...still, gait: 0, antlered: 1, time: x * 9 });
-    group.add(model.root);
-    return { model, soars, home: model.root.position.clone(), phase: rng.next() * 20 };
+      const side = roomOf(one.body).getSize(new THREE.Vector3());
+      root.scale.setScalar(size / Math.max(side.x, side.y, side.z));
+    } else root.scale.setScalar(one.body.model.size * size);
+    root.position.set(x, level ?? height(x, z), z);
+    root.rotation.y = turn;
+    one.pose({ time: x * 9 });
+    group.add(root);
+    return { one, soars, home: root.position.clone(), phase: rng.next() * 20 };
   });
 
   function addWater() {
@@ -249,18 +238,18 @@ export function createIsland(id, cast = null) {
     update(time) {
       uniforms.time.value = time;
       for (const act of moving) act(time);
-      for (const { model, phase, soars, home } of animals) {
+      for (const { one, phase, soars, home } of animals) {
         if (soars) {
           // Birds of prey circle above the land.
           const turn = time * 0.32 + phase;
-          model.root.position.set(Math.cos(turn) * radius * 0.5, 1.9 + Math.sin(time * 0.5 + phase) * 0.12, Math.sin(turn) * radius * 0.42 + home.z * 0.3);
-          model.root.rotation.y = -turn;
-          model.pose({ ...still, fly: 1, gait: time * 0.4, antlered: 1, time: time + phase });
+          one.group.position.set(Math.cos(turn) * radius * 0.5, 1.9 + Math.sin(time * 0.5 + phase) * 0.12, Math.sin(turn) * radius * 0.42 + home.z * 0.3);
+          one.group.rotation.y = -turn;
+          one.pose({ fly: 1, gait: time * 0.4, time: time + phase });
           continue;
         }
         // Now and then they graze.
         const down = smooth(Math.sin(time * 0.35 + phase) * 2.2 - 0.9);
-        model.pose({ ...still, down, eat: down, gait: 0, antlered: 1, time: time + phase });
+        one.pose({ down, eat: down, time: time + phase });
       }
     },
   };

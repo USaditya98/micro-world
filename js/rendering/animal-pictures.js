@@ -1,10 +1,7 @@
 import * as THREE from 'three';
-import { MODELS } from './home-models.js';
-import { NATIVE_MODELS } from './native-models.js';
+import { createOne, roomOf } from './bodies.js';
 import { fishShape } from './fish.js';
 import { sampleTree } from './trees.js';
-
-const still = { walk: 0, run: 0, fly: 0, rest: 0, down: 0, eat: 0, stalk: 0 };
 
 // Small pictures of the animals for the list, drawn from their own models.
 export function createAnimalPictures(size) {
@@ -15,12 +12,14 @@ export function createAnimalPictures(size) {
   sun.position.set(2.5, 4, 3);
   scene.add(sun, new THREE.HemisphereLight('#eaf4f6', '#8a7a5c', 1.7));
   const coat = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 });
+  // One of each kind of coat is kept, so that its shader is made only once.
+  const coats = new Map();
   const box = new THREE.Box3(), side = new THREE.Vector3(), centre = new THREE.Vector3();
   // From a little above, with the whole of it in view.
-  function picture(root, close) {
+  function picture(root, close, room = null) {
     scene.add(root);
     root.updateMatrixWorld(true);
-    box.setFromObject(root).getSize(side);
+    (room ? box.copy(room).applyMatrix4(root.matrixWorld) : box.setFromObject(root)).getSize(side);
     box.getCenter(centre);
     const far = Math.max(side.y, Math.hypot(side.x, side.z) * 0.86) * close;
     camera.position.set(centre.x, centre.y + far * 0.16, centre.z + far);
@@ -48,15 +47,15 @@ export function createAnimalPictures(size) {
       return taken;
     },
     take(id) {
-      const model = (MODELS[id] ?? NATIVE_MODELS[id])(), nodes = [];
-      model.root.traverse((node) => { if (node.userData.geometry) nodes.push(node); });
-      for (const node of nodes) node.add(new THREE.Mesh(node.userData.geometry, coat));
-      model.pose({ ...still, gait: 0, antlered: 1, time: 0 });
-      model.root.rotation.y = 0.72;
-      return picture(model.root, 2.75);
+      const one = createOne(id, { detail: 1 }), room = roomOf(one.body);
+      one.group.rotation.y = 0.72;
+      const taken = picture(one.group, 2.6, room);
+      if (coats.has(one.body.coat)) one.dispose(); else coats.set(one.body.coat, one);
+      return taken;
     },
     dispose() {
       coat.dispose();
+      for (const one of coats.values()) one.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
     },

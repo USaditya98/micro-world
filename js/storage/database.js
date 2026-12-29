@@ -1,4 +1,5 @@
 import { migrate } from '../world/migrate.js';
+import { mendFeats } from '../core/achievements.js';
 import { isValidWorld } from '../world/validate.js';
 
 const DB_NAME = 'micro-world';
@@ -26,7 +27,9 @@ function open() {
 function openSave(record) {
   try {
     const world = migrate(record.world);
-    return isValidWorld(world) ? world : null;
+    if (!isValidWorld(world)) return null;
+    mendFeats(world);
+    return world;
   } catch (error) {
     console.error('Skipping an unreadable save', error);
     return null;
@@ -83,6 +86,14 @@ export async function loadJournal() {
   return finished(db.transaction(STORE).objectStore(STORE).get(JOURNAL));
 }
 export const saveJournal = (pages) => write((saves) => saves.put(pages, JOURNAL));
+
+// So are the achievements.
+const ACHIEVEMENTS = 'achievements';
+export async function loadAchievements() {
+  const db = await open();
+  return finished(db.transaction(STORE).objectStore(STORE).get(ACHIEVEMENTS));
+}
+export const saveAchievements = (record) => write((saves) => saves.put(structuredClone(record), ACHIEVEMENTS));
 
 // Named copies, newest first.
 export async function listCopies() {

@@ -13,6 +13,7 @@ const HINTS = [
   { id: 'look', text: isTouch ? 'Drag to look around, and pinch to zoom in.' : 'Drag to look around, and scroll to zoom in.', when: () => true },
   { id: 'select', text: 'Click an animal to see how it is doing.', when: () => true, done: (s) => s.selected },
   { id: 'follow', text: 'Use the target button on the card to follow this animal with the camera.', when: (s) => s.selected && !s.following, done: (s) => s.following },
+  { id: 'life', text: 'The feather on the card gives this animal a name. Its whole life is then written down for you.', when: ({ world, animal }) => animal && !world.story, done: ({ world }) => Boolean(world.story) },
   { id: 'fog', text: 'Fog gathers on clear, still nights and lifts as the morning warms.', when: ({ world }) => world.weather.fog > 0.4 && world.clock.hour >= 5 && world.clock.hour <= 9 },
   { id: 'slow', text: 'Pick 0.25× or 0.5× to watch a hunt or a storm in slow motion.', when: ({ world }) => world.speed >= 1 && world.organisms.some((o) => o.alive && o.state === 'hunt'), done: ({ world }) => world.speed < 1 },
   { id: 'ground', text: 'Click the ground, a tree or a lake to see its soil, health or water.', when: ({ world }) => world.clock.tick > 30, done: (s) => s.ground },

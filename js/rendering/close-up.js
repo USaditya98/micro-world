@@ -1,8 +1,6 @@
 import * as THREE from 'three';
-import { inWeather } from './wet.js';
 
-// What makes simple bodies look real from close by: they are rounded off, and get fur,
-// feathers and bright eyes. Used for portraits, and for whoever stands near someone on foot.
+// What makes simple shapes look real from close by: they are rounded off.
 // One number for a place, exact to a fifth of a millimetre, within 13 units of the middle.
 const key = (x, y, z) => ((Math.round(x * 5000) + 65536) * 131072 + Math.round(y * 5000) + 65536) * 131072 + Math.round(z * 5000) + 65536;
 // Which corners are at the same place: a number for each corner, and how many places there are.
@@ -135,41 +133,4 @@ function shiny(at, paint) {
     const { low, high, light, count } = pieces.get(root(id));
     return Math.max(...high.map((value, k) => value - low[k])) < 0.075 && light / count < 0.25 ? 1 : 0;
   });
-}
-
-// Hair: fine streaks that lie along the body, and a soft bright edge against the light.
-// weather: whether it stands in the living world, with its clouds and fog.
-export function coat(feathered, weather = false) {
-  const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.86 });
-  if (weather) inWeather(material);
-  const air = weather ? material.onBeforeCompile : null;
-  material.onBeforeCompile = (shader) => {
-    air?.(shader);
-    shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute float shine;\nvarying float vShine;\nvarying vec3 vSpot;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvShine = shine;\nvSpot = position;');
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>
-        varying float vShine;
-        varying vec3 vSpot;
-        ${SOFT_NOISE}
-        float hair(vec3 p) { return ${feathered
-    ? 'soft(p * vec3(60.0, 60.0, 26.0)) * 0.5 + soft(p * vec3(150.0, 150.0, 60.0)) * 0.5'
-    : 'soft(p * vec3(130.0, 90.0, 24.0)) * 0.55 + soft(p * vec3(260.0, 180.0, 46.0)) * 0.45'}; }`)
-      .replace('#include <color_fragment>', `#include <color_fragment>
-        // Single hairs only show from close by. Further off they would flicker.
-        float fineness = 1.0 - smoothstep(0.004, 0.016, fwidth(vSpot.x) + fwidth(vSpot.y) + fwidth(vSpot.z));
-        float strand = mix(0.5, hair(vSpot), fineness);
-        float patchy = soft(vSpot * 9.0);
-        diffuseColor.rgb *= mix(mix(0.72, 1.24, strand) * mix(0.9, 1.08, patchy), 1.0, vShine);`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.12, vShine);')
-      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-        vec3 slope = vec3(dFdx(strand), dFdy(strand), 0.0);
-        normal = normalize(normal - slope * 0.55 * (1.0 - vShine));`)
-      .replace('#include <opaque_fragment>', `float edge = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 3.0);
-        outgoingLight += diffuseColor.rgb * edge * 0.45 * (1.0 - vShine);
-        #include <opaque_fragment>`);
-  };
-  material.customProgramCacheKey = () => `portrait-${feathered}-${weather}`;
-  return material;
 }

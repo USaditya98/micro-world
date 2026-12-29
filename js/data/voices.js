@@ -1,3 +1,4 @@
+import { temperOf } from './tempers.js';
 import { CALLS, VOICES } from './walker.js';
 
 // Calls that are only heard in Explore Animals: [start, length, from, to] in seconds and hertz.
@@ -28,6 +29,12 @@ const MORE = {
   chirp: { name: 'High chirps above the noise of the stream', notes: [0, 1, 2, 3].map((i) => [i * 0.2, 0.08, 2700, 3000]) },
   bray: { name: 'A quick, barking call', notes: [0, 1, 2].flatMap((i) => [[i * 0.42, 0.14, 520, 760], [i * 0.42 + 0.17, 0.17, 420, 310]]) },
 };
+// What is heard when an animal warns someone: see tempers.js.
+const LOW_GROWL = [[0, 0.5, 96, 78], [0.45, 0.95, 88, 64], [1.4, 0.5, 74, 52]];
+const SNORT = [[0, 0.12, 210, 110], [0.26, 0.2, 180, 92]];
+const WARNED = { ears: CALLS.elephant.notes, horns: SNORT, growl: LOW_GROWL, huff: MORE.huff.notes, hood: MORE.growl.notes, hiss: MORE.hiss.notes };
+export const warningOf = (id) => WARNED[temperOf(id).warns] ?? null;
+
 const NAMES = {
   owl: 'A soft hoot', eagle: 'A high scream', duck: 'A quack', goose: 'A honk', wolf: 'A long howl', fox: 'Quick yaps',
   goat: 'A bleat', cat: 'A roar', chatter: 'Fast chatter', elephant: 'A trumpet call',

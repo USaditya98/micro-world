@@ -25,5 +25,5 @@ test('a quality sets every part, and a part by itself makes a mix of your own', 
 
 test('the new files work offline', () => {
   const worker = readFileSync(new URL('../service-worker.js', import.meta.url), 'utf8');
-  for (const file of ['js/core/graphics.js', 'js/ui/graphics-settings.js', 'js/rendering/lighter.js', 'js/rendering/small-bodies.js']) assert.ok(worker.includes(`'${file}'`), file);
+  for (const file of ['js/core/graphics.js', 'js/ui/graphics-settings.js', 'js/rendering/bodies.js', 'js/rendering/skin.js', 'js/rendering/coats.js', 'js/rendering/legs.js', 'js/rendering/small-bodies.js']) assert.ok(worker.includes(`'${file}'`), file);
 });

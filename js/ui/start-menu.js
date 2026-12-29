@@ -29,7 +29,7 @@ const SOUNDS = [['music', 'Music'], ['weather', 'Nature sounds']];
 
 // The start screen. summary() describes the player's current world, or returns
 // null when there is none. Nothing is replaced until the player confirms it.
-export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, mine, onExplore, tutorial, onLesson }) {
+export function createStartMenu({ root, hints, timeSettings, veil, sound, summary, onContinue, onCreate, onKeepCopy, onShow, mine, onExplore, onAchievements, medals, tutorial, onLesson }) {
   const title = el('h1', { className: 'wordmark' });
   title.setAttribute('aria-label', 'MICRO WORLD');
   let letter = 0;
@@ -90,6 +90,7 @@ export function createStartMenu({ root, hints, timeSettings, veil, sound, summar
       button('New Game', () => (summary() ? confirmReplace(home, () => chooseMode(home, create)) : chooseMode(home, create)), { icon: 'sprig' }),
       button('Tutorial', lessons, { hint: learnt(), icon: 'book' }),
       button('Explore Animals', onExplore, { hint: 'Every species up close in 3D, with facts', icon: 'paw' }),
+      button('Achievements', onAchievements, { hint: medals(), icon: 'medal' }),
       button('Settings', settings, { icon: 'gear' }),
     ];
     if (problem) content.push(text(problem, 'menu-problem'));

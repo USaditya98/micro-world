@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { ball, bone, canine, cone, deer, duck, glance, goat, loft, mix, owl, rabbit, squirrel, stepLegs, TURN } from './models.js';
+import { ball, bone, canine, cone, deer, drawn, duck, fourLegs, glance, goat, horned, loft, mix, neckOf, owl, rabbit, rearOf, squirrel, TURN } from './models.js';
+import { FOLDS, LYING } from './legs.js';
 import { dog, eyes, furOf, hoofed, pair, shoulder, taller } from './home-models.js';
 
 // Bodies for the animals of the real world biomes: one skin over a spine, like those of the
 // home forest, with the colours, markings and proportions of each species.
 // Rings are [y, z, half width, half height], in the space of the bone they hang on.
 
-const LEGS = [[-1, 1], [1, 1], [-1, -1], [1, -1]];
 // A colour made darker, or lighter above 1.
 export const tone = (hex, by) => `#${new THREE.Color(hex).multiplyScalar(by).getHexString()}`;
 const sized = (rings, wide, high = wide) => rings.map(([y, z, w, h]) => [y, z, w * wide, h * high]);
@@ -46,8 +46,12 @@ const MARKS = {
   spots: (at, along) => cells(around(at) * 15, along * 15)[0] < 0.27,
   patches: (at, along) => { const [a, b] = cells(around(at) * 9, along * 8); return b - a > 0.17; },
 };
-const marked = (paint, kind, colour, where = () => true, along = (at) => at.z) => (kind
-  ? (at, facing) => (where(at, facing) && MARKS[kind](at, along(at)) ? colour : paint(at, facing)) : paint);
+const marked = (paint, kind, colour, where = () => true, along = (at) => at.z) => {
+  if (!kind) return paint;
+  const marks = (at, facing) => where(at, facing) && MARKS[kind](at, along(at));
+  // The two are also told apart, so that a skin can give the markings an edge: see skin.js.
+  return Object.assign((at, facing) => (marks(at, facing) ? colour : paint(at, facing)), { base: paint, marks, ink: colour });
+};
 
 export function hound({ COAT, PALE = '#fbeedd', DARK = '#33241f', LEG = '#33241f', TIPS = DARK, TAIL, ear = 1, muzzle = 0.26, longer = 1, brush = 1, saddle = null, size = 0.8, markerAt = 1.15, iris = '#c98a35', heavy = 1 }) {
   return dog({
@@ -70,20 +74,23 @@ export function cat({ COAT, PALE = '#fbeedd', DARK = '#2b2019', NOSE = '#b9756c'
     build: {
       body: [[loft(dense(sized([[0.03, -0.44, 0.04, 0.05], [0.025, -0.38, 0.105, 0.125], [0.005, -0.26, 0.142, 0.168], [-0.01, -0.1, 0.132, 0.152], [-0.015, 0.07, 0.14, 0.168], [0.005, 0.2, 0.15, 0.182], [0.05, 0.31, 0.13, 0.16], [0.11, 0.4, 0.105, 0.122], [0.17, 0.46, 0.08, 0.088]], bulk), many), sides), skin, 0, 0, 0]],
       head: [
-        [loft(dense([[0.03, -0.12, 0.065, 0.065], [0.045, -0.055, 0.125, 0.115], [0.043, 0.03, 0.14, 0.122], [0.022, 0.1, 0.115, 0.096], [0, 0.15, 0.076, 0.068], [-0.014, 0.19, 0.056, 0.052], [-0.018, 0.212, 0.03, 0.03]], many), sides),
-          marked((at, facing) => (facing.y < -0.35 || at.y < -0.028 || (at.z > 0.15 && at.y < 0) ? PALE : kind && Math.abs(Math.abs(at.x) - 0.055) < 0.022 && at.z > 0.09 && at.y > 0.075 ? PALE : at.z > 0.17 ? tone(COAT, 0.9) : COAT), stripes ? 'tiger' : kind && 'spots', ink, (at, facing) => at.z < 0.08 && facing.y > -0.2), 0, 0, 0],
+        [loft(dense([[0.03, -0.12, 0.065, 0.065], [0.042, -0.055, 0.12, 0.108], [0.038, 0.025, 0.133, 0.11], [0.02, 0.095, 0.108, 0.088], [0.004, 0.145, 0.077, 0.068], [-0.008, 0.195, 0.062, 0.054], [-0.013, 0.225, 0.036, 0.036]], many), sides),
+          marked((at, facing) => (facing.y < -0.35 || at.y < -0.028 || (at.z > 0.15 && at.y < 0) ? PALE : kind && Math.abs(Math.abs(at.x) - 0.055) < 0.018 && at.z > 0.09 && at.y > 0.072 && at.y < 0.1 ? PALE : at.z > 0.17 ? tone(COAT, 0.9) : COAT), stripes ? 'tiger' : kind && 'spots', ink, (at, facing) => at.z < 0.08 && facing.y > -0.2), 0, 0, 0],
         // Cheek pads, chin and nose.
         ...pair((s) => [
-          [ball(0.044, 0.95, 0.8, 0.85), PALE, s * 0.03, -0.04, 0.186],
+          [ball(0.04, 0.95, 0.78, 0.95), PALE, s * 0.029, -0.034, 0.2],
+          drawn([[0, -0.018, 0.236], [s * 0.004, -0.05, 0.226], [s * 0.026, -0.064, 0.214], [s * 0.05, -0.054, 0.186], [s * 0.066, -0.036, 0.15]], '#2a1712'),
           ...(ear > 0.5 ? [[ball(0.05 * ear, 1, 1.05, 0.42), COAT, s * 0.105, 0.15, -0.015], [ball(0.034 * ear, 1, 1, 0.42), tone(PALE, 0.8), s * 0.104, 0.147, 0.004], [ball(0.042 * ear, 1, 0.5, 0.4), DARK, s * 0.11, 0.178, -0.022]] : []),
           ...(kind ? [[ball(0.012, 0.5, 0.35, 1), DARK, s * 0.05, 0.035, 0.158]] : []),
         ]),
-        [ball(0.03, 1, 0.8, 0.9), PALE, 0, -0.072, 0.165],
-        [ball(0.021, 1.25, 0.8, 0.8), NOSE, 0, -0.006, 0.214],
-        ...eyes(0.076, 0.052, 0.117, 0.021, '#15100d', IRIS),
+        [ball(0.03, 1.05, 0.8, 1), PALE, 0, -0.066, 0.18],
+        [ball(0.018, 1.3, 0.75, 0.7), NOSE, 0, 0, 0.236],
+        ...eyes(0.066, 0.053, 0.115, 0.022, '#15100d', IRIS),
         ...(mane ? [
-          [loft([[0.05, -0.25, 0.1, 0.12], [0.03, -0.17, 0.21, 0.23], [0.02, -0.07, 0.235, 0.25], [0.03, 0.01, 0.19, 0.2], [0.04, 0.045, 0.13, 0.13]], 12), (at) => (at.z < -0.12 ? tone(mane, 0.62) : mane), 0, 0, 0],
-          [loft([[-0.06, 0.03, 0.13, 0.12], [-0.17, 0, 0.17, 0.16], [-0.28, -0.04, 0.14, 0.13], [-0.36, -0.07, 0.05, 0.05]], 9), tone(mane, 0.72), 0, 0, 0],
+          [loft([[0.03, -0.27, 0.1, 0.12], [0.01, -0.19, 0.18, 0.2], [0, -0.1, 0.19, 0.205], [0.01, -0.035, 0.15, 0.16], [0.02, 0, 0.1, 0.1]], 12), (at) => (at.z < -0.12 ? tone(mane, 0.62) : mane), 0, 0, 0, { fur: 2.5 }],
+          [loft([[-0.08, 0, 0.11, 0.1], [-0.18, -0.03, 0.14, 0.13], [-0.27, -0.06, 0.11, 0.1], [-0.33, -0.09, 0.04, 0.04]], 9), tone(mane, 0.72), 0, 0, 0, { fur: 2.5 }],
+          ...locks([[0.012, -0.002, 0.128, 0.132, 26, 0.13, 0.05], [0.006, -0.05, 0.16, 0.165, 28, 0.14, 0.058], [0, -0.11, 0.178, 0.19, 28, 0.15, 0.062], [0, -0.18, 0.172, 0.19, 24, 0.17, 0.062], [-0.01, -0.235, 0.145, 0.165, 20, 0.17, 0.066, -0.5], [-0.02, -0.275, 0.105, 0.125, 16, 0.16, 0.066, -0.8]], mane),
+          ...[-0.1, -0.2, -0.28].flatMap((y, i) => pair((s) => [-1, 0, 1].map((k) => lock([s * (0.04 + 0.035 * i * (i < 2 ? 1 : 0.4)) + k * 0.03, y, 0.07 - i * 0.05 - Math.abs(k) * 0.03], [k * 0.3 + s * 0.25, -1, 0.15], 0.13, 0.045, tone(mane, 0.62 + ((k + i + 4) % 3) * 0.1))))),
         ] : []),
       ],
       tail: [
@@ -95,6 +102,20 @@ export function cat({ COAT, PALE = '#fbeedd', DARK = '#2b2019', NOSE = '#b9756c'
     },
   });
 }
+
+// A lock of long hair: from a place, one way, so long and so wide.
+export function lock([x, y, z], way, long, wide, colour) {
+  const shape = loft([[0, -long * 0.25, wide * 0.5, 0.012], [0.004, 0, wide * 0.95, 0.016], [0.004, long * 0.35, wide * 0.8, 0.013], [-0.004, long * 0.7, wide * 0.45, 0.008], [-0.02, long, 0.004, 0.003]], 7);
+  const turn = new THREE.Matrix4().lookAt(new THREE.Vector3(...way), new THREE.Vector3(), new THREE.Vector3(0, 1, 0.01));
+  shape.applyMatrix4(turn);
+  return [shape, colour, x, y, z, { sheet: true, fur: 1.6 }];
+}
+// Rings of locks around a neck, that point outwards and back: [y, z, half width, half height, how many, how long, how wide].
+// spread: how far they stand off.
+export const locks = (rings, colour) => rings.flatMap(([y, z, w, h, many, long, wide, spread = 1], ring) => Array.from({ length: many }, (_, i) => {
+  const wild = rough(i * 1.7, ring + 3), turn = ((i + (ring % 2) * 0.5) / many) * Math.PI * 2 + (wild - 0.5) * 0.2, out = Math.cos(turn), up = Math.sin(turn);
+  return lock([out * w, y + up * h, z], [out * 0.2 * spread, up * 0.16 * spread - 0.42, -0.85 + (wild - 0.5) * 0.35], long * (0.75 + wild * 0.5), wide * 1.3, tone(colour, 0.78 + rough(ring + 9, i * 2.3) * 0.34 - ring * 0.05));
+}));
 
 // Deer, gazelles and zebras.
 export function hind({ COAT, PALE = '#efdcc0', DARK = '#2e211b', SIDE = null, stout = 1, mane = null, stripes = null, tusks = false, LOW = null, ...options }) {
@@ -118,8 +139,9 @@ export function hind({ COAT, PALE = '#efdcc0', DARK = '#2e211b', SIDE = null, st
           ? [[0.46, 0.04, 0.045, 0.05], [0.465, 0.11, 0.078, 0.092], [0.445, 0.19, 0.074, 0.088], [0.405, 0.29, 0.054, 0.064], [0.37, 0.38, 0.046, 0.052], [0.352, 0.43, 0.048, 0.048], [0.345, 0.455, 0.03, 0.03]]
           : [[0.46, 0.05, 0.045, 0.045], [0.46, 0.11, 0.077, 0.08], [0.45, 0.19, 0.075, 0.075], [0.425, 0.27, 0.052, 0.055], [0.4, 0.35, 0.041, 0.043], [0.39, 0.4, 0.028, 0.03]], many), sides),
           ink((at, facing) => (at.z > (horse ? 0.39 : 0.35) ? muzzle : facing.y < -0.35 ? PALE : !horse && facing.y > 0.7 ? tone(COAT, 0.8) : COAT), (at) => at.z < 0.37, (at) => at.z * 1.15 + at.y * 0.5), 0, 0, 0],
-        ...(horse ? pair((s) => [[ball(0.012), '#0e0b0a', s * 0.022, 0.365, 0.448]]) : [[ball(0.028, 1.1, 0.9, 0.8), DARK, 0, 0.4, 0.405]]),
-        ...eyes(0.069, 0.472, 0.185, 0.02, '#1a120e'),
+        ...(horse ? pair((s) => [[ball(0.012), '#0e0b0a', s * 0.022, 0.365, 0.448]]) : [[ball(0.022, 1.15, 0.9, 0.7), DARK, 0, 0.4, 0.405]]),
+        ...pair((s) => [drawn(horse ? [[0, 0.31, 0.45], [s * 0.03, 0.315, 0.42], [s * 0.04, 0.33, 0.37]] : [[0, 0.366, 0.4], [s * 0.022, 0.37, 0.37], [s * 0.034, 0.378, 0.32]], '#17100d', 0.003)]),
+        ...eyes(0.069, 0.472, 0.185, 0.021, '#120c0a'),
         ...pair((s) => (horse
           ? [[ball(0.06, 0.55, 1.35, 0.4).rotateZ(-s * 0.22), COAT, s * 0.062, 0.58, 0.075], [ball(0.042, 0.5, 1.3, 0.3).rotateZ(-s * 0.22), DARK, s * 0.064, 0.578, 0.093]]
           : [[ball(0.1, 1.15, 0.5, 0.3).rotateZ(s * 0.35), COAT, s * 0.155, 0.51, 0.09], [ball(0.07, 1.15, 0.45, 0.25).rotateZ(s * 0.35), PALE, s * 0.158, 0.508, 0.108]])),
@@ -160,8 +182,9 @@ export function climber({ COAT, SHADE, DARK = '#3a332d', saddle = null, ruff = n
         [loft(sized([[-0.07, -0.06, 0.13, 0.19], [0.05, 0, 0.112, 0.155], [0.17, 0.05, 0.088, 0.115], [0.29, 0.1, 0.06, 0.075]], ruff ? 1.25 : 0.88), 10), ruff ?? COAT, 0, 0, 0],
         [loft([[0.31, 0.02, 0.045, 0.045], [0.315, 0.08, 0.083, 0.088], [0.302, 0.16, 0.08, 0.083], [0.277, 0.25, 0.057, 0.062], [0.256, 0.33, 0.047, 0.05], [0.25, 0.375, 0.032, 0.034]], 10),
           (at, facing) => (mask ? (Math.abs(at.x) > 0.045 && at.z > 0.13 && at.y > 0.25 ? DARK : at.z > 0.1 ? mask : COAT) : at.z > 0.32 || facing.y < -0.5 ? SHADE : COAT), 0, 0, 0],
-        [ball(0.022, 1.3, 0.8, 0.8), DARK, 0, 0.262, 0.378],
-        ...(beard ? [[cone(0.036, 0.18, 6).rotateX(Math.PI), tone(SHADE, 0.8), 0, 0.14, 0.27]] : []),
+        [ball(0.018, 1.4, 0.8, 0.8), DARK, 0, 0.262, 0.378],
+        ...pair((s) => [drawn([[0, 0.228, 0.375], [s * 0.028, 0.23, 0.34], [s * 0.042, 0.238, 0.29]], tone(SHADE, 0.35), 0.003)]),
+        ...(beard ? [[loft([[0.235, 0.27, 0.028, 0.032], [0.17, 0.275, 0.023, 0.027], [0.1, 0.27, 0.013, 0.016], [0.05, 0.262, 0.004, 0.005]], 8), tone(SHADE, 0.8), 0, 0, 0, { fur: 1.3 }]] : []),
         ...eyes(0.074, 0.325, 0.16, 0.019, '#1b1410', mask ? null : '#b98a3c'),
         ...pair((s) => [[ball(0.08, 1.2, 0.45, 0.32).rotateZ(-s * 0.15), COAT, s * 0.145, 0.34, 0.07], [ball(0.056, 1.2, 0.4, 0.28).rotateZ(-s * 0.15), SHADE, s * 0.147, 0.34, 0.086]]),
       ],
@@ -183,9 +206,9 @@ export function hare({ FUR, PALE = '#f6ead9', PINK = '#dc9b92', NAPE = null, ...
           (at, facing) => (facing.y < -0.35 || (facing.z > 0.35 && at.y < 0.34) ? PALE : NAPE && at.z > 0.17 && facing.y > 0.2 ? NAPE : facing.y > 0.72 ? back : FUR), 0, 0, 0],
         [ball(0.075), PALE, 0, 0.29, -0.385],
         ...pair((s) => [
-          [ball(0.14, 0.5, 1, 1.2), FUR, s * 0.145, 0.19, -0.16],
-          [loft([[0.045, -0.2, 0.035, 0.035], [0.04, -0.08, 0.042, 0.038], [0.035, 0.05, 0.036, 0.03], [0.03, 0.09, 0.015, 0.015]]), tone(FUR, 1.12), s * 0.145, 0, 0],
-          [loft([[0.27, 0.15, 0.05, 0.06], [0.14, 0.2, 0.036, 0.04], [0.055, 0.22, 0.032, 0.034], [0.026, 0.235, 0.034, 0.044], [0.004, 0.245, 0.02, 0.028]]), FUR, s * 0.078, 0, 0],
+          [ball(0.14, 0.5, 1, 1.2), FUR, s * 0.145, 0.19, -0.16, { limb: 'hind' }],
+          [loft([[0.045, -0.2, 0.035, 0.035], [0.04, -0.08, 0.042, 0.038], [0.035, 0.05, 0.036, 0.03], [0.03, 0.09, 0.015, 0.015]]), tone(FUR, 1.12), s * 0.145, 0, 0, { limb: 'foot' }],
+          [loft([[0.27, 0.15, 0.05, 0.06], [0.14, 0.2, 0.036, 0.04], [0.055, 0.22, 0.032, 0.034], [0.026, 0.235, 0.034, 0.044], [0.004, 0.245, 0.02, 0.028]]), FUR, s * 0.078, 0, 0, { limb: 'fore' }],
         ]),
       ],
       head: [
@@ -232,9 +255,9 @@ export function climberOfTrees({ FUR, PALE = '#f5e6d2', FACE = null, BELLY = PAL
       body: [
         [loft(sized(spine, plump), 10), (at, facing) => (facing.y < -0.3 || (facing.z > 0.4 && at.y < 0.08) ? BELLY : facing.y > (BACK ? 0.25 : 0.72) ? back : FUR), 0, 0, 0],
         ...pair((s) => [
-          [ball(0.088, 0.6, 1, 1.15), BACK && bushy ? back : FUR, s * 0.1, -0.075, -0.09],
-          [loft([[-0.17, -0.13, 0.024, 0.02], [-0.178, -0.05, 0.03, 0.022], [-0.182, 0.02, 0.022, 0.016]]), panda ? BELLY : monkey ? tone(FUR, 0.75) : back, s * 0.1, 0, 0],
-          [loft(sized([[0.02, 0.09, 0.034, 0.04], [-0.08, 0.13, 0.026, 0.029], [-0.155, 0.14, 0.022, 0.024], [-0.178, 0.152, 0.024, 0.032], [-0.196, 0.16, 0.014, 0.02]], koala || panda ? 1.35 : 1)), panda ? BELLY : FUR, s * 0.066, 0, 0],
+          [ball(0.088, 0.6, 1, 1.15), BACK && bushy ? back : FUR, s * 0.1, -0.075, -0.09, { limb: 'hind' }],
+          [loft([[-0.17, -0.13, 0.024, 0.02], [-0.178, -0.05, 0.03, 0.022], [-0.182, 0.02, 0.022, 0.016]]), panda ? BELLY : monkey ? tone(FUR, 0.75) : back, s * 0.1, 0, 0, { limb: 'foot' }],
+          [loft(sized([[0.02, 0.09, 0.034, 0.04], [-0.08, 0.13, 0.026, 0.029], [-0.155, 0.14, 0.022, 0.024], [-0.178, 0.152, 0.024, 0.032], [-0.196, 0.16, 0.014, 0.02]], koala || panda ? 1.35 : 1)), panda ? BELLY : FUR, s * 0.066, 0, 0, { limb: 'fore' }],
         ]),
       ],
       head: [
@@ -347,7 +370,7 @@ export function hopper({ COAT, PALE, DARK = '#2b211c', size, markerAt, ears = 1,
     ...(tuft ? [[ball(0.055, 0.8, 0.8, 1.9), tuft, 0, -0.25, -0.74]] : []),
   ]);
   return {
-    root, size, markerAt, hop: 0.3, cadence: 0.75,
+    root, size, markerAt, hop: 0.3, cadence: 0.75, fur: 0.014,
     pose({ walk, rest, down, gait, time }) {
       const hop = gait % 1, air = Math.sin(Math.PI * hop);
       const lean = mix(0.12, 0.7, Math.max(down, walk * 0.8));
@@ -365,20 +388,21 @@ export function hopper({ COAT, PALE, DARK = '#2b211c', size, markerAt, ears = 1,
 // elephant, a giraffe, a bison, a camel or a tapir.
 export function beast({
   COAT, PALE = COAT, DARK = '#2e2822', size, markerAt, leg = 0.62, stout = 1, long = 1, neck = 0.3, up = 0.35, headSize = 1, muzzle = 1,
-  trunk = 0, tusks = 0, ears = 0.1, hump = null, shoulder = 0, horns = null, HORN = '#d8cdb8', skirt = null, beard = null, patches = null, mane = null, tailTuft = DARK, tailed = true, socks = null, chest = null,
+  trunk = 0, tusks = 0, ears = 0.1, hump = null, shoulder = 0, horns = null, HORN = '#d8cdb8', skirt = null, beard = null, patches = null, mane = null, tailTuft = DARK, tailed = true, socks = null, chest = null, browses = false, paws = false, fur = trunk ? 0 : 0.014,
 }) {
   const root = new THREE.Object3D();
   const g = 0.33 * stout, r = 0.17 * headSize, back = tone(COAT, trunk ? 0.92 : 0.82);
   const plain = (at, facing) => (skirt && hump && at.y > 0.6 * g && Math.abs(at.z) < 0.16 ? hump : facing.y > 0.72 ? back : facing.y < -0.6 && !trunk ? tone(COAT, 1.15) : COAT);
   const skin = marked(plain, patches && 'patches', patches, (at, facing) => facing.y > -0.7);
   const many = patches ? 4 : 1, sides = patches ? 16 : 12;
-  const spine = [[0.18 * g, -0.56 * long, 0.12 * g, 0.16 * g], [0.12 * g, -0.5 * long, 0.5 * g, 0.55 * g], [0.02 * g, -0.34 * long, 0.84 * g, 0.92 * g], [-0.04 * g, -0.08 * long, 0.88 * g, 1.02 * g],
-    [(0.02 + shoulder * 0.55) * g, 0.14 * long, 0.86 * g, (1 + shoulder * 0.75) * g], [(0.12 + shoulder * 0.45) * g, 0.32 * long, 0.68 * g, (0.84 + shoulder * 0.55) * g], [0.2 * g, 0.46 * long, 0.36 * g, 0.45 * g]];
+  const spine = [[0.18 * g, -0.56 * long, 0.12 * g, 0.16 * g], [0.12 * g, -0.5 * long, 0.5 * g, 0.55 * g], [0.02 * g, -0.34 * long, 0.84 * g, 0.92 * g], [(-0.04 + shoulder * 0.2) * g, -0.08 * long, 0.88 * g, (1.02 + shoulder * 0.3) * g],
+    [(0.02 + shoulder * 0.4) * g, 0.14 * long, 0.86 * g, (1 + shoulder * 0.55) * g], [(0.12 + shoulder * 0.32) * g, 0.32 * long, 0.68 * g, (0.84 + shoulder * 0.42) * g], [0.2 * g, 0.46 * long, 0.36 * g, 0.45 * g]];
   const body = bone(root, 0, leg + g * 0.75, 0, [
-    [loft(dense(spine, skirt && hump ? 3 : many), sides), skin, 0, 0, 0],
+    [loft(dense(spine, Math.max(3, many)), sides), skin, 0, 0, 0],
     ...(hump && !skirt ? [[loft([[0.6 * g, -0.27, 0.06, 0.1], [0.98 * g, -0.17, 0.11, 0.17], [1.16 * g, -0.03, 0.115, 0.2], [0.95 * g, 0.12, 0.09, 0.16], [0.6 * g, 0.2, 0.05, 0.09]], 10), hump, 0, 0, 0]] : []),
     // Long hair that hangs almost to the knees.
     ...(skirt ? [[loft([[-0.3 * g, -0.5 * long, 0.4 * g, 0.4 * g], [-0.42 * g, -0.3 * long, 0.86 * g, 0.72 * g], [-0.5 * g, 0, 0.92 * g, 0.78 * g], [-0.42 * g, 0.28 * long, 0.82 * g, 0.75 * g], [-0.2 * g, 0.44 * long, 0.4 * g, 0.45 * g]], 14), (at, facing) => (facing.y < -0.2 ? tone(skirt, 0.75) : skirt), 0, 0, 0]] : []),
+    ...(skirt ? pair((s) => Array.from({ length: 13 }, (_, i) => { const z = (-0.44 + (i / 12) * 0.84) * long, wild = rough(i, s + 4); return lock([s * g * (0.9 - Math.abs(z / long) * 0.75), (-0.42 - wild * 0.12) * g, z], [s * 0.12, -1, (wild - 0.5) * 0.3], g * (0.62 + wild * 0.4), 0.07, tone(skirt, 0.75 + wild * 0.5)); })) : []),
     ...(chest ? pair((s) => [[ball(0.03, 0.7, 2.6, 0.5).rotateZ(-s * 0.6), chest, s * 0.065, -0.02 * g, 0.475 * long]]) : []),
     ...(!tailed ? [] : [[loft([[0.12 * g, -0.54 * long, 0.024, 0.026], [-0.12, -0.58 * long, 0.016, 0.017], [-0.26, -0.59 * long, 0.013, 0.013]], 6), COAT, 0, 0, 0],
     [ball(0.034, 0.8, 1.9, 0.8), tailTuft, 0, -0.3, -0.59 * long]]),
@@ -391,58 +415,87 @@ export function beast({
   const nose = 1.3 + 1.05 * muzzle;
   const head = bone(body, 0, 0.1, 0.4 * long, [
     [loft(dense(path, many), sides), marked(mane && !patches ? (at, facing) => (facing.y > 0.45 ? mane : COAT) : shoulder ? () => tone(COAT, 0.88) : plain, patches && 'patches', patches, undefined, (at) => at.y * 1.1), 0, 0, 0],
-    [loft([[0, -0.55, 0.3, 0.35], [0.12 * dome, -0.1, 0.82, 0.9 * dome], [0.05 * dome, 0.65, 0.86, 0.92 * dome], [-0.22, 1.25, 0.62, 0.66], [-0.4, 1.3 + 0.6 * muzzle, 0.52, 0.5], [-0.47, nose, 0.42, 0.38], [-0.48, nose + 0.16, 0.2, 0.2]].map(H), 12),
+    [loft([[0, -0.55, 0.3, 0.35], [0.12 * dome, -0.1, 0.82, 0.9 * dome], [0.05 * dome, 0.65, 0.86, 0.92 * dome], [-0.22, 1.25, 0.62, 0.66], ...(trunk ? [[-0.38, 1.42, 0.5, 0.52], [-0.52, 1.52, 0.38, 0.4], [-0.62, 1.56, 0.2, 0.2]] : [[-0.4, 1.3 + 0.6 * muzzle, 0.52, 0.5], [-0.47, nose, 0.42, 0.38], [-0.48, nose + 0.16, 0.2, 0.2]])].map(H), 12),
       (at, facing) => (at.z > tip[1] + (1.05 + 0.5 * muzzle) * r && !trunk ? PALE : facing.y > 0.75 ? back : COAT), 0, 0, 0],
     ...(mane && patches ? [[loft([[0.02, -0.14, 0.014, 0.05], [tip[0] * 0.5, tip[1] * 0.5 - 0.1, 0.018, 0.055], [tip[0] + r * 0.6, tip[1] - r * 0.3, 0.014, 0.04]], 6), mane, 0, 0, 0]] : []),
     ...(beard ? [[loft([[tip[0] - r * 0.5, tip[1] + r * 0.9, 0.05, 0.08], [tip[0] - r * 1.3, tip[1] + r * 0.8, 0.055, 0.075], [tip[0] - r * 2.1, tip[1] + r * 0.65, 0.012, 0.015]], 8), beard, 0, 0, 0], [ball(r * 0.85, 0.95, 0.75, 0.8), beard, 0, tip[0] + r * 0.75, tip[1] + r * 0.15]] : []),
-    ...eyes(r * 0.8, tip[0] + r * 0.28, tip[1] + r * 0.85, 0.014 + r * 0.03, '#15100d'),
+    ...pair((s) => [drawn((trunk ? [[0.35, -0.75, 1.2], [0.6, -0.6, 0.9]] : [[0, -0.8, nose + 0.1], [0.3, -0.78, nose - 0.15], [0.5, -0.7, nose - 0.65], [0.6, -0.55, nose - 1.05]]).map(([x, y, z]) => [s * r * x, tip[0] + r * y, tip[1] + r * z]), '#1d1613', 0.004)]),
+    ...eyes(r * 0.8, tip[0] + r * 0.28, tip[1] + r * 0.85, 0.011 + r * 0.022, '#15100d'),
     ...pair((s) => [
-      ...(trunk ? [] : [[ball(0.011 + r * 0.02), '#15100d', s * r * 0.24, tip[0] - r * 0.36, tip[1] + r * (nose + 0.1)]]),
-      ...(trunk ? [[ball(ears, 0.85, 1.15, 0.12).rotateY(-s * 0.5), tone(COAT, 0.95), s * (r * 0.75 + ears * 0.7), tip[0] - 0.02, tip[1] - r * 0.1]]
-        : [[ball(ears, 0.95, 0.55, 0.3).rotateZ(s * 0.15), COAT, s * (r * 0.8 + ears * 0.65), tip[0] + r * 0.55, tip[1] + r * 0.05], [ball(ears * 0.7, 0.95, 0.5, 0.25).rotateZ(s * 0.15), tone(COAT, 0.6), s * (r * 0.82 + ears * 0.65), tip[0] + r * 0.55, tip[1] + r * 0.05 + ears * 0.12]]),
+      ...(trunk ? [] : [[ball(0.007 + r * 0.03, 0.8, 1.1, 0.8), '#15100d', s * r * 0.24, tip[0] - r * 0.36, tip[1] + r * (nose + 0.1)]]),
+      ...(trunk ? [] : [[ball(ears, 0.95, 0.55, 0.3).rotateZ(s * 0.15), COAT, s * (r * 0.8 + ears * 0.65), tip[0] + r * 0.55, tip[1] + r * 0.05], [ball(ears * 0.7, 0.95, 0.5, 0.25).rotateZ(s * 0.15), tone(COAT, 0.6), s * (r * 0.82 + ears * 0.65), tip[0] + r * 0.55, tip[1] + r * 0.05 + ears * 0.12]]),
       ...(tusks ? [[loft([[-0.75, 1.15, 0.13, 0.13], [-1.25, 1.7, 0.12, 0.12], [-1.45, 2.25, 0.09, 0.09], [-1.35, 2.7, 0.02, 0.02]].map(([y, z, w, h]) => H([y * (0.6 + tusks), z * (0.75 + tusks * 0.6), w, h])), 8), '#efe6d2', s * r * 0.52, 0, 0]] : []),
       ...(horns === 'curved' ? [
-        [new THREE.CylinderGeometry(0.03, 0.045, 0.16, 9).rotateZ(-s * 1.25), HORN, s * r * 1.15, tip[0] + r * 0.62, tip[1] + r * 0.4],
-        [cone(0.031, 0.18, 9).rotateZ(-s * 0.2), HORN, s * (r * 1.15 + 0.08), tip[0] + r * 0.62 + 0.09, tip[1] + r * 0.4], [ball(0.032), HORN, s * (r * 1.15 + 0.072), tip[0] + r * 0.62 + 0.018, tip[1] + r * 0.4],
+        [horned([[0.5, 0.6, 0.35], [1.0, 0.68, 0.32], [1.5, 0.86, 0.36], [1.72, 1.32, 0.44], [1.52, 1.85, 0.46]].map(([x, y, z]) => [s * r * x, tip[0] + r * y, tip[1] + r * z]), 0.043 * headSize, 9), HORN, 0, 0, 0],
       ] : horns === 'drooping' ? [
-        [new THREE.CylinderGeometry(0.035, 0.06, 0.2, 9).rotateZ(s * 0.35 + Math.PI), HORN, s * r * 0.95, tip[0] + r * 0.2, tip[1] + r * 0.6],
-        [cone(0.034, 0.16, 9).rotateZ(-s * 0.9), HORN, s * (r * 0.95 + 0.1), tip[0] - r * 0.15, tip[1] + r * 0.7], [ball(0.06, 1, 0.7, 0.9), HORN, s * r * 0.45, tip[0] + r * 0.85, tip[1] + r * 0.45],
+        [horned([[0.12, 0.95, 0.45], [0.6, 0.92, 0.55], [1.02, 0.45, 0.7], [1.2, -0.25, 0.8], [1.55, -0.38, 0.95], [1.78, 0.1, 1.05]].map(([x, y, z]) => [s * r * x, tip[0] + r * y, tip[1] + r * z]), 0.056 * headSize, 9), HORN, 0, 0, 0],
       ] : horns === 'knobs' ? [[new THREE.CylinderGeometry(0.017, 0.022, 0.13, 8), COAT, s * 0.05, tip[0] + r * 1.05, tip[1] + r * 0.35], [ball(0.026), DARK, s * 0.05, tip[0] + r * 1.05 + 0.07, tip[1] + r * 0.35]] : []),
     ]),
   ]);
+  const poll = [tip[0] * 0.9, tip[1] * 0.9 + 0.01], [middle, skull] = neckOf(head, tip, [tip[0] * 0.45, tip[1] * 0.45, Math.max(0.05, neck * 0.25)], [...poll, Math.max(0.04, r * 0.4)]);
+  head.rotation.order = 'YXZ';
   // Hangs from the face in three joints, and reaches down to feed.
   const joints = [];
-  for (let i = 0, parent = head, at = [tip[0] - r * 0.4, tip[1] + r * 1.4]; trunk && i < 3; i++) {
+  for (let i = 0, parent = skull, at = [tip[0] - r * 0.4 - poll[0], tip[1] + r * 1.4 - poll[1]]; trunk && i < 3; i++) {
     const wide = 0.082 - i * 0.018, l = trunk / 3;
     parent = bone(parent, 0, at[0], at[1], [[loft([[0.035, 0, wide * 0.8, wide * 0.8], [0, 0, wide, wide], [-l * 0.5, 0, wide * 0.88, wide * 0.88], [-l, 0, wide * 0.77, wide * 0.77], [-l - 0.03, 0, wide * 0.5, wide * 0.5]], 10), (p) => (Math.sin(p.y * 150) > 0.7 ? tone(COAT, 0.88) : COAT), 0, 0, 0]]);
     at = [-l, 0];
     joints.push(parent);
   }
+  // Wide ears that lie back along the neck, fan, and spread out as a warning.
+  const fans = trunk ? [-1, 1].map((s) => bone(skull, s * r * 0.72, tip[0] + r * 0.12 - poll[0], tip[1] + r * 0.05 - poll[1], [
+    [ball(ears, 0.85, 1.12, 0.1), tone(COAT, 0.95), s * ears * 0.72, -ears * 0.18, 0],
+    [ball(ears * 0.62, 0.8, 1.15, 0.12), tone(COAT, 0.92), s * ears * 0.5, -ears * 0.78, 0],
+  ])) : [];
   const t = 0.085 * stout, L = leg + g * 0.3, pillar = trunk ? 1 : 0.7;
-  const legs = LEGS.map(([s, end]) => {
-    const rear = end < 0 ? 1 : 0, foot = t * (trunk ? 1.02 : 0.72);
-    const rings = [[0.12, 0, t * 0.9, t * 1.7], [-0.12 * L, 0.01, t * 1.05, t * 1.45], [-0.36 * L, 0.012 * rear, t * 0.95 * mix(1, pillar, 0.6), t * 1.08 * mix(1, pillar, 0.6)], [-0.5 * L, -0.035 * rear, t * 0.88 * pillar, t * 0.98 * pillar], [-0.58 * L, -0.03 * rear, t * 0.78 * pillar, t * 0.85 * pillar], [-0.86 * L, -0.008 * rear, t * 0.8 * pillar, t * 0.84 * pillar], [-0.94 * L, 0, foot, foot * 1.05]];
-    return bone(body, s * g * 0.5, -g * 0.45, end * 0.31 * long, [
-      [loft(dense(rings, many), sides > 12 ? 12 : 9), marked((at) => (socks && at.y < -0.42 * L ? socks : skirt && at.y < -0.45 * L ? PALE : COAT), patches && 'patches', patches, (at) => at.y > -0.5 * L, (at) => at.y), 0, 0, 0],
-      [new THREE.CylinderGeometry(foot, foot * 1.1, 0.06 * L + 0.02, 12), DARK, 0, -L + 0.03, 0],
-    ]);
+  const back2 = rearOf(body, -0.08 * long, 0.2 * long), foot = t * (trunk ? 1.02 : 0.72);
+  const legs = fourLegs(body, back2, {
+    x: g * 0.5, y: -g * 0.45, z: 0.31 * long, size, sole: -L, lift: trunk ? 0.1 : 0.14, lying: trunk ? LYING.kneeling : paws ? LYING.bear : g > 0.3 && leg < 0.7 ? LYING.heavy : LYING.tucked,
+    folds: trunk ? [FOLDS.pillarFore, FOLDS.pillarHind] : undefined, loose: [t * 0.8, t * 0.55, t * 0.35],
+    parts: (front) => {
+      const rear = front ? 0 : 1;
+      const rings = [[0.12 + t * 1.15, 0, t * 0.12, t * 0.3], [0.12 + t * 0.9, 0, t * 0.5, t * 0.95], [0.12 + t * 0.5, 0, t * 0.78, t * 1.45], [0.12, 0, t * 0.9, t * 1.7], [-0.12 * L, 0.01, t * 1.05, t * 1.45], [-0.36 * L, 0.012 * rear, t * 0.95 * mix(1, pillar, 0.6), t * 1.08 * mix(1, pillar, 0.6)], [-0.5 * L, -0.035 * rear, t * 0.88 * pillar, t * 0.98 * pillar], [-0.58 * L, -0.03 * rear, t * 0.78 * pillar, t * 0.85 * pillar], [-0.86 * L, -0.008 * rear, t * 0.8 * pillar, t * 0.84 * pillar], [-0.94 * L, 0, foot, foot * 1.05]];
+      return [
+        [loft(dense(rings, many), sides > 12 ? 12 : 9), marked((at) => (socks && at.y < -0.42 * L ? socks : skirt && at.y < -0.45 * L ? PALE : COAT), patches && 'patches', patches, (at) => at.y > -0.5 * L, (at) => at.y), 0, 0, 0],
+        ...(trunk ? [
+          // Round, soft feet with nails.
+          [loft([[-L + 0.12, 0, t * 0.86, t * 0.92], [-L + 0.055, 0.004, t * 1.02, t * 1.08], [-L + 0.016, 0.006, t * 1.08, t * 1.14], [-L, 0.004, t * 0.9, t * 0.94]], 12), COAT, 0, 0, 0],
+          ...[-1.1, -0.38, 0.38, 1.1].map((a) => [ball(0.019 * stout, 1, 1.05, 0.55).rotateY(a), '#b9ab98', Math.sin(a) * t * 1.05, -L + 0.026, Math.cos(a) * t * 1.12, { hard: true }]),
+        ] : paws ? [
+          [ball(t * 0.95, 0.95, 0.52, 1.35), COAT, 0, -L + t * 0.46, t * 0.35, { fur: 0.6 }],
+          ...[-2, -1, 0, 1, 2].map((k) => [horned([[0, 0, 0], [0, 0.004, 0.03], [0, -0.016, 0.062]], 0.008, 6), '#d8cdb4', k * t * 0.32, -L + t * 0.36, t * (1.52 - Math.abs(k) * 0.12), { hard: true }]),
+        ] : [[new THREE.CylinderGeometry(foot, foot * 1.1, 0.06 * L + 0.02, 12), DARK, 0, -L + 0.03, 0]]),
+      ];
+    },
+    fore: [[-0.16 * L, -0.01], [-0.51 * L, 0.005], [-0.9 * L, 0]], hind: trunk ? [[-0.16 * L, 0.01], [-0.5 * L, 0.01], [-0.9 * L, 0]] : [[-0.16 * L, 0.03], [-0.5 * L, -0.035], [-0.9 * L, 0]],
   });
   const stand = leg + g * 0.75;
   return {
-    root, size, markerAt, hop: 0.02, cadence: 0.62 / Math.max(0.6, leg),
-    pose({ walk, run, rest, down, gait, time }) {
-      const calm = (1 - walk) * (1 - down) * (1 - rest), beat = Math.sin(TURN * gait);
-      body.position.y = mix(stand, g * 0.85, rest);
-      body.rotation.x = beat * 0.02 * walk + (trunk ? 0 : 0.1 * down * Math.min(1, neck));
-      body.rotation.z = beat * 0.02 * walk;
+    root, size, markerAt, hop: 0, cadence: legs.cadence, coat: trunk ? 'hide' : 'fur', fur,
+    pose({ walk, run, rest, down, eat = 0, gait, time, trot = 0, sleep = 0, warn = 0 }) {
+      const calm = (1 - walk) * (1 - down) * (1 - rest) * (1 - warn), at = TURN * gait, beat = Math.sin(at), asleep = rest * sleep, gallop = (trunk ? 0 : run) * walk;
+      // Those with long necks look for leaves above them, and only bow to drink.
+      const low = down * (browses ? 1 - eat : 1), high = browses ? down * eat : 0;
+      body.position.y = mix(stand - 0.035 * L * walk + Math.cos(at * 2) * 0.012 * walk - 0.06 * L * low * (trunk ? 0 : 1), g * 0.85, rest);
+      body.rotation.x = mix(beat * 0.07 * gallop + (trunk ? 0 : Math.min(0.24, 0.3 * L) * low), 0, rest);
+      body.rotation.z = beat * 0.025 * walk;
       body.scale.y = 1 + Math.sin(time * 1.2) * 0.01 * (1 - walk);
-      const reach = trunk ? 0.18 : up + 0.95 / Math.max(0.8, neck * 1.3);
-      head.rotation.x = Math.sin(time * 0.7) * 0.03 + walk * Math.sin(TURN * 2 * gait) * 0.03 + down * (reach + Math.sin(time * 4) * 0.03);
-      head.rotation.y = glance(time) * 0.45 * calm;
-      joints.forEach((joint, i) => { joint.rotation.x = Math.sin(time * 1.1 - i * 0.8) * 0.12 * (1 - down) - 0.12 + down * [-0.15, 0.25, 0.9][i] * (0.75 + Math.sin(time * 1.6) * 0.25); });
-      stepLegs(legs, { walk, run: run * 0.4, rest, gait }, 0.42, 1.5);
-      // Long legs are folded under when it lies down.
-      if (rest > 0) for (const leg of legs) leg.scale.y *= mix(1, 0.5, rest);
+      back2.rotation.x = -Math.cos(at + 0.5) * 0.12 * gallop;
+      back2.rotation.y = beat * 0.05 * walk;
+      const reach = trunk ? 0.14 : up + 1.15 / Math.max(0.8, neck * 1.25), bent = neck > 0.6 ? 0.68 : 0.55, nod = Math.sin(at * 2) * 0.03 * walk;
+      head.rotation.x = mix(Math.sin(time * 0.7) * 0.02 + nod + (neck > 0.5 ? 0.22 * walk + 0.1 * gallop : 0) + low * reach * bent - 0.12 * high, neck > 0.5 ? mix(0.05, 0.9, sleep) : 0.25 * sleep, rest)
+        // Elephants raise the head as a warning. Others lower it, with the horns to the front.
+        + warn * (trunk ? -0.2 : 0.36 + Math.sin(time * 2.1) * 0.06);
+      head.rotation.y = warn * Math.sin(time * 1.5) * (paws ? 0.24 : 0.07) + glance(time) * 0.3 * calm + 0.7 * asleep * (trunk ? 0 : 1);
+      middle.rotation.x = mix(low * reach * (1 - bent) * 1.1 + 0.18 * high, 0.1, rest);
+      skull.rotation.x = mix((neck > 0.5 ? -0.2 * walk : 0) - nod + low * (Math.sin(time * 4) * 0.03 + (neck > 0.5 ? -0.35 : 0.08)) - high * (0.42 + Math.sin(time * 5) * 0.03), neck > 0.5 ? -0.3 * sleep : 0.15 * sleep, rest) + warn * (trunk ? -0.05 : paws ? -0.1 : 0.3);
+      skull.rotation.y = glance(time) * (trunk ? 0.2 : 0.5) * calm + high * Math.sin(time * 0.7) * 0.3;
+      // Up to call, and down again.
+      const calls = warn * (0.3 + 0.7 * Math.max(0, Math.sin(time * 0.9)) ** 0.5);
+      joints.forEach((joint, i) => { joint.rotation.x = Math.sin(time * 1.1 - i * 0.8) * 0.12 * (1 - down) * (1 - calls) - 0.12 + down * [-0.15, 0.25, 0.9][i] * (0.75 + Math.sin(time * 1.6) * 0.25) - calls * [0.75, 0.6, 0.45][i]; });
+      const fanned = Math.max(0, Math.sin(time * 1.3)) ** 2 * 0.32 * (1 - warn) * (1 - 0.7 * rest) + warn * (0.93 + Math.sin(time * 3.2) * 0.07);
+      fans.forEach((fan, i) => { fan.rotation.y = (i ? 1 : -1) * mix(ears > 0.2 ? 0.82 : 1.0, 0.02, fanned); });
+      legs.step({ walk, trot: trunk ? 0 : trot, run: trunk ? 0 : run, rest, gait });
     },
   };
 }
@@ -466,8 +519,9 @@ export function emu() {
     [loft([[0.06, 0, 0.06, 0.09], [-0.04, 0.01, 0.09, 0.12], [-0.17, 0.03, 0.06, 0.08], [-0.27, 0.02, 0.035, 0.04], [-0.36, -0.05, 0.028, 0.032], [-0.42, -0.06, 0.027, 0.03], [-0.56, -0.03, 0.021, 0.023], [-0.73, 0, 0.022, 0.026]], 9), (at) => (at.y > -0.2 ? FEATHER : LEG), 0, 0, 0],
     ...[-1, 0, 1].map((toe) => [ball(0.026, 0.8, 0.6, toe ? 2 : 2.8).rotateY(toe * 0.45), tone(LEG, 0.8), toe * 0.035, -0.752, 0.055 - Math.abs(toe) * 0.012]),
   ]));
+  const shanks = legs.map((leg) => neckOf(leg, [-1, 0], [-0.4, -0.06, 0.05])[0]);
   return {
-    root, size: 0.95, markerAt: 1.95, hop: 0.05, cadence: 0.95,
+    root, size: 0.95, markerAt: 1.95, hop: 0.05, cadence: 0.95, fur: 0.03, coat: 'fur',
     pose({ walk, run, rest, down, gait, time }) {
       const at = TURN * gait;
       body.position.y = mix(0.92, 0.32, rest);
@@ -476,8 +530,9 @@ export function emu() {
       neck.rotation.y = glance(time) * 0.9 * (1 - walk) * (1 - down);
       legs.forEach((leg, i) => {
         const swing = at + i * Math.PI;
-        leg.rotation.x = mix(Math.sin(swing) * (0.6 + run * 0.35) * walk, -1.5, rest);
-        leg.scale.y = 1 - 0.25 * walk * Math.max(0, -Math.cos(swing));
+        const up = Math.max(0, -Math.cos(swing)) * walk;
+        leg.rotation.x = mix(Math.sin(swing) * (0.5 + run * 0.3) * walk - 0.55 * up, -1.3, rest);
+        shanks[i].rotation.x = mix((1.05 + run * 0.4) * up, 2.75, rest);
       });
     },
   };

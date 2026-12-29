@@ -712,6 +712,7 @@ body:not(.ready) #start { visibility: hidden; }
   #start[data-view]:not([data-view="biomes"]) .menu-column { width: min(760px, 100% - 124px); margin-block: auto; }
   .menu-view { gap: 6px; }
   .choice, #start[data-view="modes"] .choice:has(small) { min-height: 44px; padding-block: 5px; }
+  #start[data-view="home"] .choice:not(.primary) small { display: none; }
   .menu-corner { top: 14px; flex-direction: column-reverse; }
   .menu-corner span { display: none; }
   .listen { right: auto; left: clamp(24px, 6vw, 92px); bottom: 16px; width: 150px; font-size: 13px; }
@@ -869,7 +870,7 @@ body.calm .choice:hover:not(:disabled), body.calm .biome:hover .island { transfo
 }
 
 /* Human Forest View: the screen is left to the forest. */
-body.walking #hud > :not(#cards), body.walking #cards > :not(#right), body.walking #right > :not(#animal), body.walking #follow { display: none !important; }
+body.walking #hud > :not(#cards), body.walking #cards > :not(#right), body.walking #right > :not(#animal), body.walking :is(#follow, #life, #life-form) { display: none !important; }
 body.walking #world { touch-action: none; }
 #walk { position: fixed; inset: 0; pointer-events: none; color: var(--text); z-index: 5; }
 #walk[hidden] { display: none; }
@@ -939,19 +940,19 @@ body.learning #cards .work-bar { bottom: 172px; }
 }
 
 /* The field journal: what lives in a place on the left, and a paper page about one of them. */
-#journal {
+.book {
   --paper: #f3ead3; --ink: #3a2f20;
   width: min(1080px, calc(100vw - 32px)); height: min(720px, calc(100dvh - 32px)); max-height: none; padding: 18px 20px 20px; overflow: hidden;
   grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) 372px; gap: 14px 20px; background: linear-gradient(160deg, #25504a, #143330);
 }
-#journal[open] { display: grid; }
+.book[open] { display: grid; }
 .journal-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; }
 .journal-head h2 { flex: 1; font-size: 20px; }
 .journal-head .mark { color: var(--accent); }
-#journal .mark svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-#journal .mark svg.solid { fill: currentColor; stroke: none; }
+.book .mark svg { display: block; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.book .mark svg.solid { fill: currentColor; stroke: none; }
 .journal-head select { min-height: 40px; min-width: 0; padding: 0 12px; border: 1px solid var(--line); border-radius: 10px; background: #17352d; color: var(--text); font: inherit; }
-#journal .map-close { width: 40px; padding: 0; background: transparent; }
+.book .map-close { width: 40px; padding: 0; background: transparent; }
 .journal-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
 .journal-tabs { display: grid; grid-template-columns: repeat(5, auto); gap: 8px; }
 .journal-tabs .share { position: absolute; left: 8px; right: 8px; bottom: 4px; height: 3px; border-radius: 2px; background: rgb(255 255 255 / 0.16); overflow: hidden; }
@@ -962,8 +963,8 @@ body.learning #cards .work-bar { bottom: 172px; }
 .journal-tabs button[aria-pressed="true"] { background: var(--accent); color: #2a2108; }
 .journal-tabs .mark { color: inherit !important; }
 .journal-tabs small { font-weight: 400; opacity: 0.8; }
-#journal .scroll { max-height: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-#journal .journal-page { scrollbar-color: #bba97f transparent; }
+.book .scroll { max-height: none; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.book .journal-page { scrollbar-color: #bba97f transparent; }
 .journal-cards { grid-auto-rows: max-content; flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); align-content: start; gap: 10px; padding: 2px; }
 #journal .journal-cards button { display: grid; grid-template-rows: auto 1fr; gap: 6px; padding: 6px 6px 8px; border-radius: 10px; font-size: 13px; line-height: 1.2; white-space: normal; background: #234a45; }
 #journal .journal-cards button[aria-pressed="true"] { outline: 2px solid var(--accent); }
@@ -974,16 +975,16 @@ body.learning #cards .work-bar { bottom: 172px; }
 .unknown .shot { background: rgb(8 28 30 / 0.4); color: rgb(181 200 185 / 0.45) !important; }
 #journal .unknown .mark { color: inherit; }
 .journal-page { min-height: 0; padding: 18px; overflow-y: auto; border-radius: 8px; background: linear-gradient(100deg, #e2d5b6, var(--paper) 9%); color: var(--ink); box-shadow: 0 4px 16px rgb(0 0 0 / 0.3); }
-#journal .journal-page p { margin: 8px 0; color: var(--ink); }
+.book .journal-page p { margin: 8px 0; color: var(--ink); }
 .plate { display: grid; place-items: center; aspect-ratio: 3 / 2; margin-bottom: 12px; border: 6px solid #fffaf0; background: #cdbf9d; color: #7d6c4c; box-shadow: 0 1px 5px rgb(60 40 10 / 0.35); transform: rotate(-0.7deg); }
 #journal .plate .mark { color: inherit; }
 #journal .plate .mark svg { width: 64px; height: 64px; stroke-width: 1.1; }
 .journal-page h3 { font-size: 20px; }
-#journal .journal-page .latin { margin: 0 0 8px; font-style: italic; color: #75664a; }
+.book .journal-page .latin { margin: 0 0 8px; font-style: italic; color: #75664a; }
 .journal-page dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 12px 0; font-size: 14px; }
 .journal-page dt { color: #75664a; }
 .journal-page dd { margin: 0; }
-#journal .journal-page .first, #journal .journal-page .clue, #journal .journal-total { font-size: 13.5px; color: #75664a; }
+.book .journal-page .first, #journal .journal-page .clue, #journal .journal-total { font-size: 13.5px; color: #75664a; }
 #journal .journal-total { margin-top: 14px; padding-top: 10px; border-top: 1px solid #d2c39d; }
 .journal-whole { display: grid; gap: 5px; width: 190px; color: var(--muted); font-size: 13px; text-align: right; }
 .journal-whole div { height: 7px; border-radius: 4px; background: rgb(0 0 0 / 0.28); overflow: hidden; }
@@ -1013,8 +1014,116 @@ body.learning #cards .work-bar { bottom: 172px; }
 #journal .gallery button { display: block; padding: 0; background: none; }
 #journal .print { display: grid; gap: 5px; padding: 7px 7px 9px; border-radius: 3px; background: #fbf7ea; color: #3b3223; text-align: center; box-shadow: 0 3px 8px rgb(0 0 0 / 0.3); }
 #journal .print .stars { justify-content: center; }
-#journal .page-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-#journal .page-actions button { background: #3f6a58; color: #fff; }
+.book .page-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.book .page-actions button { background: #3f6a58; color: #fff; }
+
+/* Achievements: goals with medals, what was found in each land, and the lives of animals. */
+#achievements { width: min(980px, calc(100vw - 32px)); grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); }
+#achievements .journal-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#achievements .journal-tabs button { min-height: 42px; padding: 0 6px; }
+#achievements small { font-size: 13px; }
+.deeds-body { min-height: 0; overflow-y: auto; padding: 2px; }
+.deeds-body h3 { margin: 18px 0 8px; font-size: 15px; color: #dfe9dc; }
+.deeds-body h3:first-child { margin-top: 0; }
+.deeds, .lands { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.deeds { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.lands { grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); }
+.deed, .land { padding: 12px; border-radius: 12px; background: rgb(8 28 30 / 0.34); }
+.deed { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; }
+.deed-name { display: flex; align-items: center; gap: 8px; }
+.deed-name h4 { flex: 1; min-width: 0; margin: 0; font-size: 15px; }
+#achievements .deed p, #achievements .land p, #achievements .deeds-note { margin: 3px 0 8px; font-size: 13.5px; line-height: 1.35; color: #c6d6c9; }
+#achievements .deeds-note { max-width: 74ch; margin-bottom: 12px; }
+.deed-foot { display: flex; align-items: center; gap: 10px; font-size: 13px; color: #dfe9dc; font-variant-numeric: tabular-nums; }
+.deed-foot .meter { flex: 1; height: 7px; border-radius: 4px; background: rgb(0 0 0 / 0.32); }
+.deed-foot .meter i { border-radius: 4px; background: var(--accent); }
+.medal { flex: none; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 2px solid rgb(255 255 255 / 0.16); background: rgb(255 255 255 / 0.05); color: #8fa99c; }
+.medal .mark { color: inherit !important; }
+.medal .mark svg { width: 24px; height: 24px; }
+.land .medal { width: 34px; height: 34px; }
+.land .medal .mark svg { width: 18px; height: 18px; }
+.medal.bronze, .pips .bronze { border-color: #e2ab7d; background: linear-gradient(145deg, #d99a68, #96582c); color: #fff3e6; }
+.medal.silver, .pips .silver { border-color: #eef3f5; background: linear-gradient(145deg, #dfe6ea, #8b979f); color: #22303a; }
+.medal.gold, .pips .gold { border-color: #ffe49a; background: linear-gradient(145deg, #ffd761, #c58a16); color: #3d2a04; }
+.medal.life { border-color: #a9d2c2; background: linear-gradient(145deg, #4f8f78, #2b5d50); color: #f1f7ee; }
+.pips { display: flex; gap: 4px; }
+.pips i { width: 12px; height: 12px; border: 1.5px solid rgb(255 255 255 / 0.28); border-radius: 50%; }
+.land { display: flex; flex-direction: column; }
+.land .deed-foot { margin-top: 8px; }
+.faces { display: flex; flex-wrap: wrap; align-content: flex-start; gap: 4px; flex: 1; margin-bottom: 10px; }
+.face { display: block; width: 34px; height: 34px; overflow: hidden; border-radius: 8px; background: #3a655c; }
+.face canvas { display: block; width: 100%; height: 100%; }
+.face.unknown { background: rgb(8 28 30 / 0.45); }
+.face.unknown canvas { filter: brightness(0) invert(0.62); opacity: 0.4; }
+#achievements .small { flex: none; align-self: flex-start; width: auto; min-height: 36px; padding: 0 12px; font-size: 13.5px; }
+.life-book { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; height: 100%; }
+.lives { display: flex; flex-direction: column; gap: 8px; min-height: 0; overflow-y: auto; padding: 2px; }
+#achievements .lives button { flex: none; display: flex; align-items: center; gap: 10px; padding: 7px 10px 7px 7px; border-radius: 10px; background: #234a45; text-align: left; white-space: normal; }
+#achievements .lives button[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.lives strong { display: block; overflow-wrap: anywhere; }
+.lives small { color: #c6d6c9; font-weight: 400; }
+.lives .face, .life-head .face { flex: none; width: 46px; height: 46px; border: 2px solid; border-radius: 50%; }
+.life-head { display: flex; align-items: center; gap: 14px; }
+.life-head .face { width: 72px; height: 72px; border-width: 3px; background: #cdbf9d; }
+.life-head h3 { margin: 0; overflow-wrap: anywhere; color: var(--ink); font-size: 24px; }
+#achievements .life-head .latin { margin: 0; }
+#achievements .life-facts { display: flex; flex-wrap: wrap; gap: 8px 26px; margin: 14px 0; padding: 10px 0; border-block: 1px solid #d2c39d; }
+.life-facts dd { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.life-facts dt { font-size: 13px; }
+.life-line { margin: 0 0 14px; padding: 0; list-style: none; }
+.life-line li { --mark: #4d8a3e; position: relative; display: grid; grid-template-columns: 62px minmax(0, 1fr); gap: 26px; padding: 5px 0; }
+.life-line li::before { content: ""; position: absolute; left: 74px; top: 0; bottom: 0; width: 2px; background: #cdbd94; }
+.life-line li:first-child::before { top: 14px; }
+.life-line li:last-child::before { bottom: calc(100% - 14px); }
+.life-line li::after { content: ""; position: absolute; left: 69px; top: 9px; width: 8px; height: 8px; border: 2px solid var(--paper); border-radius: 50%; background: var(--mark); }
+.life-line .summer { --mark: #b98a12; }
+.life-line .autumn { --mark: #b8602a; }
+.life-line .winter { --mark: #4b7fa6; }
+.life-line span { color: #75664a; font-size: 13.5px; text-align: right; font-variant-numeric: tabular-nums; }
+#achievements .life-line p { margin: 0; }
+.life-line .end p, .life-line .young p { font-weight: 600; }
+.empty { display: grid; justify-items: center; align-content: center; gap: 8px; height: 100%; text-align: center; }
+.empty .mark { color: var(--accent); }
+.book .empty .mark svg { width: 46px; height: 46px; }
+#achievements .empty p { max-width: 46ch; margin: 0; color: #c6d6c9; }
+
+/* A phone held sideways has no height to spare. */
+@media (max-height: 480px) and (min-width: 701px) {
+  .book { width: 100vw; max-width: none; height: 100dvh; margin: 0; border-radius: 0; padding: 8px max(14px, env(safe-area-inset-right)) 8px max(14px, env(safe-area-inset-left)); gap: 8px 14px; }
+  #achievements { width: 100vw; }
+  #achievements .journal-tabs button { min-height: 40px; }
+  #achievements .life-facts { margin: 8px 0; }
+}
+
+/* One piece of news at the top: a medal, or something in the life of the animal that is followed. */
+#toast { position: fixed; z-index: 30; left: 50%; top: calc(76px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: min(400px, calc(100vw - 24px)); animation: toast 0.4s ease backwards; }
+#toast[hidden] { display: none; }
+#toast button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 18px 8px 10px; border: 1px solid var(--edge, rgb(255 255 255 / 0.18)); border-radius: 14px; background: rgb(18 48 42 / 0.96); color: var(--text); text-align: left; white-space: normal; box-shadow: 0 6px 22px rgb(0 0 0 / 0.32); }
+#toast .medal { width: 40px; height: 40px; }
+#toast strong, #toast button > span:last-child > span { display: block; line-height: 1.3; }
+#toast button > span:last-child > span { font-size: 13.5px; font-weight: 400; color: #cddbcf; }
+@keyframes toast { from { opacity: 0; transform: translate(-50%, -14px); } }
+
+/* A name for the animal whose life is written down. */
+#life-form { display: grid; gap: 7px; margin: 0 0 8px; padding: 9px; border-radius: 9px; background: rgb(0 0 0 / 0.22); }
+#life-form[hidden] { display: none; }
+#life-form div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+#life-form input { min-width: 0; min-height: 36px; padding: 0 9px; border: 1px solid var(--line); border-radius: 8px; background: #17352d; color: var(--text); font: inherit; font-size: 14px; }
+#life-form button { min-height: 36px; padding: 0 11px; }
+#life-form p { margin: 0; color: var(--muted); }
+#life.own { color: var(--accent); }
+@media (min-width: 761px) { .land.many { grid-column: span 2; } }
+@media (max-width: 760px) {
+  #achievements { width: 100vw; }
+  #achievements .journal-tabs button { min-height: 44px; font-size: 13px; }
+  #achievements .small { min-height: 42px; }
+  .deeds, .lands { grid-template-columns: minmax(0, 1fr); }
+  .life-book { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; }
+  .lives { flex-direction: row; overflow: auto hidden; }
+  #achievements .lives button { max-width: 210px; }
+  #life-form input { font-size: 16px; }
+  #toast { top: calc(120px + env(safe-area-inset-top)); }
+}
 
 /* On the walk: the compass with a measure of noise, binoculars, and logs to sit on. */
 .compass [hidden] { display: none; }
@@ -1034,7 +1143,8 @@ body.learning #cards .work-bar { bottom: 172px; }
 .walk-buttons button[aria-pressed="true"] { background: var(--accent); color: #2a2108; }
 .walk-news { position: absolute; left: 50%; top: max(70px, 12%); transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100% - 32px)); margin: 0; padding: 10px 16px; border-radius: 12px; background: rgb(23 53 45 / 0.92); text-align: center; }
 @media (max-width: 760px) {
-  #journal { width: 100vw; max-width: none; height: 100dvh; margin: 0; border-radius: 0; padding: 12px; grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; }
+  .book { width: 100vw; max-width: none; height: 100dvh; margin: 0; border-radius: 0; padding: 12px; }
+  #journal { grid-template: auto minmax(0, 1fr) minmax(0, 1fr) / minmax(0, 1fr); gap: 10px; }
   .journal-head select { max-width: 45vw; }
   .journal-tabs { gap: 5px; }
   .journal-tabs button { flex-wrap: wrap; gap: 0 5px; padding: 4px 2px; font-size: 12px; }
@@ -1043,7 +1153,7 @@ body.learning #cards .work-bar { bottom: 172px; }
 }
 @media (max-width: 760px) {
   .journal-whole { width: 84px; font-size: 11.5px; }
-  #journal .journal-head h2 { font-size: 16px; }
+  .book .journal-head h2 { font-size: 16px; }
   .journal-head > .mark { display: none; }
   .walk-news { top: calc(120px + env(safe-area-inset-top)); }
   .walk-sit, .walk-waits { bottom: 226px; }
@@ -1110,6 +1220,8 @@ body.learning #cards .work-bar { bottom: 172px; }
 .wh-bar hr { width: 1px; height: 32px; margin: 0; border: 0; background: var(--thin); }
 .walk-help { bottom: 84px; }
 .walk-news { top: 162px; }
+/* Medals and other news stay clear of the compass and of what the walk itself tells. */
+body.walking #toast { top: 214px; }
 .walk-sit, .walk-waits { bottom: 84px; }
 #walk .walk-round { background: var(--glass); }
 .glasses .wh-left, .glasses .wh-right { opacity: 0; }
@@ -1165,6 +1277,7 @@ body.walking #cards { margin-top: 158px; }
   .wh-way { top: calc(60px + env(safe-area-inset-top)); width: calc(100vw - 20px); padding: 2px 10px 6px; }
   .wh-card b { font-size: 15px; } .wh-card span { font-size: 13px; }
   .walk-news { top: calc(166px + env(safe-area-inset-top)); }
+  body.walking #toast { top: calc(232px + env(safe-area-inset-top)); }
   .walk-sit, .walk-waits { bottom: 226px; }
   body.walking #cards { margin-top: 0; }
   body.walking #cards #animal { top: calc(166px + env(safe-area-inset-top)); }
@@ -1172,6 +1285,7 @@ body.walking #cards { margin-top: 158px; }
 @media (max-height: 480px) {
   .wh-way { top: max(8px, env(safe-area-inset-top)); width: 44vw; }
   .walk-news { top: 106px; }
+  body.walking #toast { top: 156px; }
   .walk-sit, .walk-waits { bottom: 16px; }
 }
 @media (max-width: 760px), (max-height: 480px) {

@@ -77,13 +77,13 @@ export function serpent({ skin, BELLY = '#d9cfae', HEAD, IRIS = '#c98a2c', long 
   const nodes = Array.from({ length: pieces }, (_, i) => {
     const middle = (i + 0.5) / pieces;
     const rings = [-0.62, -0.4, -0.13, 0.13, 0.4, 0.62].map((k) => {
-      const t = Math.max(0, Math.min(1, middle - k / pieces)), g = girth(t), spread = hood && t > 0.05 && t < 0.24 ? 1 + hood * Math.sin(((t - 0.05) / 0.19) * Math.PI) : 1;
+      const t = Math.max(0, Math.min(1, middle - k / pieces)), g = girth(t), spread = hood && t > 0.03 && t < 0.28 ? 1 + hood * Math.sin(((t - 0.03) / 0.25) * Math.PI) ** 2 : 1;
       return [0, k * step, g * (Math.abs(k) > 0.6 ? 0.82 : 1) * spread, g * (Math.abs(k) > 0.6 ? 0.8 : 0.92) / Math.sqrt(spread)];
     });
     const parts = [[loft(dense(rings, 2), 10), (at, facing) => {
       const t = middle - at.z / step / pieces;
       return facing.y < -0.55 ? BELLY : skin(t, Math.max(-1, Math.min(1, at.x / girth(t))), facing);
-    }, 0, 0, 0]];
+    }, 0, 0, 0, { melt: 0.1, fine: true }]];
     if (i === 0) {
       const w = thick * wideHead, z = step * 0.5;
       parts.push([loft([[0, z - 0.03, thick * 0.72, thick * 0.62], [0.004, z + w * 0.6, w * 1.12, w * 0.72], [0.004, z + w * 1.5, w * 1.02, w * 0.68], [-0.002, z + w * 2.4, w * 0.62, w * 0.48], [-0.006, z + w * 2.9, w * 0.3, w * 0.25]], 10), (at, facing) => (facing.y < -0.4 ? BELLY : HEAD), 0, 0, 0],
@@ -93,17 +93,20 @@ export function serpent({ skin, BELLY = '#d9cfae', HEAD, IRIS = '#c98a2c', long 
     node.rotation.order = 'YXZ';
     return node;
   });
+  nodes.forEach((node, i) => { node.userData.kin = [nodes[i - 1], nodes[i + 1]].filter(Boolean); });
   const spot = new THREE.Vector3(), next = new THREE.Vector3();
   return {
-    root, size, markerAt, hop: 0, cadence: 0.8,
-    pose({ walk, rest, down, stalk, gait, time }) {
-      const rear = raised * (1 - rest) * (1 - walk * 0.75) * (1 - down) * (1 - stalk * 0.6);
+    root, size, markerAt, hop: 0, cadence: 0.8, coat: 'scale',
+    // Stretched out in a line, while its pieces are joined.
+    bind() { nodes.forEach((node, i) => { node.position.set(0, thick, (0.5 - (i + 0.5) / pieces) * long); node.rotation.set(0, 0, 0); node.scale.setScalar(1); }); },
+    pose({ walk, rest, down, stalk, gait, time, warn = 0 }) {
+      const rear = mix(raised, Math.max(raised * 1.2, 0.4), warn) * (1 - rest) * (1 - walk * 0.75) * (1 - down) * (1 - stalk * 0.6);
       const at = (t, out) => {
         const wave = Math.sin(TURN * (t * 1.7 - gait) + Math.sin(time * 0.6) * 0.3) * long * 0.085 * (0.35 + t * 0.65) * (1 - rear * (t < 0.25 ? 0.6 : 0));
         const turn = t * TURN * 1.55 + 0.6, coil = long * (0.045 + 0.125 * t);
         const lift = Math.max(0, 0.3 - t) / 0.3;
         return out.set(
-          mix(wave + Math.sin(time * 1.1) * 0.03 * rear * lift, Math.sin(turn) * coil, rest),
+          mix(wave + Math.sin(time * 1.1) * 0.03 * (1 + warn * 1.5) * rear * lift, Math.sin(turn) * coil, rest),
           thick + mix(rear * lift ** 0.75 * 0.27 * long, (1 - t) * thick * 1.5, rest),
           mix((0.5 - t) * long * 0.88 - rear * lift * 0.2 * long, Math.cos(turn) * coil, rest),
         );
@@ -147,7 +150,7 @@ export function lizard({ COAT, PALE, DARK, size = 1, markerAt = 0.7 }) {
     ...[-1, 0, 1].map((toe) => [ball(0.017, 0.7, 0.55, 2.6).rotateY(s * 0.4 + toe * 0.5), tone(COAT, 0.7), s * 0.165 + toe * 0.02, -0.14, 0.035]),
   ]));
   return {
-    root, size, markerAt, hop: 0, cadence: 1,
+    root, size, markerAt, hop: 0, cadence: 1, coat: 'scale',
     pose({ walk, rest, down, gait, time }) {
       const at = TURN * gait, sway = Math.sin(at) * walk;
       body.position.y = mix(0.16, 0.095, rest);
@@ -181,21 +184,25 @@ export function frog({ COAT, BELLY, SPOT = null, WEB = null, IRIS = '#d9a13a', L
       : [[-0.06, -0.27, 0.04, 0.035], [-0.035, -0.2, 0.105, 0.085], [0.01, -0.05, 0.15, 0.115], [0.045, 0.09, 0.148, 0.105], [0.06, 0.19, 0.12, 0.075], [0.05, 0.26, 0.055, 0.04]], 3), 14), (at, facing) => (round && at.z > 0.3 ? '#d9cbd6' : skin(at, facing)), 0, 0, 0],
     ...pair((s) => [
       ...(round ? eyesAt(s, 0.085, 0.052, 0.205, 0.016, IRIS) : [[ball(0.044), COAT, s * 0.085, 0.112, 0.135], ...eyesAt(s, 0.104, 0.122, 0.148, 0.032, IRIS)]),
-      [loft([[0.02, 0.11, 0.032 * fat, 0.034 * fat], [-0.07, 0.15, 0.024 * fat, 0.026 * fat], [-0.14, 0.15, 0.02 * fat, 0.022 * fat]], 7), LEG, s * 0.125 * fat, 0, 0],
-      ...foot(s * 0.125 * fat, -0.155, 0.15, s, round ? 0.6 : 0.75),
     ]),
   ]);
+  // Forelegs, which stay on the ground while it sits up.
+  const arms = [-1, 1].map((s) => bone(body, s * 0.125 * fat, 0.01, 0.12, [
+    [loft([[0.01, -0.01, 0.032 * fat, 0.034 * fat], [-0.08, 0.03, 0.024 * fat, 0.026 * fat], [-0.15, 0.03, 0.02 * fat, 0.022 * fat]], 7), LEG, 0, 0, 0],
+    [ball(0.024 * fat, 1.1, 0.7, 1.4), LEG, s * 0.006, -0.16, 0.045], ...foot(0, -0.165, 0.045, s, round ? 0.6 : 0.75),
+  ]));
   const legs = [-1, 1].map((s) => bone(body, s * 0.1 * fat, -0.045, -0.16, [
     [loft([[0, -0.03, 0.045, 0.05], [0.015, 0.08, 0.05 * (round ? 0.8 : 1), 0.055], [0.01, 0.17, 0.03, 0.034]], 8).rotateY(s * 0.55), (at, facing) => (facing.y < -0.4 ? BELLY : LEG), s * 0.02, 0, 0],
     [loft([[0, 0.15, 0.03, 0.032], [-0.045, 0.03, 0.034, 0.034], [-0.1, -0.06, 0.02, 0.02]], 8), LEG, s * 0.115, 0, 0],
     ...foot(s * 0.115, -0.112, -0.04, s, round ? 0.7 : 1.05),
   ]));
   return {
-    root, size, markerAt, hop: round ? 0.05 : 0.5, cadence: round ? 1.6 : 0.9,
+    root, size, markerAt, coat: 'wet', hop: round ? 0.05 : 0.5, cadence: round ? 1.6 : 0.9,
     pose({ walk, fly, rest, eat, gait, time }) {
       const hop = gait % 1, air = Math.max(Math.sin(Math.PI * hop) * walk * (round ? 0.35 : 1), fly);
       body.position.y = mix(0.17, 0.13, rest);
       body.rotation.x = mix(-0.28 * (round ? 0.2 : 1), 0, rest) - Math.cos(Math.PI * hop) * 0.35 * walk * (round ? 0.2 : 1) * (1 - fly) + 0.25 * eat * Math.max(0, Math.sin(time * 5));
+      arms.forEach((arm) => { arm.rotation.x = -body.rotation.x - 1.1 * air; arm.position.y = 0.01 + Math.sin(Math.min(0, body.rotation.x)) * 0.13 * (1 - air); });
       // The throat and sides move as it breathes.
       body.scale.set(1 + Math.sin(time * 5) * 0.012, 1 + Math.sin(time * 5) * 0.02 * (1 - walk), 1);
       legs.forEach((leg, i) => {
@@ -211,7 +218,7 @@ const eyesAt = (s, x, y, z, r, iris) => [[ball(r), iris, s * x, y, z], [ball(r *
 // Monkeys with a mane around the face and a tufted tail.
 export function maned({ MANE, TUFT = null, full = 1, ...options }) {
   const model = climberOfTrees({ tail: 'rope', ...options });
-  const [body] = model.root.children, [head, tail] = body.children;
+  const { head, tail } = model;
   bone(head, 0, 0, 0, [
     ...Array.from({ length: 11 }, (_, i) => {
       const a = -0.95 + (i / 10) * (Math.PI + 1.9);
@@ -224,7 +231,7 @@ export function maned({ MANE, TUFT = null, full = 1, ...options }) {
 
 // A climber with skin between its legs, which opens when it glides.
 export function glider({ SKIN, ...options }) {
-  const model = climberOfTrees(options), [body] = model.root.children;
+  const model = climberOfTrees(options), { body } = model;
   const sails = [-1, 1].map((s) => bone(body, s * 0.07, -0.02, 0, [
     [loft([[0, 0, 0.17, 0.02], [0.004, 0.14, 0.19, 0.014], [0.012, 0.27, 0.13, 0.01], [0.016, 0.31, 0.05, 0.006]], 8).rotateY(s * Math.PI / 2), (at, facing) => (facing.y < 0 ? options.PALE : SKIN), 0, 0, -0.01],
   ]));

@@ -1,4 +1,4 @@
-import { heardFrom } from '../data/voices.js';
+import { heardFrom, warningOf } from '../data/voices.js';
 
 const EARSHOT = 20;
 // Birdsong by day and crickets on warm nights, made from short gliding tones.
@@ -62,7 +62,7 @@ export function createForest(context, output, footstep) {
   }
 
   // Footsteps, and the calls of animals nearby, from the side on which they stand.
-  let strides = 0, nextCall = 0, cued = null, welcomed = true, listened = false;
+  let strides = 0, nextCall = 0, warned = null, cued = null, welcomed = true, listened = false;
   // Bees hum louder the closer they are.
   let hum = null;
   function buzz(bee) {
@@ -120,7 +120,9 @@ export function createForest(context, output, footstep) {
     birds.gain.setTargetAtTime(state ? (state.on ? 0.85 : 1.7) : 1, now, 0.8);
   }
 
-  function near({ x, y, yaw, steps, wet, ground, animals, bee, onCall, listening = false, cue = null }, night) {
+  function near({ x, y, yaw, steps, wet, ground, animals, bee, onCall, listening = false, cue = null, warning = null }, night) {
+    // Not left to chance, unlike the other calls.
+    if (warning && warning !== warned) { warned = warning; callFrom(warning.of, warningOf(warning.of.speciesId), { x, y, yaw }, 0.13, onCall); nextCall = Math.max(nextCall, context.currentTime + 2.5); }
     // Whoever listens hears more, from further away.
     if (listening && !listened) nextCall = Math.min(nextCall, context.currentTime + 0.3);
     listened = listening;
@@ -143,13 +145,16 @@ export function createForest(context, output, footstep) {
     if (!callers.length) return;
     welcomed = true;
     const caller = callers[Math.floor(Math.random() * callers.length)];
-    const away = Math.hypot(caller.x - x, caller.y - y), side = Math.sin(Math.atan2(caller.x - x, y - caller.y) - yaw);
-    const place = context.createStereoPanner();
-    place.pan.value = side * 0.85;
+    const away = Math.hypot(caller.x - x, caller.y - y);
+    callFrom(caller, heardFrom(caller.speciesId).notes, { x, y, yaw }, (0.075 * (1 - away / earshot) + 0.008) * (listening ? 1.5 : 1), onCall);
+  }
+  // From the side where the animal is.
+  function callFrom(caller, notes, { x, y, yaw }, level, onCall) {
+    const place = context.createStereoPanner(), pitch = 0.94 + Math.random() * 0.12, now = context.currentTime;
+    place.pan.value = Math.sin(Math.atan2(caller.x - x, y - caller.y) - yaw) * 0.85;
     place.connect(birds);
     onCall?.(caller);
-    const pitch = 0.94 + Math.random() * 0.12, level = (0.075 * (1 - away / earshot) + 0.008) * (listening ? 1.5 : 1);
-    for (const [t, length, from, to] of heardFrom(caller.speciesId).notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
+    for (const [t, length, from, to] of notes) note(now + 0.05 + t, length, from * pitch, to * pitch, level, place);
   }
 
   // One call, close by and clear. Overtones let small speakers carry the deep ones.

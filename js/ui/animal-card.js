@@ -1,9 +1,9 @@
 import { scavengersOf } from '../data/scavengers.js';
 import { generationOf, isPure, natureOf, oldness } from '../simulation/traits.js';
 import { HEREDITY, TRAITS } from '../data/traits.js';
+import { CAUSES } from '../data/causes.js';
 import { FISH } from '../data/fish.js';
 import { NESTS } from '../data/nests.js';
-import { withArticle } from '../data/natives.js';
 import { SPECIES } from '../data/species.js';
 import { isBuilt, nestOf } from '../simulation/nests.js';
 import { isAdult } from '../simulation/organism.js';
@@ -25,6 +25,9 @@ const STATES = {
   protect: 'Protecting its young',
   startled: 'Startled by a loud noise',
   alert: 'Alert, watching for danger',
+  stare: 'Staring at someone nearby',
+  warn: 'Warning someone to keep away',
+  leave: 'Walking away from someone',
   play: 'Playing',
   rest: 'Resting',
   sleep: 'Sleeping',
@@ -41,25 +44,6 @@ const STATES = {
   school: 'Swimming with the school',
   forage: 'Looking for waterweed',
 };
-const CAUSES = {
-  hunger: 'Died of hunger',
-  thirst: 'Died of thirst',
-  age: 'Died of old age',
-  fox: 'Caught by a fox',
-  owl: 'Caught by an owl',
-  wolf: 'Caught by a wolf',
-  oxygen: 'Died from too little oxygen',
-  heat: 'Died because the water was too warm',
-  cold: 'Died of cold',
-  fire: 'Died in a wildfire',
-  sick: 'Fell ill because its kind was too crowded',
-  storm: 'Died in a great storm',
-  hot: 'Died of heat',
-  stranded: 'Stranded when the water drew back',
-};
-for (const { id, name, diet } of Object.values(SPECIES)) if (diet.prey.length) CAUSES[id] ??= `Caught by ${withArticle(name)}`;
-for (const { id, name, prey } of Object.values(FISH)) if (prey) CAUSES[id] ??= `Eaten by ${withArticle(name)}`;
-
 const inDays = (hours) => {
   const days = Math.floor(hours / 24);
   return days === 1 ? '1 day' : `${days} days`;
@@ -120,13 +104,15 @@ function homeOf(world, animal) {
 
 export function updateAnimalCard(animal, world) {
   if (animal.speciesId in FISH) return updateFishCard(animal);
-  $('animal-name').textContent = SPECIES[animal.speciesId].name;
+  // The one with a story goes by its name.
+  const { name } = SPECIES[animal.speciesId], own = world.story?.id === animal.id ? world.story.name : null;
+  $('animal-name').textContent = own ?? name;
   $('state').textContent = !animal.alive ? CAUSES[animal.cause] : animal.state === 'flee' && world.fire ? 'Running for its life' : STATES[animal.state];
   const stage = !isAdult(animal) ? ', young' : oldness(animal) > 0 ? ', old' : '';
   const generation = generationOf(animal);
   showTraits(animal.alive ? animal : null);
   const expecting = animal.alive && animal.pregnant ? ', expecting' : '';
-  $('about').textContent = `${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}${generation > 1 ? `. Generation ${generation}` : ''}`;
+  $('about').textContent = `${own ? `${name}. ` : ''}${animal.sex === 'female' ? 'Female' : 'Male'}${stage}, ${inDays(animal.age)} old${expecting}${homeOf(world, animal)}${generation > 1 ? `. Generation ${generation}` : ''}`;
   $('animal-stats').hidden = !animal.alive;
   if (!animal.alive) {
     const left = Math.max(1, Math.round((animal.remains / bodyOf(animal)) * 100));

@@ -50,7 +50,7 @@ export function clueFor({ type, kind }, place) {
 export const SEASON_IDS = ['spring', 'summer', 'autumn', 'winter'];
 const PHOTOS = 4;
 const RARE = { storm: 'In a storm', hail: 'In the hail', snow: 'In the snow', blizzard: 'In a blizzard', fog: 'In the fog', heatwave: 'In a heatwave' };
-const DOING = { drink: 'Drinking', eat: 'Feeding', forage: 'Feeding', hunt: 'Hunting', stalk: 'Hunting', flee: 'On the run', play: 'At play', feed_young: 'Feeding its young', nurse: 'With its young', build: 'Building', sleep: 'Asleep' };
+const DOING = { drink: 'Drinking', eat: 'Feeding', forage: 'Feeding', hunt: 'Hunting', stalk: 'Hunting', warn: 'A warning', stare: 'Eye to eye', flee: 'On the run', play: 'At play', feed_young: 'Feeding its young', nurse: 'With its young', build: 'Building', sleep: 'Asleep' };
 // One star for any photo, and more for what makes it special. sight: as view.ahead tells of it.
 export function ratePhoto({ type, kind, id, off = 1, share = 0, clear = true }, { weather, clock, organisms }) {
   const marks = [];

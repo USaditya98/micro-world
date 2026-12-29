@@ -42,6 +42,7 @@
             <span id="save" role="status"></span>
             <button type="button" id="saves-button"></button>
             <button type="button" id="journal-button"></button>
+            <button type="button" id="achievements-button"></button>
             <button type="button" id="music"></button>
             <button type="button" id="sound"></button>
             <button type="button" id="wide"></button>
@@ -68,11 +69,13 @@
         <section class="panel" id="animal" aria-label="Selected animal" hidden>
           <div class="heading">
             <h2 id="animal-name"></h2>
+            <button type="button" id="life"></button>
             <button type="button" id="follow" aria-pressed="false"></button>
             <button type="button" id="deselect"></button>
           </div>
           <p id="state"></p>
           <p id="about"></p>
+          <form id="life-form" hidden></form>
           <ul id="traits" aria-label="Traits"></ul>
           <div class="stats" id="animal-stats">
             <span id="health-label">Health</span><div class="meter" id="health" role="meter" aria-labelledby="health-label" aria-valuemin="0" aria-valuemax="100"><i></i></div><span id="health-value" class="value"></span>
@@ -99,9 +102,11 @@
   <div id="ring" aria-hidden="true" hidden></div>
 
   <aside id="hint" class="panel" aria-label="Tip" hidden></aside>
+  <aside id="toast" role="status" hidden></aside>
 
   <dialog id="saves" aria-labelledby="saves-title"></dialog>
-  <dialog id="journal" aria-labelledby="journal-title"></dialog>
+  <dialog id="journal" class="book" aria-labelledby="journal-title"></dialog>
+  <dialog id="achievements" class="book" aria-labelledby="achievements-title"></dialog>
   <dialog id="explorer" aria-labelledby="explorer-title"></dialog>
 
   <main id="start" aria-label="Start screen" hidden></main>
