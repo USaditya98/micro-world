@@ -201,12 +201,21 @@ export function coatOf(kind, poses, { weather = false, layers = 0, length = 0.01
         normal = normalize(normal - vec3(dFdx(strand), dFdy(strand), 0.0) * coatLook.y * (1.0 - gloss));`)
       .replace('#include <opaque_fragment>', `vec3 toEye = normalize(vViewPosition);
         float rim = pow(1.0 - clamp(dot(normal, toEye), 0.0, 1.0), 3.0);
-        outgoingLight += diffuseColor.rgb * rim * coatLook.z * (1.0 - gloss);
+        outgoingLight += diffuseColor.rgb * rim * coatLook.z * (1.0 - gloss) * skyNow();
         // The sky in the eyes.
         vec3 mirrored = reflect(-toEye, normal), above = normalize((viewMatrix * vec4(0.25, 0.9, 0.0, 0.0)).xyz + vec3(0.0, 0.0, 0.55));
         outgoingLight += vec3(0.85, 0.92, 1.0) * smoothstep(0.93, 0.985, dot(mirrored, above)) * 0.8 * smoothstep(0.7, 1.0, gloss) * min(1.0, dot(irradianceNow(), vec3(0.5)));
         #include <opaque_fragment>`)
-      .replace('void main() {', 'vec3 irradianceNow() { return ambientLightColor; }\nvoid main() {');
+      .replace('void main() {', `vec3 irradianceNow() { return ambientLightColor; }
+        // How bright the sky is, so that fur does not shine at night.
+        float skyNow() {
+          #if NUM_HEMI_LIGHTS > 0
+            return min(1.0, dot(hemisphereLights[0].skyColor, vec3(0.3)));
+          #else
+            return 1.0;
+          #endif
+        }
+        void main() {`);
   };
   material.customProgramCacheKey = () => `coat-${weather}-${layers}`;
   return material;

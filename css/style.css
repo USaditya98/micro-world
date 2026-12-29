@@ -1133,13 +1133,15 @@ body.learning #cards .work-bar { bottom: 172px; }
 .compass .seen { color: #f0c27a; }
 .compass .rest { color: #c5e39b; }
 .compass .call { color: #fff; }
+.compass .canoe { color: #9fd4f2; }
+.compass .camp { color: #ffab66; }
 .walk-glasses { position: absolute; left: 50%; top: 50%; width: min(94vw, 128vh); height: min(78vh, 60vw); border-radius: 40vh; opacity: 0; transform: translate(-50%, -50%); box-shadow: 0 0 0 200vmax rgb(6 10 9 / 0.94), inset 0 0 60px 18px rgb(6 10 9 / 0.8); transition: opacity 0.2s; }
 .glasses .walk-glasses { opacity: 1; }
 .walk-sit, .walk-waits { position: absolute; left: 50%; bottom: 74px; transform: translateX(-50%); }
 #walk .walk-sit, .walk-waits button { min-height: 44px; padding: 0 16px; border-radius: 12px; background: rgb(23 53 45 / 0.92); white-space: nowrap; }
 #walk .walk-sit { border: 1px solid var(--accent); }
 .walk-waits { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: max-content; max-width: calc(100% - 24px); }
-.walk-sit[hidden], .walk-waits[hidden] { display: none; }
+.walk-sit[hidden], .walk-waits[hidden], #walk .walk-round[hidden] { display: none; }
 .walk-buttons button[aria-pressed="true"] { background: var(--accent); color: #2a2108; }
 .walk-news { position: absolute; left: 50%; top: max(70px, 12%); transform: translateX(-50%); width: max-content; max-width: min(520px, calc(100% - 32px)); margin: 0; padding: 10px 16px; border-radius: 12px; background: rgb(23 53 45 / 0.92); text-align: center; }
 @media (max-width: 760px) {

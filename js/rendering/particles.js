@@ -57,7 +57,7 @@ export function createParticles({ detail }) {
   points.frustumCulled = false;
   points.renderOrder = 6;
   const pool = Array.from({ length: MOST }, () => ({ left: 0 }));
-  let floating = 0, owed = 0, gusts = 0, fire = 0;
+  let floating = 0, owed = 0, gusts = 0, fire = 0, wisps = 0;
 
   function add(kind, x, y, z, more) {
     const p = pool.find((one) => one.left <= 0);
@@ -97,7 +97,7 @@ export function createParticles({ detail }) {
   }
 
   // fires: places where a tree still smoulders. brightness colours everything.
-  function update(world, dt, { camera, target, wind, night, gloom, brightness, scale, fires, pollen }) {
+  function update(world, dt, { camera, target, wind, night, gloom, brightness, scale, fires, pollen, camp = null }) {
     uniforms.scale.value = scale;
     uniforms.light.value.copy(brightness);
     const half = world.size / 2, { weather } = world;
@@ -122,6 +122,9 @@ export function createParticles({ detail }) {
           add(cell.type === 'sand' ? 'sand' : 'dust', x, surfaceHeight(world, x + half, z + half) + 0.08, z, { vy: 0.18, size: 0.35, grow: 0.5, solid: 0.2, drift: 3, life: 1.6 + Math.random() });
         }
       }
+      // The thin smoke of a campfire.
+      wisps = camp ? Math.min(2, wisps + dt * 4.2) : 0;
+      for (; wisps >= 1; wisps -= 1) add('smoke', camp.x + spread(0.05), camp.y + 0.12 + 0.3 * camp.much, camp.z + spread(0.05), { vx: spread(0.05), vz: spread(0.05), vy: 0.5 + Math.random() * 0.2, size: 0.11, grow: 0.34, solid: 0.17, drift: 0.9, life: 2.6 + Math.random() * 1.6 });
       fire = fires.length ? Math.min(3, fire + dt * Math.min(34, 8 + fires.length)) : 0;
       for (; fire >= 1; fire -= 1) {
         const from = fires[Math.floor(Math.random() * fires.length)];

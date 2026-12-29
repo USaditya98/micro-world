@@ -4,7 +4,8 @@ import { WATER_LEVEL } from '../config.js';
 import { FRAMES, graphics } from '../core/graphics.js';
 import { calm } from '../core/calm.js';
 import { RAIN } from '../data/rain.js';
-import { cellAt, isIce, isWet, landBounds } from '../world/grid.js';
+import { MOON_DAYS } from '../data/pictures.js';
+import { cellAt, isIce, isRiver, isWet, landBounds } from '../world/grid.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
 import { createBeyond } from './beyond.js';
@@ -29,6 +30,10 @@ import { createSongbirds } from './songbirds.js';
 import { createFlowers } from './flowers.js';
 import { createPollinators } from './pollinators.js';
 import { createPerson } from './person.js';
+import { createCanoes } from './canoe.js';
+import { createCamp } from './camp.js';
+import { mooringsOf } from '../core/boat.js';
+import { tentBlocks } from '../core/camp.js';
 import { createFireflies } from './fireflies.js';
 import { createJeep, EYES_AT_WHEEL, EYES_IN_JEEP } from './jeep.js';
 import { planSafari } from '../core/safari.js';
@@ -45,19 +50,28 @@ import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './tree
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
 import { waterUniforms } from './water-light.js';
-import { clearUniforms, createWind } from './wind.js';
+import { clearUniforms, createWind, WIND_DIRECTION } from './wind.js';
 
-// Sky and light at key hours; values in between are blended.
+// Sky and light at key hours; values in between are blended. above and below: the light that the
+// sky and the ground give back. At night only the moon and the stars are left, which is so little
+// that colours fade to blue and grey.
+const DAY = { above: '#ffffff', below: '#7d6a4f' }, NIGHT = { above: '#7d9be0', below: '#1d2742' }, TWILIGHT = { above: '#b4b6e6', below: '#4b4656' };
 const SKY = [
-  { hour: 0, sky: '#16263d', sun: '#8fb0e6', power: 0.9, ambient: 0.9 },
-  { hour: 5, sky: '#2b3b57', sun: '#9fb4dc', power: 0.8, ambient: 0.95 },
-  { hour: 7, sky: '#f0c5a0', sun: '#ffc68f', power: 2.2, ambient: 1.3 },
-  { hour: 10, sky: '#bfe0e2', sun: '#fff1d6', power: 3, ambient: 1.6 },
-  { hour: 16, sky: '#c4e0da', sun: '#ffeccb', power: 3, ambient: 1.6 },
-  { hour: 18.5, sky: '#eda583', sun: '#ff9e66', power: 2, ambient: 1.2 },
-  { hour: 20.5, sky: '#2b3b57', sun: '#9fb4dc', power: 0.8, ambient: 0.95 },
-  { hour: 24, sky: '#16263d', sun: '#8fb0e6', power: 0.9, ambient: 0.9 },
-].map((k) => ({ ...k, sky: new THREE.Color(k.sky), sun: new THREE.Color(k.sun) }));
+  { hour: 0, sky: '#060b18', sun: '#8aa9f0', power: 0.3, ambient: 0.15, ...NIGHT },
+  { hour: 4.6, sky: '#0a1224', sun: '#8aa9f0', power: 0.3, ambient: 0.16, ...NIGHT },
+  { hour: 5.7, sky: '#5a5a7e', sun: '#d9a3a0', power: 0.9, ambient: 0.55, ...TWILIGHT },
+  { hour: 7, sky: '#f0c5a0', sun: '#ffc68f', power: 2.2, ambient: 1.3, ...DAY },
+  { hour: 10, sky: '#bfe0e2', sun: '#fff1d6', power: 3, ambient: 1.6, ...DAY },
+  { hour: 16, sky: '#c4e0da', sun: '#ffeccb', power: 3, ambient: 1.6, ...DAY },
+  { hour: 18.5, sky: '#eda583', sun: '#ff9e66', power: 2, ambient: 1.2, ...DAY },
+  { hour: 19.7, sky: '#4a4468', sun: '#c98f98', power: 0.9, ambient: 0.5, ...TWILIGHT },
+  { hour: 20.6, sky: '#0a1224', sun: '#8aa9f0', power: 0.3, ambient: 0.16, ...NIGHT },
+  { hour: 24, sky: '#060b18', sun: '#8aa9f0', power: 0.3, ambient: 0.15, ...NIGHT },
+].map((k) => ({ ...k, ...Object.fromEntries(['sky', 'sun', 'above', 'below'].map((part) => [part, new THREE.Color(k[part])])) }));
+// Share of that light which is left when there is no moon in the sky.
+const MOONLESS = { power: 0.12, ambient: 0.72 };
+// From high above the eye takes in more of the land, so a little more of it shows at night.
+const FROM_ABOVE = 1.75;
 
 // The sun hands over to the moon at dusk and takes over again at dawn. The light fades
 // out for the change, so shadows never jump. HANDOVER is how many hours that takes.
@@ -202,6 +216,11 @@ export function createRenderer(canvas, { onLightning }) {
   const jeep = createJeep();
   let road = null, thrown = 0;
   scene.add(person.group, jeep.group, jeep.driver);
+  // On foot: the canoes on the shores, and the camp.
+  const canoes = createCanoes(), camp = createCamp();
+  let moored = [], burning = null, stroke = 0, wake = null;
+  canoes.group.visible = camp.group.visible = false;
+  scene.add(canoes.group, camp.group);
   const beyond = createBeyond();
   scene.add(beyond.group);
   let trunks = null;
@@ -431,6 +450,9 @@ export function createRenderer(canvas, { onLightning }) {
     else camera.clearViewOffset();
   }
 
+  // How far the night has come, and how much of the moon is lit, both from 0 to 1.
+  const nightAt = (hour) => Math.max(THREE.MathUtils.smoothstep(hour, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep(hour, 4.8, 6.6));
+  const moonAt = (day) => 0.5 + 0.5 * Math.cos((day / MOON_DAYS) * Math.PI * 2);
   const warm = new THREE.Color('#ffd08a');
   function light(hour) {
     const i = SKY.findIndex((k) => k.hour > hour);
@@ -441,15 +463,21 @@ export function createRenderer(canvas, { onLightning }) {
     sun.color.lerpColors(a.sun, b.sun, t);
     sun.intensity = a.power + (b.power - a.power) * t;
     ambient.intensity = a.ambient + (b.ambient - a.ambient) * t;
+    ambient.color.lerpColors(a.above, b.above, t);
+    ambient.groundColor.lerpColors(a.below, b.below, t);
+    const night = nightAt(hour), full = moonAt(world.clock.day + hour / 24);
+    ambient.intensity *= 1 - night * (1 - full) * (1 - MOONLESS.ambient);
+    if (hour < DAWN || hour >= DUSK) sun.intensity *= MOONLESS.power + (1 - MOONLESS.power) * full;
     // By day the sun crosses the sky, and by night the moon does.
     const change = Math.min(Math.abs(hour - DAWN), Math.abs(hour - DUSK));
     const dim = THREE.MathUtils.smoothstep(change, 0, HANDOVER);
     ambient.intensity += sun.intensity * (1 - dim) * 0.3;
     sun.intensity *= dim;
+    if (!walking) ambient.intensity *= 1 + (FROM_ABOVE - 1) * night;
     // On the forest floor the sun looks warmer, and the shade deeper.
     if (walking) {
       sun.intensity *= 1.24;
-      sun.color.lerp(warm, 0.3);
+      sun.color.lerp(warm, 0.3 * (1 - night));
       ambient.intensity *= 0.8;
     }
     applyWeather();
@@ -545,29 +573,33 @@ export function createRenderer(canvas, { onLightning }) {
     const { weather } = world;
     const rain = isSnowing(weather) ? 0 : weather.rain;
     wetUniforms.wetSky.value.copy(scene.background);
+    const dusky = blueprint || menu ? 0 : nightAt((world.clock.hour + progress) % 24);
+    wetUniforms.lightNow.value = Math.min(1, 1 - dusky * 0.88 + (sky.flash ?? 0));
+    wind.shade(wetUniforms.lightNow.value);
+    pond.shade(wetUniforms.lightNow.value);
     sunWay.subVectors(sun.position, sun.target.position).normalize();
-    const nightNow = blueprint || menu ? 0 : Math.max(THREE.MathUtils.smoothstep((world.clock.hour + progress) % 24, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep((world.clock.hour + progress) % 24, 4.8, 6.6));
-    const { fog } = air.update(world, trees, progress, { wind: wind.strength, sunWay, sun, night: nightNow, gloom: sky.gloom, sky: scene.background, off: blueprint || menu, still: calm.matches, inside: walking });
+    const { fog } = air.update(world, trees, progress, { wind: wind.strength, sunWay, sun, night: dusky, gloom: sky.gloom, sky: scene.background, off: blueprint || menu, still: calm.matches, inside: walking });
     // Fog scatters the sunlight, so shadows soften.
     sun.intensity *= 1 - fog * 0.22;
     sun.shadow.intensity *= 1 - fog * 0.45;
     sky.fog = fog;
     leafUniforms.leafSun.value.copy(sunWay);
-    leafUniforms.leafGlow.value.copy(sun.color).multiplyScalar(sun.intensity * 0.42 * (1 - nightNow) * (1 - sky.gloom));
+    leafUniforms.leafGlow.value.copy(sun.color).multiplyScalar(sun.intensity * 0.42 * (1 - dusky) * (1 - sky.gloom));
     if (blueprint) wetUniforms.cloudShade.value = 0;
     else {
       const hour = menu ? MENU_HOUR : (world.clock.hour + progress) % 24;
-      const night = Math.max(THREE.MathUtils.smoothstep(hour, 18.8, 20.6), 1 - THREE.MathUtils.smoothstep(hour, 4.8, 6.6));
+      const night = nightAt(hour);
       heavens.clouds.visible = true;
       heavens.dome.visible = !menu;
       heavens.update(world, (sky.passed ?? 0) * pace.speed, time, { camera, sun, night, gloom: sky.gloom, wind: wind.strength, sky: scene.background, flash: sky.flash, still: calm.matches, dots: renderer.getPixelRatio(), menu });
-      tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 + sun.intensity * 0.25));
+      tracks.update(world, progress, isSnowing(weather), Math.min(1, 0.25 * wetUniforms.lightNow.value + sun.intensity * 0.25));
       if (menu) tracks.mesh.visible = false;
       const dt = sky.passed ?? 0;
-      contact.tread(walking ? [...herd.walkers(), { position: shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2), tread: eyes.drive ? 0.7 : eyes.body?.grounded ? 0.3 : 0 }] : herd.walkers(), dt);
+      contact.tread(walking ? [...herd.walkers(), { position: shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2), tread: eyes.drive ? 0.7 : eyes.body?.grounded ? 0.3 : 0 }, ...pressed()] : herd.walkers(), dt);
       songbirds.group.visible = !calm.matches;
       pollinators.group.visible = !calm.matches;
       crows.group.visible = !calm.matches;
+      flames.camp = walking ? burning : null;
       flames.animate(time, dt, calm.matches, night);
       sky.night = night;
       fireflies.update(world, dt, time, { near: walking ? shift.set(eyes.x - world.size / 2, 0, eyes.y - world.size / 2) : controls.target, night: menu ? 0 : night, wind: wind.strength, scale: 1 / pixelSize(), still: calm.matches, off: menu || (!walking && camera.position.distanceTo(controls.target) > 60) });
@@ -578,7 +610,7 @@ export function createRenderer(canvas, { onLightning }) {
         lit.copy(sun.color).multiplyScalar(sun.intensity * 0.22);
         const glow = ambient.intensity * 0.24;
         lit.r += glow; lit.g += glow; lit.b += glow;
-        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu });
+        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu, camp: walking ? burning : null });
       }
     }
     applyGraphics();
@@ -668,6 +700,13 @@ export function createRenderer(canvas, { onLightning }) {
     beyond.group.visible = person.group.visible = rests.group.visible = on;
     if (on) rests.build(world, trunksNow());
     comeCloser(on);
+    canoes.group.visible = camp.group.visible = on && !way;
+    burning = wake = null;
+    if (on && !way) {
+      moored = mooringsOf(world, { depth: depthOf, trunks: trunksNow() });
+      canoes.begin(moored);
+      camp.begin();
+    } else moored = [];
     clearUniforms.clearWide.value = 0;
     Object.assign(behind, { far: 0, print: null });
     controls.enabled = !on;
@@ -693,7 +732,7 @@ export function createRenderer(canvas, { onLightning }) {
   }
 
   // What is too small, or too close to the water, to be seen in it.
-  const unmirrored = () => [...herd.specks(), fishView.group, undergrowth.group, pond.group, grass.group, flowers.group, pollinators.group, mushrooms.group, precipitation.group, tracks.glow, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh];
+  const unmirrored = () => [canoes.lids, ...herd.specks(), fishView.group, undergrowth.group, pond.group, grass.group, flowers.group, pollinators.group, mushrooms.group, precipitation.group, tracks.glow, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh];
 
   // Before the first picture of the game, of a walk or of a ride, every shader is made ready,
   // while the start screen or a curtain is in front. Browsers can prepare many at once, but only
@@ -723,6 +762,8 @@ export function createRenderer(canvas, { onLightning }) {
     const sits = eyes.drive?.own ? EYES_AT_WHEEL : EYES_IN_JEEP;
     if (eyes.drive && eyes.away < 0.05) camera.position.copy(jeep.at(sits));
     else if (eyes.drive) camera.position.lerpVectors(jeep.at(sits), camera.position, Math.min(1, eyes.away / 3));
+    // Over the knees of whoever paddles, not out of their collar.
+    if (eyes.outing?.rows && eyes.away < 0.75) { const { yaw } = eyes.outing.rows.boat, more = 0.2 * (1 - eyes.away / 0.75); camera.position.x += Math.sin(yaw) * more; camera.position.z -= Math.cos(yaw) * more; camera.position.y += more * 0.3; }
     stepBack(half);
     controls.target.copy(camera.position).addScaledVector(ahead, 5);
     camera.lookAt(controls.target);
@@ -774,22 +815,30 @@ export function createRenderer(canvas, { onLightning }) {
     camera.updateProjectionMatrix();
   }
 
+  // Whether a place is inside the walls of the tent, or right beside them.
+  function inTent({ x, y, z }, half) {
+    const tent = eyes.outing?.camp.tent;
+    if (!tent || tent.shut || y > tent.h + 1.45) return false;
+    const dx = x + half - tent.x, dy = z + half - tent.y, sin = Math.sin(tent.yaw), cos = Math.cos(tent.yaw);
+    return Math.abs(dx * sin - dy * cos) < 1.25 && Math.abs(dx * cos + dy * sin) < 1.05 - 0.6 * Math.max(0, y - tent.h);
+  }
+
   // From behind, the camera looks over the right shoulder, and comes closer where a hill or a boulder is in the way.
   function stepBack(half) {
     const dt = sky.passed ?? 0, { away } = eyes, over = Math.min(1, away / 2);
     if (away < 0.05) { behind.far = 0; return; }
     const water = waterUniforms.waterHeight.value;
     // Behind a jeep it stays in the middle, and higher.
-    const beside = eyes.drive ? 0 : 0.34 * over;
+    const beside = eyes.drive || eyes.outing?.rows || eyes.outing?.camp.tent?.shut ? 0 : 0.34 * over;
     camera.position.x += Math.cos(eyes.yaw) * beside;
     camera.position.z += Math.sin(eyes.yaw) * beside;
-    camera.position.y += (eyes.drive ? 0.45 : 0.16) * over;
+    camera.position.y += (eyes.drive ? 0.45 : eyes.outing?.rows ? 0.4 : 0.16) * over;
     const edge = world.size - 0.01, boulders = rocks.userData.shades;
     let free = away;
     for (let t = 0.3; t <= away + 0.2; t += 0.15) {
       shift.copy(camera.position).addScaledVector(ahead, -t);
       const ground = surfaceHeight(world, Math.max(0, Math.min(edge, shift.x + half)), Math.max(0, Math.min(edge, shift.z + half)));
-      if (shift.y < Math.max(ground + 0.22, water + 0.12) || boulders.some(([x, z, r]) => shift.y < ground + r * 1.3 && Math.hypot(x - shift.x, z - shift.z) < r * 0.85)) { free = Math.max(0.2, t - 0.2); break; }
+      if (shift.y < Math.max(ground + 0.22, water + 0.12) || inTent(shift, half) || boulders.some(([x, z, r]) => shift.y < ground + r * 1.3 && Math.hypot(x - shift.x, z - shift.z) < r * 0.85)) { free = Math.max(0.2, t - 0.2); break; }
     }
     behind.far = free < behind.far ? Math.max(free, behind.far - dt * 14) : behind.far + (free - behind.far) * (1 - Math.exp(-dt * 5));
     camera.position.addScaledVector(ahead, -behind.far);
@@ -800,9 +849,12 @@ export function createRenderer(canvas, { onLightning }) {
     if (!body) return;
     const x = eyes.x - half, z = eyes.y - half, seen = behind.far > 0.75 && !eyes.shot;
     // At the wheel, they are drawn with the jeep.
-    person.group.visible = !eyes.drive?.own;
+    // Nor on foot while they paddle, or sleep in their tent.
+    const { outing } = eyes;
+    person.group.visible = !eyes.drive?.own && !outing?.rows && !outing?.camp.tent?.shut;
     person.update({ ...body, night: sky.night ?? 0, x, z, yaw: eyes.yaw, tilt: eyes.tilt, seat: eyes.drive ? jeep.seat : null }, sky.passed ?? 0);
     person.show(seen);
+    if (outing && !eyes.drive) showOuting(half, seen, outing);
     camera.updateMatrixWorld();
     clearUniforms.clearTo.value.set(x, body.h + 0.85, z).applyMatrix4(camera.matrixWorldInverse);
     clearUniforms.clearWide.value = seen ? (eyes.drive ? 2.1 : 0.95) : 0;
@@ -824,14 +876,43 @@ export function createRenderer(canvas, { onLightning }) {
     if (!eyes.drive) stepInWater(x, z, body);
   }
 
+  // The canoes, the fire and the tent. outing: { rows, camp, lit }, as walk.js has them.
+  function showOuting(half, seen, { rows, camp: stands, lit }) {
+    const dt = sky.passed ?? 0, night = sky.night ?? 0, level = waterUniforms.waterHeight.value;
+    canoes.update(dt, sky.last, { half, level, depth: depthOf, rows, lit, night, wind: world.water.frozen ? -0.5 : wind.strength, look: eyes.yaw, tilt: eyes.tilt, seen });
+    burning = camp.update(dt, sky.last, { half, camp: stands, night, wind: shift.set(WIND_DIRECTION.x * wind.strength * 0.5, 0, WIND_DIRECTION.y * wind.strength * 0.5), still: calm.matches });
+    if (!rows || calm.matches) return;
+    const { boat } = rows, ahead = [Math.sin(boat.yaw), -Math.cos(boat.yaw)], right = [-ahead[1], ahead[0]];
+    const at = (along, side) => [boat.x - half + ahead[0] * along + right[0] * side, boat.y - half + ahead[1] * along + right[1] * side];
+    // Where the blade goes in, and the waves from the bow.
+    if (rows.dips) { const [x, z] = at(0.1, rows.side * 0.47); water.ripple(x, z, 0.8); particles.spray(x, level, z, 0.12); }
+    if (!wake || Math.hypot(wake.x - boat.x, wake.y - boat.y) > 0.55) {
+      wake = { x: boat.x, y: boat.y };
+      stroke += 1;
+      if (rows.speed > 0.35) water.ripple(...at(1.15, stroke % 2 ? 0.1 : -0.1), Math.min(0.7, rows.speed * 0.42));
+    }
+  }
+  // Grass that lies flat under all this.
+  function pressed() {
+    const { outing } = eyes, half = world.size / 2, list = [];
+    if (!outing || eyes.drive) return list;
+    const { fire, tent } = outing.camp;
+    if (tent) for (const { x, y } of tentBlocks(tent)) list.push({ position: { x: x - half, z: y - half }, tread: 0.95 });
+    if (fire) list.push({ position: { x: fire.x - half, z: fire.y - half }, tread: 1.05 });
+    if (fire?.log) list.push({ position: { x: fire.log.x - half, z: fire.log.y - half }, tread: 0.6 });
+    for (const boat of moored) list.push({ position: { x: boat.x - half - Math.sin(boat.yaw) * 0.8, z: boat.y - half + Math.cos(boat.yaw) * 0.8 }, tread: 0.5 });
+    return list;
+  }
+
   // Rings and drops around the feet of someone who walks through puddles or shallow water.
   let wetFoot = null, nextRing = 0;
   function stepInWater(x, z, body) {
     const rings = wetUniforms.steps.value;
     for (const ring of rings) ring.z = Math.min(9, ring.z + (sky.passed ?? 0));
-    if (calm.matches || !body.grounded || (wetFoot && Math.hypot(wetFoot.x - x, wetFoot.z - z) < 0.38)) return;
+    if (calm.matches || !(body.grounded || body.swims) || eyes.outing?.rows || (wetFoot && Math.hypot(wetFoot.x - x, wetFoot.z - z) < 0.38)) return;
     if (wetFoot && body.speed > 0.2) {
-      if (body.wet) water.ripple(x, z, 0.45);
+      if (body.swims) { water.ripple(x + Math.sin(body.facing) * 0.25, z - Math.cos(body.facing) * 0.25, 0.75); if (body.running) particles.spray(x, waterUniforms.waterHeight.value, z, 0.4); }
+      else if (body.wet) water.ripple(x, z, 0.45);
       else if (cellAt(world, Math.floor(eyes.x), Math.floor(eyes.y))?.puddle > RAIN.puddle) {
         rings[nextRing].set(x, z, 0);
         nextRing = (nextRing + 1) % rings.length;
@@ -849,6 +930,13 @@ export function createRenderer(canvas, { onLightning }) {
     if (!isWet(world, cell) && !(cell.river !== undefined)) return { h: ground, deep: 0 };
     if (world.water.frozen && isIce(world, ...at)) return { h: Math.max(ground, level), deep: 0 };
     return { h: ground, deep: Math.max(0, level - ground) };
+  }
+
+  // How deep a lake is at a place, or would be without its ice. Below 0 on land, and null beyond it.
+  function depthOf(x, y) {
+    const cell = cellAt(world, Math.floor(x), Math.floor(y)), level = waterUniforms.waterHeight.value;
+    if (!cell) return null;
+    return isRiver(cell) && Math.abs(cell.river - level) > 0.08 ? -1 : level - surfaceHeight(world, x, y);
   }
 
   // Whether a trunk or a rise in the land hides a place from the eyes.
@@ -969,6 +1057,7 @@ export function createRenderer(canvas, { onLightning }) {
     if (menu) return drawMenu(progress, time);
     herd.car = walking ? eyes.drive : null;
     herd.person = walking && !eyes.drive ? { x: eyes.x, y: eyes.y } : null;
+    herd.things = walking && !eyes.drive && eyes.outing?.camp.tent ? tentBlocks(eyes.outing.camp.tent) : [];
     herd.update(world, progress, time, camera, 1 / pixelSize());
     const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
     marker.visible = !!spot;
@@ -1127,6 +1216,9 @@ export function createRenderer(canvas, { onLightning }) {
     surfaceHeight,
     trail: tracks.trail,
     trunks: trunksNow,
+    // For the walk: where canoes are, and how deep the lakes are.
+    get canoes() { return moored; },
+    depthOf,
     inTheWay: (x, y, from) => herd?.inTheWay(x, y, from) ?? null,
     pathNear: trail.near,
     // Where the camera looks, and which way.

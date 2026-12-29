@@ -40,7 +40,7 @@ export function createSound() {
         context = new AudioContext();
         mixer = createMixer(context);
         music = createMusic(context, mixer.output);
-        forest = createForest(context, mixer.nature, mixer.footstep);
+        forest = createForest(context, mixer.nature, mixer.footstep, mixer.burn);
         applyVolume('weather');
         applyVolume('music');
       }
@@ -98,6 +98,8 @@ export function createSound() {
         if (around) forest.near(around, night);
         else forest.buzz(null);
       }
+      // No fire burns on when the walk ends, or while the world stands still.
+      if (!around?.fire || !running || muted.weather) mixer.burn(0);
       forest.engine(around?.engine && running && !muted.weather ? around.engine : null);
       mixer.setWater(around && running ? Math.max(0, 1 - around.water / 9) ** 1.6 : 0);
       const levels = levelsFor(weather, running);

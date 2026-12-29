@@ -31,6 +31,8 @@ export const wetUniforms = {
   rainTime: { value: 0 },
   // The colour that puddles reflect.
   wetSky: { value: new THREE.Color() },
+  // How bright it is for things that no lamp of the scene shines on, such as rain. 1 by day.
+  lightNow: { value: 1 },
   // Where someone has just stepped into a puddle, and how long ago.
   steps: { value: Array.from({ length: 4 }, () => new THREE.Vector3(0, 0, 9)) },
   // One dot per square: lying water, water in the ground, whether it is land, and how

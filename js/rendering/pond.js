@@ -187,5 +187,9 @@ export function createPond(world) {
     bubbles.geometry.dispose();
     bubbles.material.dispose();
   }
-  return { group, closer, update, animate, dispose };
+  // light: from 0 to 1. Bubbles would shine in the dark without it.
+  const BUBBLE = bubbles.material.color.clone();
+  const shade = (light) => bubbles.material.color.copy(BUBBLE).multiplyScalar(light);
+
+  return { group, closer, update, animate, shade, dispose };
 }

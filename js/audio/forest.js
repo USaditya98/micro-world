@@ -10,7 +10,7 @@ const SONGS = [
   () => [[0, 0.22, 560, 600], [0.3, 0.42, 640, 560], [0.85, 0.3, 540, 520]],
 ];
 
-export function createForest(context, output, footstep) {
+export function createForest(context, output, footstep, burn = () => {}) {
   const gain = (value) => { const node = context.createGain(); node.gain.value = value; return node; };
   // A faint echo sets the birds back among the trees.
   const birds = gain(1);
@@ -62,7 +62,7 @@ export function createForest(context, output, footstep) {
   }
 
   // Footsteps, and the calls of animals nearby, from the side on which they stand.
-  let strides = 0, nextCall = 0, warned = null, cued = null, welcomed = true, listened = false;
+  let strides = 0, dips = 0, nextSnap = 0, nextCall = 0, warned = null, cued = null, welcomed = true, listened = false;
   // Bees hum louder the closer they are.
   let hum = null;
   function buzz(bee) {
@@ -120,7 +120,7 @@ export function createForest(context, output, footstep) {
     birds.gain.setTargetAtTime(state ? (state.on ? 0.85 : 1.7) : 1, now, 0.8);
   }
 
-  function near({ x, y, yaw, steps, wet, ground, animals, bee, onCall, listening = false, cue = null, warning = null }, night) {
+  function near({ x, y, yaw, steps, wet, ground, animals, bee, onCall, listening = false, cue = null, warning = null, splashes = null, fire = null }, night) {
     // Not left to chance, unlike the other calls.
     if (warning && warning !== warned) { warned = warning; callFrom(warning.of, warningOf(warning.of.speciesId), { x, y, yaw }, 0.13, onCall); nextCall = Math.max(nextCall, context.currentTime + 2.5); }
     // Whoever listens hears more, from further away.
@@ -132,10 +132,18 @@ export function createForest(context, output, footstep) {
     buzz(bee);
     if (steps === null) strides = 0;
     else if (Math.floor(steps / 0.72) !== strides) {
-      if (strides) footstep(wet ? 'water' : ground);
+      if (strides) footstep(ground);
       strides = Math.floor(steps / 0.72);
     }
-    const now = context.currentTime;
+    // Each stroke of the paddle.
+    if (splashes !== null && splashes > dips) footstep('paddle');
+    dips = splashes ?? 0;
+    const now = context.currentTime, warmth = fire ? Math.max(0, 1 - fire.far / 11) ** 2 : 0;
+    burn(warmth);
+    if (warmth > 0.01 && now > nextSnap) {
+      nextSnap = now + 0.05 + Math.random() ** 2 * 0.55;
+      footstep('crackle', Math.min(1, warmth * 1.6), fire.side * 0.7);
+    }
     if (now < nextCall) return;
     nextCall = now + (listening ? 1.4 + Math.random() * 1.6 : 3 + Math.random() * 6);
     const callers = animals.filter((o) => {

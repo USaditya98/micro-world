@@ -172,7 +172,7 @@ export function createAir({ detail }) {
     wetUniforms.frosty.value = shown.dew * shown.frost;
     // The colour of the sky, warmed by a low sun. Under the moon it is faint and blue.
     const light = Math.min(1, sun.intensity / 3) * (1 - night);
-    airColor.value.set('#e9eef0').lerp(sun.color, 0.22).multiplyScalar(0.24 + 0.76 * light).lerp(sky, 0.42);
+    airColor.value.set('#e9eef0').lerp(sun.color, 0.22).multiplyScalar(0.24 - 0.215 * night + 0.76 * light).lerp(sky, 0.42);
     const { x, y, radius } = landBounds(world);
     uniforms.area.value.set(x - world.size / 2, y - world.size / 2, radius, 0);
     banks.visible = !off && Math.max(shown.fog, shown.mist) > 0.02;

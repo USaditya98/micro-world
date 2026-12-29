@@ -60,12 +60,13 @@ const FALLING = {
     }`,
   fragment: `
     uniform vec3 wetSky;
+    uniform float lightNow;
     varying vec2 vAt;
     varying float vSolid;
     void main() {
       // Brightest at the head, fading along the tail.
       float solid = vSolid * smoothstep(0.5, -0.4, vAt.y);
-      gl_FragColor = vec4(wetSky * 0.7 + 0.32, solid);
+      gl_FragColor = vec4(wetSky * 0.7 + 0.32 * lightNow, solid);
       #include <colorspace_fragment>
     }`,
 };
@@ -89,6 +90,7 @@ const SPLASHING = {
     }`,
   fragment: `
     uniform vec3 wetSky;
+    uniform float lightNow;
     varying vec2 vAt;
     varying float vSolid;
     varying float vAge;
@@ -104,7 +106,7 @@ const SPLASHING = {
       solid += 0.7 * smoothstep(0.13, 0.0, abs(length(flat_) - vAge * 0.9));
       solid = min(solid, 1.0) * vSolid;
       if (solid < 0.02) discard;
-      gl_FragColor = vec4(wetSky * 0.7 + 0.35, solid);
+      gl_FragColor = vec4(wetSky * 0.7 + 0.35 * lightNow, solid);
       #include <colorspace_fragment>
     }`,
 };
@@ -128,12 +130,13 @@ const SNOWING = {
     }`,
   fragment: `
     uniform vec3 wetSky;
+    uniform float lightNow;
     varying vec2 vAt;
     varying float vSolid;
     void main() {
       float solid = vSolid * smoothstep(1.0, 0.7, length(vAt));
       if (solid < 0.02) discard;
-      gl_FragColor = vec4(mix(wetSky, vec3(1.0), 0.75), solid);
+      gl_FragColor = vec4(mix(wetSky, vec3(lightNow), 0.75), solid);
       #include <colorspace_fragment>
     }`,
 };

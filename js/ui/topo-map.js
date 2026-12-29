@@ -18,7 +18,7 @@ export function createTopoMap({ height, lake }) {
   const head = document.createElement('div'), root = document.createElement('div');
   head.append(title, close);
   const legend = document.createElement('p');
-  for (const [icon, name] of [['bench', 'Rest spot'], ['paw', 'Animal seen'], ['follow', 'You']]) { const one = document.createElement('span'); one.append(drawIcon(icon), name); legend.append(one); }
+  for (const [icon, name] of [['bench', 'Rest spot'], ['canoe', 'Canoe'], ['paw', 'Animal seen'], ['follow', 'You']]) { const one = document.createElement('span'); one.append(drawIcon(icon), name); legend.append(one); }
   legend.append(scale);
   root.className = 'wh-map';
   root.hidden = true;
@@ -102,7 +102,7 @@ export function createTopoMap({ height, lake }) {
       pen.stroke();
       pen.setLineDash([]);
       for (const mark of marks) {
-        const colour = { seen: '#b4581c', rest: '#2f6b3a', call: '#5a3fa0', sight: '#8a5a12' }[mark.className];
+        const colour = { seen: '#b4581c', rest: '#2f6b3a', canoe: '#24698c', camp: '#b3321f', call: '#5a3fa0', sight: '#8a5a12' }[mark.className];
         if (!colour) continue;
         pen.beginPath();
         pen.arc(...on(mark.x, mark.y), 9, 0, 7);

@@ -1,11 +1,13 @@
 import { calm } from '../core/calm.js';
+import { CANOE, createPaddling, farFromCanoe, inCanoe, landingOf } from '../core/boat.js';
+import { CAMP, doorOf, lieOf, logFor, siteFor, tentBlocks } from '../core/camp.js';
 import { WALKER } from '../data/walker.js';
 import { temperOf, WARNINGS } from '../data/tempers.js';
 import { hasYoung, noticeWalker, setWalker } from '../simulation/walker.js';
-import { distance, isRiver, isWalkable, isWet, nearestWalkable } from '../world/grid.js';
+import { distance, isIce, isRiver, isWalkable, isWet, nearestWalkable } from '../world/grid.js';
 import { SPECIES } from '../data/species.js';
 import { ratePhoto } from '../core/journal.js';
-import { isWet as isRainy } from '../simulation/weather.js';
+import { isSnowing, isWet as isRainy } from '../simulation/weather.js';
 import { ambientAt, soundOfStep, elevationOf, footingOf, lengthName, METRES, paceName, placeName, soundOf, windAt } from '../core/field.js';
 import { directionOf } from './compass.js';
 import { setIcon } from './icons.js';
@@ -32,6 +34,10 @@ const STICK = 52;
 const EYES = 62;
 const GEARS = { Digit1: 'pause', Digit2: 'slow', Digit3: 'cruise', Numpad1: 'pause', Numpad2: 'slow', Numpad3: 'cruise' };
 const WAITS = { sunrise: { hour: 6, name: 'Watch the sunrise', done: 'The sun is up.' }, sunset: { hour: 18, name: 'Watch the sunset', done: 'The sun has set.' }, rain: { name: 'Wait out the rain', done: 'The rain has passed.' } };
+// The same from inside a tent.
+const SLEEPS = { sunrise: 'Sleep until sunrise', sunset: 'Rest until sunset', rain: 'Wait out the rain' };
+// How long the view stays where someone in a canoe turned it, in milliseconds.
+const HANDS_OFF = 2200;
 
 // The Human Forest View: the same living world, seen by someone walking in it. Either from
 // just behind them or through their own eyes.
@@ -54,6 +60,9 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   // What the cards say, looked up a few times a second, and an animal in view that nobody points at.
   // Who drives, on a safari.
   let ride = null;
+  // Swimming, sitting in a canoe with a paddle, and the camp: the fire and the tent that were put up.
+  let swims = false, rows = null, ashore = null, strokes = 0, turnedAt = 0;
+  let camp = { fire: null, tent: null };
   let readAt = 0, spotted = null, spottedAt = 0, trail = null, nearWater = 9, listening = 0, walked = 0;
   try { walked = Number(localStorage.getItem(WALKED)) || 0; } catch { /* Counted from here on, then. */ }
   try { third = localStorage.getItem(KEY) !== 'eyes'; } catch { /* From behind, then. */ }
@@ -94,43 +103,50 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   const help = el('p', { className: 'walk-help' });
   const DRIVE_KEYS = '<kbd>W</kbd> gas <kbd>S</kbd> brake, back <kbd>A</kbd><kbd>D</kbd> steer <kbd>Space</kbd> hand brake <kbd>Q</kbd> horn <kbd>T</kbd> let the driver drive <kbd>C</kbd> change view <kbd>B</kbd> binoculars <kbd>E</kbd> observe <kbd>F</kbd> photograph <kbd>M</kbd> map <kbd>J</kbd> journal <kbd>Esc</kbd> leave';
   const RIDE_KEYS = '<kbd>T</kbd> drive yourself <kbd>1</kbd> pause <kbd>2</kbd> slow <kbd>3</kbd> cruise <kbd>R</kbd> stop for a photo <kbd>C</kbd> change view <kbd>B</kbd> binoculars <kbd>E</kbd> observe <kbd>F</kbd> photograph <kbd>L</kbd> listen <kbd>M</kbd> map <kbd>J</kbd> journal <kbd>Esc</kbd> leave';
-  const ALL_KEYS = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>X</kbd> or <kbd>Z</kbd> crouch <kbd>Space</kbd> jump <kbd>B</kbd> binoculars <kbd>E</kbd> observe <kbd>F</kbd> photograph <kbd>L</kbd> listen <kbd>T</kbd> lantern <kbd>M</kbd> map <kbd>J</kbd> journal <kbd>C</kbd> camera <kbd>Esc</kbd> leave';
+  const ALL_KEYS = '<kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk <kbd>Shift</kbd> run <kbd>X</kbd> or <kbd>Z</kbd> crouch <kbd>Space</kbd> jump <kbd>B</kbd> binoculars <kbd>E</kbd> observe <kbd>F</kbd> photograph <kbd>L</kbd> listen <kbd>T</kbd> lantern <kbd>K</kbd> camp <kbd>R</kbd> sit, canoe, tent <kbd>M</kbd> map <kbd>J</kbd> journal <kbd>C</kbd> camera <kbd>Esc</kbd> leave';
+  const ROW_KEYS = '<kbd>W</kbd> paddle <kbd>S</kbd> back <kbd>A</kbd><kbd>D</kbd> turn <kbd>R</kbd> get out <kbd>B</kbd> binoculars <kbd>E</kbd> observe <kbd>F</kbd> photograph <kbd>L</kbd> listen <kbd>T</kbd> lantern <kbd>M</kbd> map <kbd>J</kbd> journal <kbd>C</kbd> camera <kbd>Esc</kbd> leave';
   // All keys at first, and a small reminder once they have been read.
   let helpUntil = 0;
   function showHelp(whole) {
     helpUntil = whole ? performance.now() + 14000 : 0;
-    help.innerHTML = ride.own ? DRIVE_KEYS : ride.on ? RIDE_KEYS : ALL_KEYS;
+    help.innerHTML = ride.own ? DRIVE_KEYS : ride.on ? RIDE_KEYS : rows ? ROW_KEYS : ALL_KEYS;
     help.hidden = !whole;
   }
   const crouchButton = press('Crouch', '', () => crouch()), glassesButton = press('Zoom', '', () => look());
   glassesButton.setAttribute('aria-label', 'Binoculars');
   const jumpButton = press('Jump', '', () => jump()), lampButton = press('Lantern', 'walk-lamp away', () => light());
+  // With the other tools, out of the way of the thumbs.
+  const campButton = el('button', { type: 'button', className: 'walk-round' });
+  setIcon(campButton, 'tent', 'Camp: a fire or a tent');
+  campButton.addEventListener('click', () => { campButton.blur(); openCamp(); });
   const wheelButton = press('Drive', '', () => swapWheel());
   wheelButton.hidden = true;
   const buttons = el('div', { className: 'walk-buttons' }, crouchButton, wheelButton, press('Observe', '', () => observe()), glassesButton, press('Photo', '', () => shoot()), lampButton, jumpButton);
   const map = createTopoMap({ height: view.surfaceHeight, lake: () => view.lakeLevel });
-  const hud = createWalkHud({ touch: isTouch, acts: { crouch: () => crouch(), look: () => look(), shoot: () => shoot(), listen: () => listen(), map: () => openMap(), journal: () => openJournal(), leave: () => stop(), gear: (id) => ride.gear(id), halt: () => ride.stop(), wheel: () => swapWheel(), horn: () => ride.honk(), view: () => turnView() } });
+  const hud = createWalkHud({ touch: isTouch, acts: { crouch: () => crouch(), look: () => look(), shoot: () => shoot(), listen: () => listen(), map: () => openMap(), journal: () => openJournal(), leave: () => stop(), gear: (id) => ride.gear(id), halt: () => ride.stop(), wheel: () => swapWheel(), horn: () => ride.honk(), view: () => turnView(), camp: () => openCamp(), ashore: () => land() } });
   ride = createRide({ view, tell: (words) => tell(words), isKnown: (kind) => journal.has({ type: 'animals', kind }) });
   const curtain = el('div', { className: 'walk-curtain', hidden: true }, el('b'), el('span', { textContent: 'One moment…' }));
-  const sit = press('', 'walk-sit', () => settle());
-  const waits = el('div', { className: 'walk-waits', hidden: true });
+  const sit = press('', 'walk-sit', () => use());
+  const waits = el('div', { className: 'walk-waits', hidden: true }), camps = el('div', { className: 'walk-waits walk-camps', hidden: true });
   sit.hidden = true;
-  root.append(el('div', { className: 'walk-glasses' }), ...hud.parts, ...(isTouch ? [el('div', { className: 'walk-top' }, listens, chart, pages, swap, leave)] : []), el('i', { className: 'walk-aim' }), news, sit, waits, map.root, flash, curtain, ...(isTouch ? [pad, buttons] : [help]));
+  root.append(el('div', { className: 'walk-glasses' }), ...hud.parts, ...(isTouch ? [el('div', { className: 'walk-top' }, campButton, listens, chart, pages, swap, leave)] : []), el('i', { className: 'walk-aim' }), news, sit, waits, camps, map.root, flash, curtain, ...(isTouch ? [pad, buttons] : [help]));
 
   function jump() {
     if (ride.on) return ride.own ? ride.honk() : ride.stop();
     if (rest) return rise();
+    if (swims || rows) return undefined;
     if (low) return crouch(false);
     if (me.grounded) { me.up = WALKER.jump; me.grounded = false; }
     return undefined;
   }
   function crouch(on = !low) {
-    if (rest || (ride.on && on)) return;
+    if (rest || ((ride.on || swims || rows) && on)) return;
     low = on;
     crouchButton.setAttribute('aria-pressed', String(low));
     if (!isTouch) hud.press({ crouch: low });
   }
   function look(on = !glasses) {
+    if (on && (swims || rest?.tent)) return;
     glasses = on;
     if (on) zoom = WALKER.glasses.view;
     root.classList.toggle('glasses', on);
@@ -139,9 +155,9 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   }
   // The lantern is lit from dusk to dawn, unless its owner thinks otherwise. That lasts until the light changes.
   let dark = false, chosen = null;
-  const isLit = () => !ride.on && (chosen ?? dark);
+  const isLit = () => !ride.on && !swims && (chosen ?? dark);
   function light() {
-    if (ride.on) return;
+    if (ride.on || swims) return;
     chosen = !isLit();
     tell(chosen ? 'Your lantern is lit.' : 'You put out your lantern.');
   }
@@ -183,8 +199,141 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     if (!help.hidden) showHelp(true);
   }
 
+  // Logs to sit on: those that lie there anyway, and the one beside the fire.
+  const seats = () => (camp.fire?.log ? [...view.rests, camp.fire.log] : view.rests);
   // Sitting down on the closest log, and getting up again.
-  const restNear = () => !ride.on && view.rests.find((spot) => Math.hypot(spot.x - me.x, spot.y - me.y) < WALKER.sitsWithin);
+  const restNear = () => !ride.on && !swims && !rows && seats().find((spot) => Math.hypot(spot.x - me.x, spot.y - me.y) < WALKER.sitsWithin);
+  const canoeNear = () => !ride.on && !rows && view.canoes.find((boat) => farFromCanoe(boat, me) < CANOE.boards);
+  const tentNear = () => {
+    if (!camp.tent || ride.on || swims || rows) return false;
+    const door = doorOf(camp.tent);
+    return Math.hypot(door.x - me.x, door.y - me.y) < CAMP.door;
+  };
+  // What R does here: get up, get out, get in or sit down.
+  function use() {
+    if (rest) return rise();
+    if (rows) return land();
+    if (tentNear()) return enter();
+    const boat = canoeNear();
+    if (boat) return board(boat);
+    return settle();
+  }
+
+  // In a canoe, and out of it again.
+  function board(boat) {
+    if (world.water?.frozen && isIce(world, Math.floor(inCanoe(boat, 1).x), Math.floor(inCanoe(boat, 1).y))) { tell('The canoe is frozen into the ice.'); return; }
+    crouch(false);
+    closeCamp();
+    swims = false;
+    rows = createPaddling(boat, { depth: view.depthOf, trunks: view.trunks });
+    ashore = null;
+    strokes = 0;
+    turnedAt = 0;
+    held.clear();
+    const seat = inCanoe(boat, CANOE.seat);
+    Object.assign(me, { x: seat.x, y: seat.y, h: view.lakeLevel, up: 0, grounded: true, speed: 0, far: 0, wet: false, yaw: boat.yaw, facing: boat.yaw, tilt: third ? -0.2 : -0.12 });
+    showRow();
+    tell(isTouch ? 'You sit in the canoe. The left thumb paddles: up is ahead, to the sides it turns.' : 'You sit in the canoe. W paddles ahead, S back, A and D turn. R gets out.');
+  }
+  const stands = (x, y) => { const place = footing(x, y); return !place || place.deep > WALKER.floats || blocked(x, y) ? null : place.deep; };
+  function land() {
+    const { boat } = rows.now, shore = landingOf(boat, stands);
+    // Far from the shore there is only the water.
+    const at = shore ?? [1, -1].map((side) => inCanoe(boat, CANOE.seat, side * 0.75)).find((side) => footing(side.x, side.y));
+    if (!at) return;
+    rows = null;
+    Object.assign(me, { x: at.x, y: at.y, speed: 0, far: 0, up: 0, grounded: true });
+    const place = view.footing(me.x, me.y);
+    me.h = floorOf(place);
+    if (shore) { me.yaw = Math.atan2(at.x - boat.x, boat.y - at.y); me.facing = me.yaw; } else tell('You slip into the water. The canoe waits for you here.');
+    held.clear();
+    showRow();
+  }
+  function showRow() {
+    root.classList.toggle('rowing', Boolean(rows));
+    crouchButton.hidden = campButton.hidden = jumpButton.hidden = Boolean(rows);
+    if (!isTouch) hud.row(Boolean(rows));
+    if (!help.hidden) showHelp(true);
+  }
+
+  // The tent, from inside. Whoever sleeps sees it from outside, until they wake.
+  function enter() {
+    const door = doorOf(camp.tent), { yaw } = camp.tent;
+    crouch(false);
+    look(false);
+    closeCamp();
+    camp.tent.shut = true;
+    rest = { spot: { x: camp.tent.x, y: camp.tent.y, yaw }, door, until: null, near: false, tent: true };
+    Object.assign(me, { x: camp.tent.x, y: camp.tent.y, h: camp.tent.h, up: 0, grounded: true, speed: 0, facing: yaw + Math.PI, tilt: -0.16 });
+    held.clear();
+    if (dark) wait('sunrise'); else showWaits();
+  }
+
+  // Putting up a fire or a tent, and taking them away again.
+  function closeCamp() { camps.hidden = true; }
+  const fireNear = () => camp.fire && Math.hypot(camp.fire.x - me.x, camp.fire.y - me.y) < CAMP.tends;
+  const campHere = () => ({
+    footing: view.footing, trunks: view.trunks(), rain: isSnowing(world.weather) ? 0 : world.weather.rain ?? 0,
+    iced: (x, y) => isIce(world, Math.floor(x), Math.floor(y)),
+    rings: view.rests.map(({ x, y, yaw }) => ({ x: x + Math.sin(yaw) * CAMP.seat, y: y - Math.cos(yaw) * CAMP.seat, yaw })),
+    things: [...solids(), ...seats().map(({ x, y }) => ({ x, y, r: 0.45 }))],
+  });
+  function lightFire() {
+    closeCamp();
+    if (camp.fire?.lit && fireNear()) {
+      camp.fire.lit = false;
+      tell('You pour water over the embers. The fire is out.');
+      return;
+    }
+    const here = campHere();
+    if (camp.fire && fireNear()) {
+      if (here.rain > CAMP.drowns) { tell(siteFor('fire', me, here).no); return; }
+      camp.fire.lit = true;
+      tell('The fire burns again.');
+      return;
+    }
+    // A little to the right of whoever is seen from behind, or they would hide it.
+    const site = siteFor('fire', third ? { x: me.x, y: me.y, yaw: me.yaw + 0.42 } : me, here);
+    if (site.no) { tell(site.no); return; }
+    const high = (at) => at && { ...at, h: view.footing(at.x, at.y)?.h ?? me.h };
+    const lie = lieOf('fire', site, view.footing);
+    camp.fire = { ...site, h: lie?.h ?? me.h, lie, lit: true, log: site.ring ? null : high(logFor(site, me, here)) };
+    tell(camp.fire.ring || camp.fire.log ? `Your campfire burns. Sit down on the log ${isTouch ? 'beside it' : 'with R'} to watch it.` : 'Your campfire burns.');
+  }
+  function pitch() {
+    closeCamp();
+    if (camp.tent && Math.hypot(camp.tent.x - me.x, camp.tent.y - me.y) < 3.4) {
+      camp.tent = null;
+      tell('You pack up your tent.');
+      return;
+    }
+    const here = campHere(), old = camp.tent;
+    camp.tent = null;
+    const site = siteFor('tent', me, { ...here, things: [...solids(), ...seats().map(({ x, y }) => ({ x, y, r: 0.45 }))] });
+    if (site.no) { camp.tent = old; tell(site.no); return; }
+    const lie = lieOf('tent', site, view.footing);
+    camp.tent = { ...site, h: lie.h, lie, shut: false };
+    tell(isTouch ? 'Your tent stands. Go to its door to sleep in it.' : 'Your tent stands. Press R at its door to sleep in it.');
+  }
+  function openCamp() {
+    if (ride.on || rest) return;
+    if (!camps.hidden) { closeCamp(); return; }
+    if (swims || rows) { tell('Go ashore first to make a camp.'); return; }
+    const near = fireNear(), tent = camp.tent && Math.hypot(camp.tent.x - me.x, camp.tent.y - me.y) < 3.4, key = (n) => (isTouch ? '' : ` (${n})`);
+    camps.replaceChildren(
+      press(`${near ? (camp.fire.lit ? 'Put out the fire' : 'Light the fire again') : 'Light a campfire'}${key(1)}`, '', () => lightFire()),
+      press(`${tent ? 'Pack up the tent' : 'Pitch the tent'}${key(2)}`, '', () => pitch()),
+    );
+    camps.hidden = false;
+    camps.from = { x: me.x, y: me.y };
+  }
+  // The rain, and whoever walks off while they choose.
+  function tendCamp() {
+    if (camp.fire?.lit && !isSnowing(world.weather) && world.weather.rain > CAMP.drowns) { camp.fire.lit = false; tell('The rain puts out your campfire.'); }
+    if (!camps.hidden && (rest || swims || rows || Math.hypot(camps.from.x - me.x, camps.from.y - me.y) > 1.2)) closeCamp();
+  }
+  // Round things of the camp that nobody walks through: { x, y, r }.
+  const solids = () => [...(camp.tent ? tentBlocks(camp.tent) : []), ...(camp.fire ? [{ x: camp.fire.x, y: camp.fire.y, r: camp.fire.lit ? 0.36 : 0.26 }] : [])];
   // E sits down where there is nothing else to look at.
   const canSit = () => !rest && !glasses && Boolean(restNear()) && !(seen && seen.type !== 'trees');
   function settle() {
@@ -198,9 +347,14 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   }
   function rise() {
     if (!rest) return;
-    const { x, y, yaw } = rest.spot;
+    const { x, y, yaw } = rest.spot, { door } = rest;
     rest = null;
     waits.hidden = true;
+    if (door) {
+      camp.tent.shut = false;
+      Object.assign(me, { x: door.x, y: door.y, h: view.footing(door.x, door.y)?.h ?? me.h, yaw: yaw + Math.PI, facing: yaw + Math.PI, tilt: third ? -0.14 : -0.04 });
+      return;
+    }
     // Beside the ring of stones, not in it.
     const next = [0.75, -0.75].map((side) => ({ x: x + Math.cos(yaw) * side + Math.sin(yaw) * 0.5, y: y + Math.sin(yaw) * side - Math.cos(yaw) * 0.5 })).find((at) => footing(at.x, at.y));
     if (next) Object.assign(me, next);
@@ -209,14 +363,21 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   function showWaits() {
     waits.hidden = false;
     const raining = isRainy(world.weather.type);
-    const choices = rest.until ? [press('Stop waiting', '', () => wait(null))] : ['sunrise', 'sunset', ...(raining ? ['rain'] : [])].map((id) => press(WAITS[id].name, '', () => wait(id)));
-    waits.replaceChildren(...choices, press(isTouch ? 'Stand up' : 'Stand up (R)', '', () => rise()));
+    const choices = rest.until ? [press(rest.tent && rest.until === 'sunrise' ? 'Wake up' : 'Stop waiting', '', () => wait(null))] : [...(rest.tent ? [world.clock.hour >= 6 && world.clock.hour < 16 ? 'sunset' : 'sunrise'] : ['sunrise', 'sunset']), ...(raining ? ['rain'] : [])].map((id) => press(rest.tent ? SLEEPS[id] : WAITS[id].name, '', () => wait(id)));
+    waits.replaceChildren(...choices, press(`${rest.tent ? 'Leave the tent' : 'Stand up'}${isTouch ? '' : ' (R)'}`, '', () => rise()));
     // Buttons need the mouse back. The walk goes on.
     if (locks) { locks = false; document.exitPointerLock(); }
   }
   function waitOn() {
     if (!rest?.until) return;
     const { hour, done } = WAITS[rest.until], now = world.clock.hour;
+    // A sleeper wakes when the hour has come, and does not watch it pass.
+    if (rest.tent && hour !== undefined) {
+      if (now !== hour) return;
+      tell(rest.until === 'sunrise' ? 'Good morning. The sun is coming up.' : 'The sun is about to set.');
+      wait(null);
+      return;
+    }
     if (hour === undefined ? isRainy(world.weather.type) : !rest.near || now === hour - 1 || now === hour) {
       if (hour !== undefined && (now === hour - 1 || now === hour)) rest.near = true;
       return;
@@ -226,6 +387,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   }
 
   function observe() {
+    if (rest?.tent) return;
     if (canSit()) { settle(); return; }
     if (!(seen && seen.type !== 'trees') && trail) { tell(readTracks(trail)); return; }
     if (seen?.type === 'animals') remember(seen);
@@ -317,7 +479,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
       if (['warn', 'stare'].includes(o.state) && was?.state !== o.state && (!upset || (o.state === 'warn') - (upset.state === 'warn') || distance(upset, world.walker) - far) > 0) upset = o;
       if (bolts && was && !was.bolts && was.far <= WALKER.scares[world.walker.pace] + 1 && world.walker.pace && now > warnedAt) {
         warnedAt = now + 25000;
-        tell(`You startled ${/^[aeiou]/i.test(SPECIES[o.speciesId].name) ? 'an' : 'a'} ${SPECIES[o.speciesId].name}. ${low ? 'Stand still for a while.' : ride.on ? 'Slow down to come closer.' : isTouch ? 'Crouch to come closer.' : 'Crouch with X to come closer.'}`);
+        tell(`You startled ${/^[aeiou]/i.test(SPECIES[o.speciesId].name) ? 'an' : 'a'} ${SPECIES[o.speciesId].name}. ${low ? 'Stand still for a while.' : ride.on ? 'Slow down to come closer.' : rows ? 'Let the canoe drift to come closer.' : swims ? 'Swim slowly to come closer.' : isTouch ? 'Crouch to come closer.' : 'Crouch with X to come closer.'}`);
       }
     }
     if (upset) noticeWarning(upset, now);
@@ -344,14 +506,15 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   // Ground under a point, or null where nobody can stand.
   function footing(x, y) {
     const place = view.footing(x, y);
-    if (!place || place.deep > WALKER.depth) return null;
-    return place;
+    return place ?? null;
   }
-  const blocked = (x, y) => view.trunks().some((trunk) => {
+  // What carries someone at a place: the ground, or the water where it is deep.
+  const floorOf = (place) => Math.max(place.h, place.h + place.deep - WALKER.floats);
+  const blocked = (x, y) => [...view.trunks(), ...solids()].some((trunk) => {
     const near = trunk.r + WALKER.body, now = Math.hypot(trunk.x - x, trunk.y - y);
     // Whoever is inside one already may always step out.
     return now < near && now < Math.hypot(trunk.x - me.x, trunk.y - me.y);
-  }) || view.inTheWay(x, y, me) !== null;
+  }) || view.canoes.some((boat) => { const now = farFromCanoe(boat, { x, y }); return now < WALKER.body * 0.7 && now < farFromCanoe(boat, me); }) || view.inTheWay(x, y, me) !== null;
   function step(dx, dy) {
     const far = Math.hypot(dx, dy);
     if (!far) return false;
@@ -360,7 +523,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     // Judged a little ahead, so that small bumps do not stop anyone.
     const ahead = footing(me.x + (dx / far) * 0.3, me.y + (dy / far) * 0.3);
     const here = footing(me.x, me.y);
-    if (here && next.h > me.h + 0.02 && ((ahead ?? next).h - here.h) / 0.3 > WALKER.climbs) return false;
+    if (here && floorOf(next) > me.h + 0.02 && (floorOf(ahead ?? next) - floorOf(here)) / 0.3 > (here.deep > 0.1 ? WALKER.scrambles : WALKER.climbs)) return false;
     me.x += dx;
     me.y += dy;
     return true;
@@ -379,6 +542,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
       ride.move(dt, me, last, { turn: one(turn), gas: one(gas), brake: held.has('Space') });
       return;
     }
+    if (rows) { paddle(dt); return; }
     if (rest) {
       if (stick || [...held].some((code) => KEYS[code])) rise();
       else { running = false; me.speed = me.far = 0; return; }
@@ -390,9 +554,12 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     const strength = Math.min(1, push);
     // The far end of the joystick runs.
     running = strength > 0 && (held.has('ShiftLeft') || held.has('ShiftRight') || (stick && push > 0.95 && !low)) && !glasses;
+    const deep = view.footing(me.x, me.y)?.deep ?? 0;
     if (running && low) crouch(false);
-    const goal = strength * (running ? WALKER.runs : low || glasses ? WALKER.creeps : WALKER.walks) * (me.wet ? WALKER.wades : 1);
-    me.speed += (goal - me.speed) * (1 - Math.exp(-dt * 10));
+    // The deeper the water, the harder it is to walk through.
+    const wades = me.wet ? WALKER.wades + (WALKER.trudges - WALKER.wades) * Math.min(1, deep / WALKER.floats) : 1;
+    const goal = strength * (swims ? (running ? WALKER.races : WALKER.swims) : (running ? WALKER.runs : low || glasses ? WALKER.creeps : WALKER.walks) * wades);
+    me.speed += (goal - me.speed) * (1 - Math.exp(-dt * (swims ? 2.5 : 10)));
     me.far = 0;
     if (push > 0.05) {
       const way = Math.atan2(side, ahead) + me.yaw, far = me.speed * dt;
@@ -400,23 +567,45 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
       // Slides along whatever is in the way.
       if (step(dx, dy) || step(dx, 0) || step(0, dy)) { me.step += far; me.far = far; }
       else me.speed = 0;
-      face(way, dt * 9);
+      face(way, dt * (swims ? 4 : 9));
     } else if (away < 0.5 || observed) face(me.yaw, dt * 5);
     const place = footing(me.x, me.y) ?? view.footing(me.x, me.y);
     if (!place) return;
     me.wet = place.deep > 0.08;
+    // Where nobody can stand they swim, and a little further in before they stand again.
+    const afloat = place.deep > WALKER.floats - (swims ? 0.07 : 0);
+    if (afloat !== swims) {
+      swims = afloat;
+      if (swims) { crouch(false); look(false); if (!told || news.hidden) tell(isTouch ? 'The water is deep here, so you swim.' : 'The water is deep here, so you swim. Shift swims faster.'); }
+    }
+    const floor = floorOf(place);
     me.up -= WALKER.gravity * dt;
     me.h += me.up * dt;
-    if (me.h <= place.h || (me.grounded && me.up <= 0)) {
+    if (me.h <= floor || (me.grounded && me.up <= 0)) {
       // Feet follow the ground smoothly, up and down.
-      me.h = me.grounded ? me.h + (place.h - me.h) * (1 - Math.exp(-dt * 18)) : place.h;
-      if (me.h < place.h - 0.25) me.h = place.h - 0.25;
+      me.h = me.grounded ? me.h + (floor - me.h) * (1 - Math.exp(-dt * 18)) : floor;
+      if (me.h < floor - 0.25) me.h = floor - 0.25;
       me.up = 0;
       me.grounded = true;
     }
   }
 
+  function paddle(dt) {
+    let turn = 0, ahead = 0;
+    for (const code of held) if (KEYS[code]) { turn += KEYS[code][0]; ahead += KEYS[code][1]; }
+    if (stick) { turn += Math.abs(stick.dx) < 0.16 ? 0 : stick.dx * 1.1; ahead -= Math.abs(stick.dy) < 0.16 ? 0 : stick.dy * 1.1; }
+    const one = (v) => Math.max(-1, Math.min(1, v)), { boat } = rows.now, was = boat.yaw, now = rows.update(dt, { ahead: one(ahead), turn: one(turn) });
+    if (now.dips) strokes += 1;
+    const seat = inCanoe(boat, CANOE.seat), turned = Math.atan2(Math.sin(boat.yaw - was), Math.cos(boat.yaw - was));
+    running = false;
+    Object.assign(me, { x: seat.x, y: seat.y, h: view.lakeLevel, speed: Math.abs(now.speed), far: now.far, facing: boat.yaw, grounded: true, wet: false });
+    // The view turns with the canoe, and back to its bow when nobody looks elsewhere.
+    me.yaw += turned;
+    if (last - turnedAt > HANDS_OFF && (me.speed > 0.25 || Math.abs(now.turning) > 0.2)) me.yaw += Math.atan2(Math.sin(boat.yaw - me.yaw), Math.cos(boat.yaw - me.yaw)) * (1 - Math.exp(-dt * 1.3));
+  }
+
   function turn(dx, dy) {
+    turnedAt = performance.now();
     if (ride.on) ride.touch(performance.now());
     // Finer movements the closer the view.
     const fine = lens / EYES;
@@ -433,13 +622,14 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     const last = path.at(-1);
     if (!last || Math.hypot(last.x - me.x, last.y - me.y) > 0.8) { path.push({ x: me.x, y: me.y }); if (path.length > 900) path.shift(); }
     const { pace } = world.walker, moving = me.speed > 0.3, place = view.footing(me.x, me.y);
-    const [ground, how] = footingOf(world, me.x, me.y, place?.deep ?? 0), wind = windAt(world, me);
+    if (rows) ashore = landingOf(rows.now.boat, stands);
+    const [ground, how] = rows ? ['Open water', world.weather.type === 'storm' ? 'Rough' : windAt(world, me).speed > 22 ? 'Choppy' : 'Calm'] : footingOf(world, me.x, me.y, place?.deep ?? 0), wind = windAt(world, me);
     const [call] = calls, caller = call && (journal.has({ type: 'animals', kind: call.of.speciesId }) ? `${SPECIES[call.of.speciesId].name} calling` : `${soundOf(call.of.speciesId)} detected`);
-    const { loud, says } = ambientAt(world, { water: nearWater, pace: pace || (low ? 3 : 1), moving, call: caller, engine: ride.on ? me.speed : null });
+    const { loud, says } = ambientAt(world, { water: nearWater, pace: pace || (low ? 3 : 1), moving, call: caller, engine: ride.on ? me.speed : null, afloat: rows ? 'Your paddle' : swims ? 'Your own splashes' : null });
     const { found, all } = journal.count(), minutes = Math.floor(progress * 4) * 15;
     reading = {
-      pace: `Pace: ${rest ? 'Sitting (Silent)' : paceName(low ? 3 : pace, moving)}`,
-      stance: `Stance: ${rest ? 'Seated [Stand: R]' : low ? 'Crouched [Stand: X]' : 'Upright [Crouch: X]'}`,
+      pace: `Pace: ${rest ? (rest.tent ? (rest.until ? 'Asleep' : 'Resting') : 'Sitting (Silent)') : rows ? (moving ? 'Paddling (Quiet)' : 'Drifting (Silent)') : swims ? (!moving ? 'Treading water' : pace === 2 ? 'Swimming fast (Loud)' : 'Swimming (Quiet)') : paceName(low ? 3 : pace, moving)}`,
+      stance: `Stance: ${rest?.tent ? 'In the tent [Leave: R]' : rows ? 'In the canoe [Get out: R]' : swims ? 'In deep water' : rest ? 'Seated [Stand: R]' : low ? 'Crouched [Stand: X]' : 'Upright [Crouch: X]'}`,
       ground: `Terrain: ${ground} (${how})`,
       walked: `Distance Explored: ${lengthName(walked)}`, found: `Species Documented: ${found} / ${all}`, score: `${found} / ${all} found`,
       high: `Elev: ${elevationOf(world, me.h, view.lakeLevel)}m`, place: placeName(world, me.x, me.y),
@@ -494,19 +684,21 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     walker.pace = ride.on && ride.now.horn ? 2 : me.speed < 0.3 ? 0 : ride.on ? 4 : running ? 2 : low || glasses ? 3 : 1;
     waitOn();
     noticeStartled(now);
-    const drop = rest ? WALKER.sits : low ? WALKER.crouches : 0;
+    tendCamp();
+    const drop = rows ? WALKER.eyes - WALKER.paddles : swims ? WALKER.sinks : rest ? WALKER.sits : low ? WALKER.crouches : 0;
     sunk = calm.matches ? drop : sunk + (drop - sunk) * (1 - Math.exp(-dt * 9));
     const wide = glasses ? zoom : EYES;
     lens = calm.matches || Math.abs(wide - lens) < 0.1 ? wide : lens + (wide - lens) * (1 - Math.exp(-dt * 11));
-    const bob = calm.matches || !me.grounded ? 0 : Math.sin(me.step * 4.4) * 0.022 * Math.min(1, me.speed);
-    const goal = glasses ? 0 : ride.on ? ride.away : third ? back : 0;
+    const bob = calm.matches || !me.grounded || rows ? 0 : swims ? Math.sin(now / 620) * 0.02 : Math.sin(me.step * 4.4) * 0.022 * Math.min(1, me.speed);
+    const goal = rest?.tent ? WALKER.tentFrom : glasses ? 0 : ride.on ? ride.away : third ? back + (rows ? 0.9 : 0) : 0;
     away = calm.matches || Math.abs(goal - away) < 0.01 ? goal : away + (goal - away) * (1 - Math.exp(-dt * 7));
     view.look({
       // Whoever takes a picture is not in it.
       shot,
       drive: ride.on ? ride.now : null,
+      outing: ride.on ? null : { rows: rows?.now ?? null, camp, lit: isLit() },
       x: me.x, y: me.y, lens, h: me.h + WALKER.eyes - sunk + bob * (1 - Math.min(1, away)), yaw: me.yaw, tilt: me.tilt, away,
-      body: { h: me.h, facing: me.facing, speed: me.speed, far: me.far, running: walker.pace === 2, grounded: me.grounded, wet: me.wet, crouched: low, lit: isLit(), seated: Boolean(rest) || ride.on, watching: Boolean(observed) || (ride.on && glasses) },
+      body: { h: me.h, facing: me.facing, speed: me.speed, far: me.far, running: walker.pace === 2, grounded: me.grounded && !swims && !rows, swims, level: view.lakeLevel, wet: me.wet && !swims, crouched: low, lit: isLit(), seated: Boolean(rest) || ride.on, watching: Boolean(observed) || (ride.on && glasses) },
     });
     if (me.far) onMoved(me.far * METRES, ride.on);
     if (ride.on) driven += me.far * METRES;
@@ -526,14 +718,24 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     }
     root.classList.toggle('listening', Boolean(listening));
     if (!isTouch) hud.press({ listen: Boolean(listening), map: map.on });
-    const marks = [water, ...calls, ...sightings.values(), ...view.rests.map((spot, i) => ({ id: `rest-${i}`, icon: 'bench', x: spot.x, y: spot.y, className: 'rest' }))].filter((mark) => mark && Math.hypot(mark.x - me.x, mark.y - me.y) > 1.2);
+    const marks = [water, ...calls, ...sightings.values(), ...view.rests.map((spot, i) => ({ id: `rest-${i}`, icon: 'bench', x: spot.x, y: spot.y, className: 'rest' })), ...(ride.on ? [] : view.canoes.map(({ x, y }, i) => rows?.now.boat === view.canoes[i] ? null : { id: `canoe-${i}`, icon: 'canoe', x, y, className: 'canoe' })), camp.tent && { id: 'tent', icon: 'tent', ...doorOf(camp.tent), className: 'camp' }, !camp.tent && camp.fire?.lit && { id: 'fire', icon: 'fire', x: camp.fire.x, y: camp.fire.y, className: 'camp' }].filter((mark) => mark && Math.hypot(mark.x - me.x, mark.y - me.y) > 1.2);
     hud.compass.update(me, marks);
     map.update(ride.on ? { ...me, yaw: me.facing } : me, ride.on ? [...marks, ...road.zones.map((zone) => ({ x: zone.x + 0.5, y: zone.y + 0.5, className: 'sight', name: zone.name }))] : marks, path, reading.place, ride.on ? road.dots : null);
     showScene();
     if (helpUntil && now > helpUntil) showHelp(false);
-    sit.hidden = Boolean(rest) || glasses || !restNear();
-    if (!sit.hidden) { const words = isTouch ? 'Sit down' : `Press ${canSit() ? 'E' : 'R'} to sit down`; if (sit.textContent !== words) sit.textContent = words; }
+    const offer = whatNext();
+    sit.hidden = !offer;
+    if (offer && sit.textContent !== offer) sit.textContent = offer;
     if (!news.hidden && now > told) news.hidden = true;
+  }
+
+  // What the button above the middle of the bottom says, or nothing.
+  function whatNext() {
+    if (rest || glasses || ride.on || !camps.hidden) return null;
+    if (rows) return ashore ? (isTouch ? 'Step ashore' : 'Press R to step ashore') : isTouch ? 'Get out and swim' : null;
+    if (tentNear()) return isTouch ? 'Go into the tent' : 'Press R to go into the tent';
+    if (canoeNear()) return isTouch ? 'Get into the canoe' : 'Press R to get into the canoe';
+    return restNear() ? (isTouch ? 'Sit down' : `Press ${canSit() ? 'E' : 'R'} to sit down`) : null;
   }
 
   const lock = () => {
@@ -593,7 +795,12 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     sightings.clear();
     moods.clear();
     warning = null;
-    waits.hidden = true;
+    waits.hidden = camps.hidden = true;
+    swims = false;
+    rows = ashore = null;
+    camp = { fire: null, tent: null };
+    root.classList.remove('rowing');
+    if (!isTouch) hud.row(false);
     showHelp(false);
     news.hidden = true;
     Object.assign(me, { x: at.x + 0.5, y: at.y + 0.5, up: 0, tilt: third ? -0.14 : -0.04, yaw: from.yaw, facing: from.yaw, far: 0, grounded: true, step: 0, speed: 0 });
@@ -606,7 +813,8 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     if (road) Object.assign(world.walker, { drives: true, x: Math.floor(me.x), y: Math.floor(me.y) });
     root.classList.toggle('riding', ride.on);
     if (ride.on) away = ride.away;
-    crouchButton.hidden = ride.on;
+    crouchButton.hidden = campButton.hidden = ride.on;
+    jumpButton.hidden = false;
     showRide();
     showSwap();
     curtainAt = last + 250;
@@ -625,7 +833,8 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   function stop() {
     if (!on) return;
     on = false;
-    rest = null;
+    rest = rows = null;
+    swims = false;
     ride.end();
     setWalker(world, null);
     root.hidden = true;
@@ -640,7 +849,7 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
 
   window.addEventListener('keydown', (event) => {
     if (!on || event.ctrlKey || event.metaKey || event.altKey || document.querySelector('dialog[open]')) return;
-    if (event.code === 'Escape') { if (map.on) openMap(); else if (glasses) look(false); else stop(); }
+    if (event.code === 'Escape') { if (!camps.hidden) closeCamp(); else if (map.on) openMap(); else if (glasses) look(false); else stop(); }
     else if (ride.on && GEARS[event.code]) { if (!event.repeat) ride.gear(GEARS[event.code]); }
     else if (ride.on && event.code === 'KeyT') { if (!event.repeat) swapWheel(); }
     else if (ride.own && event.code === 'KeyQ') { if (!event.repeat) ride.honk(); }
@@ -652,7 +861,9 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
     else if (event.code === 'KeyB') { if (!event.repeat) look(); }
     else if (event.code === 'KeyL') { if (!event.repeat) listen(); }
     else if (event.code === 'KeyM') { if (!event.repeat) openMap(); }
-    else if (event.code === 'KeyR') { if (!event.repeat) { if (rest) rise(); else settle(); } }
+    else if (event.code === 'KeyR') { if (!event.repeat) use(); }
+    else if (event.code === 'KeyK') { if (!event.repeat) openCamp(); }
+    else if (!camps.hidden && ['Digit1', 'Numpad1', 'Digit2', 'Numpad2'].includes(event.code)) { if (!event.repeat) { if (event.code.endsWith('1')) lightFire(); else pitch(); } }
     else if (event.code === 'KeyH') { if (!event.repeat) showHelp(help.hidden); }
     else if (event.code === 'Space') { if (!event.repeat) jump(); }
     else if (event.code === 'KeyE') { if (!event.repeat) observe(); }
@@ -752,6 +963,9 @@ export function createWalk({ root, canvas, view, journal, onObserve, onMoved, on
   return { get on() { return on; }, get third() { return third; }, get riding() { return ride.on; }, get engine() { return ride.on ? { speed: me.speed, on: !listening && !ride.quiet, horn: ride.now.horn } : null; }, get place() { return me; }, get resting() { return Boolean(rest); },
     // How long an hour lasts: short for someone who sits and waits, until the moment comes.
     get hour() { return !rest?.until ? WALKER.hour : rest.near ? WALKER.watchHour : WALKER.restHour; },
+    // Water and fire that can be heard: how often a paddle went in, whether someone swims, and the fire.
+    get camp() { return camp; }, get splashes() { return rows ? strokes : null; }, get swims() { return swims; },
+    get fire() { return on && camp.fire?.lit ? { far: Math.hypot(camp.fire.x - me.x, camp.fire.y - me.y), side: Math.sin(Math.atan2(camp.fire.x - me.x, me.y - camp.fire.y) - me.yaw) } : null; },
     // What a step sounds like here.
     get ground() { return soundOfStep(world, me.x, me.y); },
     // Changes at each sight along the road.

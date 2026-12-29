@@ -81,6 +81,8 @@ export const LESSONS = [
       { text: 'Press C to see through your own eyes, and again to see yourself from behind. The mouse wheel moves the camera closer or further away.', touch: 'Tap the button beside the cross to see through your own eyes. Tap it again to see yourself from behind.', target: '.walk-swap', needs: WALKING, done: (now, before) => now.third !== before.third },
       { text: 'Press Space to jump.', touch: 'Tap Jump.', needs: WALKING, done: (now) => now.jumping },
       { text: 'Go slowly towards an animal, and stand still when it looks up. When its name appears, press E to observe it.', touch: 'Go slowly towards an animal, and stand still when it looks up. When its name appears, tap Observe.', needs: WALKING, done: (now) => now.selected },
+      { text: 'Press K to light a campfire or to pitch a tent. In the tent you can sleep until sunrise.', touch: 'Tap the tent at the top to light a campfire or to pitch a tent. In the tent you can sleep until sunrise.', needs: WALKING },
+      { text: 'You swim where the water is deep. A canoe lies on the shore of every larger lake: press R beside it, and paddle with W A S D.', touch: 'You swim where the water is deep. A canoe lies on the shore of every larger lake: tap the button beside it, and paddle with your left thumb.', needs: WALKING },
       { text: 'Press Esc to return to the view from above.', touch: 'Tap the cross to return to the view from above.', target: '.walk-leave', done: (now) => !now.walking },
     ],
   },

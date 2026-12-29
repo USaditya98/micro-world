@@ -4,8 +4,10 @@ export const WALKER = {
   eyes: 1.25, walks: 1.9, runs: 4.2, creeps: 0.95,
   // How much lower the eyes are when crouching, and when sitting.
   crouches: 0.42, sits: 0.4, wades: 0.55, jump: 3.3, gravity: 9.5,
-  // Water up to here can be waded through, and ground no steeper than this climbed.
-  depth: 0.42, climbs: 1.5, body: 0.24,
+  // Whoever wades deeper than this swims, this fast, or in a hurry. sinks: how much lower the eyes are then.
+  floats: 0.8, swims: 0.85, races: 1.45, sinks: 0.24, trudges: 0.26,
+  // Ground no steeper than this can be climbed, and out of the water a little steeper.
+  climbs: 1.5, scrambles: 2.6, body: 0.24,
   // Animals run from closer than this: from someone standing still, walking,
   // running, crouching, and driving. Many animals mind a slow car less than a person on foot.
   scares: [1, 3, 6, 1, 2],
@@ -22,6 +24,8 @@ export const WALKER = {
   hour: 5000,
   // Someone sitting down can let the hours pass, and slows them again for what they wait for.
   restHour: 800, watchHour: 3200, sitsWithin: 1.7,
+  // How high the eyes of someone are above the water in a canoe, and how far away a sleeper sees their tent from.
+  paddles: 0.82, tentFrom: 4.4,
 };
 
 // Calls heard from animals nearby: [start, length, from, to] in seconds and hertz.

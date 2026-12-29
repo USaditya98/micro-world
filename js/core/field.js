@@ -1,5 +1,6 @@
 import { kindOf } from '../data/species.js';
 import { WIND } from '../data/trees.js';
+import { WALKER } from '../data/walker.js';
 import { isSnowing, isWet as isRainy, windOf, windSpeed } from '../simulation/weather.js';
 import { cellAt, isIce, isRiver, isWet } from '../world/grid.js';
 
@@ -17,6 +18,8 @@ export function footingOf(world, x, y, deep = 0) {
   const cell = cellAt(world, Math.floor(x), Math.floor(y)), { weather } = world;
   if (!cell) return ['Open country', 'Good footing'];
   if (isIce(world, Math.floor(x), Math.floor(y))) return ['Ice', 'Slippery'];
+  if (deep > WALKER.floats) return [isRiver(cell) ? 'Deep river' : 'Deep water', 'Only by swimming'];
+  if (deep > 0.4) return [isRiver(cell) ? 'River' : 'Chest-deep water', 'Very slow going'];
   if (deep > 0.08) return [isRiver(cell) ? 'Stream' : 'Shallow water', 'Slow going'];
   if (weather.snow > 0.25) return [weather.snow > 0.7 ? 'Deep snow' : 'Snow', 'Leaves tracks'];
   const damp = Math.max(weather.wet ?? 0, cell.soak ?? 0);
@@ -49,12 +52,12 @@ const WOODS = { pine: 'Pine Woods', oak: 'Oak Grove', birch: 'Birch Grove', mapl
 // A name for where they are, from what lies around.
 export function placeName(world, px, py) {
   const cx = Math.floor(px), cy = Math.floor(py), trees = {};
-  let lake = Infinity, stream = Infinity, sand = 0, rock = 0, count = 0, grown = 0;
+  let open = 0, lake = Infinity, stream = Infinity, sand = 0, rock = 0, count = 0, grown = 0;
   for (let dy = -6; dy <= 6; dy++) for (let dx = -6; dx <= 6; dx++) {
     const far = Math.hypot(dx, dy), cell = far <= 6 && cellAt(world, cx + dx, cy + dy);
     if (!cell) continue;
     if (isRiver(cell)) stream = Math.min(stream, far);
-    else if (isWet(world, cell)) lake = Math.min(lake, far);
+    else if (isWet(world, cell)) { lake = Math.min(lake, far); open += far < 1.5; }
     if (far > 4) continue;
     count += 1;
     sand += cell.type === 'sand';
@@ -62,6 +65,7 @@ export function placeName(world, px, py) {
     if (cell.tree && !cell.tree.dead && cell.tree.growth > 0.3) { grown += 1; trees[cell.tree.kind] = (trees[cell.tree.kind] ?? 0) + 1; }
   }
   const woody = grown / Math.max(1, count);
+  if (open >= 7) return 'Open Lake';
   if (stream <= 3.5) return woody > 0.12 ? 'Riverside Trail' : 'River Meadow';
   if (lake <= 5) return sand / count > 0.3 ? 'Lake Shore' : 'Lakeside Trail';
   if (rock / Math.max(1, count) > 0.3) return 'Rocky Ridge';
@@ -96,7 +100,7 @@ export function windAt(world, me) {
 
 // How loud it is, in decibels, and what can be heard most. Sounds add up as in nature, where
 // twice the noise is three decibels more. water: distance of the nearest open water.
-export function ambientAt(world, { water = 9, pace = 0, moving = false, call = null, engine = null }) {
+export function ambientAt(world, { water = 9, pace = 0, moving = false, call = null, engine = null, afloat = null }) {
   const { weather, clock } = world, night = clock.hour < 5 || clock.hour >= 20, raining = isRainy(weather.type), snowing = isSnowing(weather);
   const parts = [
     [18, night ? 'A quiet night' : 'A quiet forest'],
@@ -107,7 +111,7 @@ export function ambientAt(world, { water = 9, pace = 0, moving = false, call = n
     [night && !raining && weather.temperature > 12 ? 26 : 0, 'Crickets chirping'],
     [weather.type === 'storm' ? 68 : 0, 'Thunder close by'],
     [call ? 40 : 0, call],
-    [engine === null ? (moving ? [0, 26, 42, 16][pace] : 0) : 0, pace === 2 ? 'Your running steps' : 'Your own steps'],
+    [engine === null ? (moving ? [0, 26, 42, 16][pace] : 0) : 0, afloat ?? (pace === 2 ? 'Your running steps' : 'Your own steps')],
     [engine > 0.1 ? 46 + Math.min(4, engine) * 4 : 0, 'Diesel engine'],
   ];
   const [, says] = parts.reduce((most, part) => (part[0] > most[0] ? part : most));

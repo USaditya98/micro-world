@@ -223,7 +223,10 @@ export function createJeep() {
     add(smooth(paint), worn({ roughness: 0.5, metalness: 0.08, side: THREE.DoubleSide }, 1));
     add(smooth(rough), worn({ roughness: 0.92, side: THREE.DoubleSide }, 0.35));
     add(smooth(metal), steel);
-    lights = add(smooth(lamps), new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, emissive: '#fff2cc', emissiveIntensity: 0 }));
+    const shining = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.15, emissive: '#fff2cc', emissiveIntensity: 0 });
+    // White lamps shine white, and the ones at the back red and amber.
+    shining.onBeforeCompile = (shader) => { shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= vColor.rgb;'); };
+    lights = add(smooth(lamps), shining);
     // Two panes of glass that hardly show, but for a gleam.
     const glass = new THREE.Mesh(new THREE.PlaneGeometry(1.02, 0.5).translate(0, 0.27, 0).rotateX(FOLDED), new THREE.MeshStandardMaterial({ color: '#dfeef0', transparent: true, opacity: 0.09, roughness: 0.05, metalness: 0.2, side: THREE.DoubleSide, depthWrite: false }));
     glass.position.set(0, 0.93, 0.45);
@@ -307,7 +310,7 @@ export function createJeep() {
       wheel.hub.children[0].rotation.x = ((wheel.x > 0 ? 1 : -1) * rolled) / WHEEL;
     }
     turning.rotation.z = -steer * 3.2;
-    lights.material.emissiveIntensity = night * 1.6;
+    lights.material.emissiveIntensity = night * 2.6;
     lights.userData.beam.uniforms.much.value = night;
     group.updateMatrixWorld(true);
     // What they light up.

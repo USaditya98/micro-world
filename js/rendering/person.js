@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { refine, SOFT_NOISE } from './close-up.js';
-import { ball, bone, loft, mix, TURN } from './models.js';
+import { ball, bone, loft, merge, mix, TURN } from './models.js';
 import { inWeather, wetUniforms } from './wet.js';
 
 // The glass of the lantern, with its flame inside.
@@ -178,14 +178,17 @@ function build({ jacket: JACKET, seams: SEAMS, trousers: TROUSERS, boots: BOOTS,
     return { s, thigh, shin, foot };
   });
   // A lantern, hanging from its handle.
-  const lantern = bone(root, 0, 0, 0, [
+  const lantern = bone(root, 0, 0, 0, lamp());
+  return { root, hips, chest, head, pack, hung, raised, arms, legs, lantern };
+}
+function lamp() {
+  return [
     [new THREE.TorusGeometry(0.036, 0.0032, 6, 18, Math.PI), BRASS, 0, -0.036, 0],
     [loft([[-0.03, 0, 0.007, 0.007], [-0.036, 0, 0.012, 0.012], [-0.042, 0, 0.018, 0.018], [-0.05, 0, 0.037, 0.037], [-0.056, 0, 0.039, 0.039]], 16), BRASS, 0, 0, 0],
     [loft([[-0.054, 0, 0.021, 0.021], [-0.066, 0, 0.028, 0.028], [-0.082, 0, 0.031, 0.031], [-0.098, 0, 0.028, 0.028], [-0.108, 0, 0.022, 0.022]], 16), FLAME, 0, 0, 0],
     ...[0, 1, 2, 3].map((i) => [rod(0.0024, 0.056, 6), BRASS, Math.cos(i * 1.571 + 0.785) * 0.035, -0.082, Math.sin(i * 1.571 + 0.785) * 0.035]),
     [loft([[-0.106, 0, 0.038, 0.038], [-0.112, 0, 0.041, 0.041], [-0.134, 0, 0.041, 0.041], [-0.14, 0, 0.036, 0.036]], 16), BRASS, 0, 0, 0],
-  ]);
-  return { root, hips, chest, head, pack, hung, raised, arms, legs, lantern };
+  ];
 }
 
 // What each thing is made of, by its colour: 0 skin and metal, 1 cloth, 2 leather.
@@ -238,6 +241,9 @@ export function clothes() {
   return material;
 }
 
+// The same lantern by itself, hanging from its handle.
+export const lanternShape = () => dress(refine(merge(lamp()), 1));
+
 const ease = (from, to, dt, speed) => from + (to - from) * (1 - Math.exp(-dt * speed));
 
 // A person seen from outside: whoever walks in the Human Forest View, or drives its jeep.
@@ -260,18 +266,23 @@ export function createPerson({ driver = false, own = false } = {}) {
     });
   }
   // How far they are into each thing they do, from 0 to 1, and the count of their strides.
-  const does = { walk: 0, run: 0, air: 0, wade: 0, watch: 0, crouch: 0, sit: 0, lamp: 0 };
-  let gait = 0, time = 0, drop = 0, heading = null, lean = 0;
+  const does = { walk: 0, run: 0, air: 0, wade: 0, watch: 0, crouch: 0, sit: 0, lamp: 0, swim: 0, glide: 0, crawl: 0 };
+  let gait = 0, paddles = 0, time = 0, drop = 0, heading = null, lean = 0;
 
   // An arm that ends at a place on the rim of the wheel, whatever the elbow has to do for that.
   // Turns keep the hand between two places; further on, the rim slides through it.
   const T = Array.from({ length: 9 }, () => new THREE.Vector3()), turnsA = new THREE.Matrix4(), turnsB = new THREE.Matrix4(), chestIn = new THREE.Matrix4(), first = new THREE.Quaternion();
   const REACH = Math.hypot(RIM.x, RIM.y);
-  function hold({ s, upper, lower }, rim, turned) {
-    const a = 0.38 + s * Math.max(-0.5, Math.min(0.5, turned)), [place, up, along, pole, elbow, u, v, w, spot] = T;
-    chestIn.copy(chest.matrixWorld).invert().multiply(rim.matrixWorld);
-    place.set(s * Math.cos(a) * RIM.wide, Math.sin(a) * RIM.wide, 0).applyMatrix4(chestIn);
-    up.set(-s * Math.sin(a), Math.cos(a), 0).transformDirection(chestIn);
+  function steer(arm, { rim, turned }) {
+    const { s } = arm, a = 0.38 + s * Math.max(-0.5, Math.min(0.5, turned));
+    hold(arm, rim, [s * Math.cos(a) * RIM.wide, Math.sin(a) * RIM.wide, 0], [-s * Math.sin(a), Math.cos(a), 0]);
+  }
+  // at, thumb: a place on a thing, and the way the thumb points there.
+  function hold({ s, upper, lower }, thing, at, thumb) {
+    const [place, up, along, pole, elbow, u, v, w, spot] = T;
+    chestIn.copy(chest.matrixWorld).invert().multiply(thing.matrixWorld);
+    place.set(...at).applyMatrix4(chestIn);
+    up.set(...thumb).transformDirection(chestIn);
     along.subVectors(place, upper.position);
     const far = Math.min(along.length(), (ARM + REACH) * 0.998), out = (ARM * ARM - REACH * REACH + far * far) / (2 * far);
     along.normalize();
@@ -290,6 +301,39 @@ export function createPerson({ driver = false, own = false } = {}) {
     w.set(0, 0, 1);
     turnsB.makeBasis(u, w, v.crossVectors(u, w)).transpose();
     lower.quaternion.setFromRotationMatrix(turnsA.multiply(turnsB)).premultiply(first.copy(upper.quaternion).invert());
+  }
+
+  // Swimming: arms and legs that push the water away together, or one after the other in a hurry,
+  // and that only keep the head up where there is nowhere to go.
+  const NECK = 1.17, to = new THREE.Vector3();
+  let lying = 0, roll = 0;
+  const part = (from, until, at) => { const t = Math.min(1, Math.max(0, (at - from) / (until - from))); return t * t * (3 - 2 * t); };
+  function stroke(much) {
+    const { glide, crawl } = does, at = paddles % 1, beat = paddles * TURN;
+    lying = mix(0.22, mix(1.2, 1.42, crawl), glide);
+    roll = Math.sin(beat) * 0.28 * crawl * glide;
+    // Reaching out, sweeping aside and back under the chest.
+    const out = part(0.02, 0.34, at) * (1 - part(0.5, 0.78, at)), tuck = part(0.34, 0.52, at) * (1 - part(0.62, 0.92, at));
+    const bent = part(0.45, 0.72, at) * (1 - part(0.74, 0.86, at)), kick = part(0.72, 0.84, at) * (1 - part(0.86, 1, at));
+    const set = (node, x, y, z) => { node.rotation.x = mix(node.rotation.x, x, much); node.rotation.y = mix(node.rotation.y, y, much); node.rotation.z = mix(node.rotation.z, z, much); };
+    arms.forEach(({ s, upper, lower }) => {
+      const turn = beat + (s > 0 ? Math.PI : 0), over = Math.max(0, Math.sin(turn)), scull = Math.sin(time * 2.6 + s) * 0.28;
+      const frog = [-2.85 + 1.25 * out + 0.95 * tuck, 0, s * (0.08 + 1.15 * out * (1 - tuck * 0.7))], free = [Math.atan2(Math.sin(turn), Math.cos(turn)), 0, s * (0.12 + 0.3 * over)], rest = [-0.75, 0, s * (0.85 + scull)];
+      const mixed = [0, 1, 2].map((k) => mix(rest[k], mix(frog[k], free[k], crawl), glide));
+      set(upper, ...mixed);
+      // Folded in under the chest, not up into the air.
+      set(lower, mix(-0.75, mix(-0.12 - 0.35 * tuck, -0.15 - 1.2 * over, crawl), glide), 0, -s * 1.55 * tuck * (1 - crawl) * glide);
+    });
+    legs.forEach(({ s, thigh, shin, foot }) => {
+      const flutter = Math.sin(beat * 3 + (s > 0 ? Math.PI : 0)), tread = Math.sin(time * 2.9 + (s > 0 ? Math.PI : 0));
+      const mixed = (rest, frog, free) => mix(rest, mix(frog, free, crawl), glide);
+      set(thigh, mixed(-0.45 - 0.35 * tread, -1.05 * bent, flutter * 0.2), 0, s * mixed(0.12, 0.6 * bent + 0.45 * kick, 0.03));
+      set(shin, mixed(0.8 + 0.4 * tread, 1.75 * bent + 0.06, 0.12 + 0.18 * Math.max(0, -flutter)), 0, 0);
+      set(foot, mixed(0.35, 0.9 - 0.9 * bent, 0.9), 0, 0);
+    });
+    chest.rotation.set(mix(chest.rotation.x, mix(0.02, -0.12, glide), much), 0, 0);
+    hips.rotation.set(0, 0, 0);
+    hips.position.y = mix(hips.position.y, HIPS, much);
   }
 
   // The lantern hangs from the hand and sways with every step. Its flame is never quite still.
@@ -311,14 +355,17 @@ export function createPerson({ driver = false, own = false } = {}) {
 
   // body: where the feet are, which way it faces, how fast it goes and what it does. look: where the head turns.
   // seat: an object to sit in, such as the seat of a jeep. wheel: what a driver holds, and how far it is turned.
-  function update({ x, h, z, facing, speed, far, running, grounded, wet, watching, crouched, seated, yaw, tilt, seat = null, wheel = null, headless = false, lit = false, night = 0 }, dt) {
+  function update({ x, h, z, facing, speed, far, running, grounded, wet, watching, crouched, seated, yaw, tilt, seat = null, wheel = null, paddle = null, swims = false, level = 0, headless = false, lit = false, night = 0 }, dt) {
     if (!parts.length) prepare();
     time += dt;
     const goal = { walk: Math.min(1, speed / 1.2), run: running ? Math.min(1, speed / 3) : 0, air: grounded ? 0 : 1, wade: wet ? 1 : 0, watch: watching && speed < 0.3 && grounded ? 1 : 0, crouch: crouched && !seated ? 1 : 0, sit: seated ? 1 : 0 };
-    goal.lamp = lit && !seat ? 1 : 0;
-    for (const key of Object.keys(does)) does[key] = seat && key === 'sit' ? 1 : ease(does[key], goal[key], dt, key === 'air' ? 14 : 8);
-    const { walk, run, air, wade, watch, crouch, sit, lamp } = does;
+    goal.lamp = lit && !seat && !swims ? 1 : 0;
+    // Afloat, stretched out while they swim somewhere, and with their arms over the water when in a hurry.
+    Object.assign(goal, swims ? { swim: 1, walk: 0, run: 0, air: 0, wade: 0, watch: 0, crouch: 0, glide: Math.min(1, speed / 0.5), crawl: running ? 1 : 0 } : { swim: 0, glide: 0, crawl: 0 });
+    for (const key of Object.keys(does)) does[key] = seat && key === 'sit' ? 1 : ease(does[key], goal[key], dt, key === 'air' ? 14 : key === 'swim' || key === 'glide' ? 4 : 8);
+    const { walk, run, air, wade, watch, crouch, sit, lamp, swim } = does;
     gait += far / mix(...STRIDE, run);
+    paddles += dt * mix(0.75, mix(0.85, 1.15, does.crawl), does.glide);
     const turned = heading === null ? 0 : Math.atan2(Math.sin(facing - heading), Math.cos(facing - heading));
     heading = facing;
     if (dt > 0) lean = ease(lean, Math.max(-1, Math.min(1, turned / dt / 5)) * (0.04 + 0.1 * run) * walk, dt, 7);
@@ -329,7 +376,7 @@ export function createPerson({ driver = false, own = false } = {}) {
     legs.forEach(({ s, thigh, shin, foot }) => {
       const at = beat + (s > 0 ? Math.PI : 0), swing = Math.max(0, Math.cos(at));
       const up = Math.sin(at) * reach + run * walk * 0.16 + swing * walk * 0.12 + air * (s > 0 ? 0.75 : 0.2) + s * still * 0.025 + crouch * 0.95 + sit * 1.42;
-      const knee = 0.05 + swing ** 1.3 * lift + Math.max(0, -Math.sin(at)) * 0.18 * walk + air * (s > 0 ? 1.15 : 0.6) + 0.03 * Math.max(0, s * still) + crouch * 1.6 + sit * (seat ? 0.95 : 1.4);
+      const knee = 0.05 + swing ** 1.3 * lift + Math.max(0, -Math.sin(at)) * 0.18 * walk + air * (s > 0 ? 1.15 : 0.6) + 0.03 * Math.max(0, s * still) + crouch * 1.6 + sit * (paddle ? 0.5 : seat ? 0.95 : 1.4);
       thigh.rotation.set(-up, 0, s * (0.035 * idle + (seat ? 0.06 : 0)));
       shin.rotation.x = knee;
       // Flat on the ground, and pointing down behind.
@@ -342,12 +389,12 @@ export function createPerson({ driver = false, own = false } = {}) {
     hips.position.set(Math.sin(beat) * 0.012 * walk + still * 0.012, drop + hop, 0);
     hips.rotation.set(0, -Math.sin(beat) * 0.1 * walk, Math.sin(beat) * 0.03 * walk);
     const breath = Math.sin(time * mix(1.7, 4, run)) * 0.012;
-    chest.rotation.set(0.03 + 0.05 * walk + 0.15 * run * walk + 0.1 * air + breath + crouch * 0.42 - (seat ? 0.13 : 0), Math.sin(beat) * (0.17 + 0.1 * run) * walk, -Math.sin(beat) * 0.03 * walk - still * 0.01);
+    chest.rotation.set(0.03 + 0.05 * walk + 0.15 * run * walk + 0.1 * air + breath + crouch * 0.42 + (paddle ? 0.1 + paddle.much * (0.08 + 0.2 * paddle.reach) : seat ? -0.13 : 0), (paddle ? paddle.side * paddle.much * (0.28 - 0.5 * paddle.reach) : 0) + Math.sin(beat) * (0.17 + 0.1 * run) * walk, -Math.sin(beat) * 0.03 * walk - still * 0.01);
 
     arms.forEach(({ s, upper, lower }) => {
       const at = beat + (s > 0 ? Math.PI : 0), swing = Math.sin(at) * mix(0.42, 0.75, run) * walk;
       const bend = mix(mix(0.22, 0.34, walk), 1.5, run * walk);
-      if (wheel) return;
+      if (wheel || paddle) return;
       const free = 1 - watch, lap = seat ? 1 : 0;
       upper.rotation.set(
         free * (swing - run * walk * -0.12 - 0.5 * air - wade * 0.25 + breath - lap * 0.42) - watch * 1.42,
@@ -362,28 +409,41 @@ export function createPerson({ driver = false, own = false } = {}) {
       upper.rotation.z = mix(upper.rotation.z, -0.2, much);
       lower.rotation.x = mix(lower.rotation.x, -1.0 - 0.1 * run, much);
     });
+    if (swim > 0.01) stroke(swim);
     // The head follows the eyes as far as a neck can turn.
     const side = Math.atan2(Math.sin(facing - yaw), Math.cos(facing - yaw)), sees = Math.abs(side) > 2.1 ? 0 : Math.max(-1.05, Math.min(1.05, side));
     head.rotation.y = ease(head.rotation.y, sees * 0.85 - chest.rotation.y - hips.rotation.y + idle * (1 - watch) * Math.sin(time * 0.37) * 0.1, dt, 8);
-    head.rotation.x = ease(head.rotation.x, -Math.max(-0.5, Math.min(0.35, tilt)) * 0.6 - chest.rotation.x * 0.7, dt, 8);
+    head.rotation.x = ease(head.rotation.x, -Math.max(-0.5, Math.min(0.35, tilt)) * 0.6 - chest.rotation.x * 0.7 - swim * lying * 0.78, dt, 8);
     raised.scale.setScalar(watch > 0.6 ? 1 : 0.0001);
     hung.scale.setScalar(watch > 0.6 || driver ? 0.0001 : 1);
     // Through their own eyes, a head would only be in the way.
     head.scale.setScalar(headless ? 0.0001 : 1);
     // Nobody sits in a car with a pack on their back.
-    pack.scale.setScalar(seat || driver ? 0.0001 : 1);
+    pack.scale.setScalar(seat || driver || swim > 0.5 ? 0.0001 : 1);
+    if (swim > 0.5) hung.scale.setScalar(0.0001);
 
     if (seat) {
       seat.updateWorldMatrix(true, false);
       seat.matrixWorld.decompose(root.position, root.quaternion, root.scale);
     } else {
       root.position.set(x, h, z);
-      root.rotation.set(0, Math.PI - facing, lean);
+      root.rotation.set(swim * lying, Math.PI - facing, lean + swim * roll);
+      if (swim > 0.01) {
+        // The neck stays at the surface, and the body hangs or lies behind it.
+        const bob = Math.sin(paddles * TURN * (does.crawl > 0.5 ? 2 : 1)) * 0.018, back = NECK * Math.sin(lying);
+        to.set(x - Math.sin(facing) * back, level + mix(0.035, 0.0, does.glide) + bob - NECK * Math.cos(lying), z + Math.cos(facing) * back);
+        root.position.lerp(to, swim);
+      }
     }
     root.updateMatrixWorld(true);
     if (!driver) shine(lamp, watch, night, beat, walk);
     if (wheel) {
-      for (const arm of arms) hold(arm, wheel.rim, wheel.turned);
+      for (const arm of arms) steer(arm, wheel);
+      chest.updateMatrixWorld(true);
+    }
+    if (paddle) {
+      // One hand on the grip, the other further down on the side of the blade.
+      for (const arm of arms) hold(arm, paddle.object, [0, -0.015 - 0.43 * (0.5 + 0.5 * arm.s * paddle.side), 0], [0, 1, 0]);
       chest.updateMatrixWorld(true);
     }
     for (const { node, mesh } of parts) {

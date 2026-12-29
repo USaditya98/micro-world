@@ -17,7 +17,7 @@ export function createFlames() {
   const light = new THREE.PointLight('#ff8a3a', 0, 26, 1.4);
   group.add(mesh, light);
   const at = new THREE.Object3D();
-  let places = [], glow = 0;
+  let places = [], glow = 0, camp = null, middle = null;
 
   // Every hour. trees gives the height of a tree at a cell, as it is drawn.
   function update(world) {
@@ -27,13 +27,15 @@ export function createFlames() {
       return { i, x: x - half, y: surfaceHeight(world, x, y), z: y - half, tall: tree?.growth > 0 ? 0.7 + tree.growth * 3.4 : 0.55, left, height: tree?.growth > 0 ? 0.5 + tree.growth * 4 : 0.4 };
     });
     if (!places.length) return;
-    light.position.set(0, 0, 0);
-    for (const p of places) light.position.add(at.position.set(p.x, p.y + 1.6, p.z));
-    light.position.divideScalar(places.length);
+    middle = new THREE.Vector3();
+    for (const p of places) middle.add(at.position.set(p.x, p.y + 1.6, p.z));
+    middle.divideScalar(places.length);
   }
 
   function animate(time, dt, still, night) {
-    const wanted = places.length ? (8 + Math.min(34, places.length * 1.6)) * (0.35 + 0.65 * night) : 0;
+    // Whoever walks sees their own campfire by the same light.
+    const wanted = camp ? camp.much * (1.1 + 5.4 * night) : places.length ? (8 + Math.min(34, places.length * 1.6)) * (0.35 + 0.65 * night) : 0;
+    if (camp ?? middle) light.position.copy(camp ?? middle);
     glow += (wanted - glow) * Math.min(1, dt * 3);
     light.intensity = still ? glow : glow * (0.88 + 0.12 * Math.sin(time * 11) * Math.sin(time * 7.3));
     mesh.count = places.length * TONGUES;
@@ -54,5 +56,6 @@ export function createFlames() {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  return { group, update, animate, smoking: () => places };
+  // at: { x, y, z, much } of a campfire, or null.
+  return { group, update, animate, smoking: () => places, set camp(at) { camp = at; } };
 }

@@ -271,7 +271,7 @@ function surroundings() {
     if (cell?.type === 'water') water = Math.min(water, Math.hypot(dx, dy) * (cell.river === undefined ? 1.8 : 1));
   }
   walk.water = water;
-  return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, warning: walk.warning, steps: !walk.riding && grounded && speed > 0.3 ? step : null, wet, ground: walk.ground, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
+  return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, warning: walk.warning, steps: !walk.riding && walk.splashes === null && grounded && speed > 0.3 ? step : null, wet, ground: walk.swims ? 'swim' : wet ? 'water' : walk.ground, splashes: walk.splashes, fire: walk.fire, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
 }
 
 function showWorld(next) {

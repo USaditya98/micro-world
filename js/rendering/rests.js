@@ -25,9 +25,22 @@ function timber() {
     ...[[0.2, 1.42, 0.4, 0.18], [-0.05, 1.5, 1.9, 0.14], [0.02, 1.4, 3.2, 0.2], [-0.12, 1.45, 5.1, 0.12]].map(([x, z, turn, lean]) => char(turned(wood([[-0.17, 0, 0, 0.024], [0, 0.006, 0, 0.026], [0.19, 0, 0, 0.018]], 9), place(x * 0.5, 0.045, z, 0, turn, lean)))),
   ]);
 }
-const ring = () => refine(merge(Array.from({ length: 9 }, (_, i) => (i / 9) * Math.PI * 2).map((a) => [new THREE.IcosahedronGeometry(0.082 + Math.sin(a * 5) * 0.018, 1).scale(1.1, 0.78 + 0.12 * Math.sin(a * 3), 0.95), '#8a8b86', Math.cos(a) * 0.31, 0.035, 1.45 + Math.sin(a) * 0.31])), 1);
+// A stone as it lies in a field: lumpy, with a few worn faces, and never like the one beside it.
+function fieldstone(size, seed) {
+  const shape = new THREE.IcosahedronGeometry(size, 2), at = shape.getAttribute('position'), v = new THREE.Vector3(), any = (k) => { const s = Math.sin(seed * 12.9898 + k * 78.233) * 43758.5453; return s - Math.floor(s); };
+  const faces = Array.from({ length: 6 }, (_, k) => [new THREE.Vector3(any(k) - 0.5, any(k + 9) - 0.5, any(k + 18) - 0.5).normalize(), size * (0.6 + 0.26 * any(k + 27))]);
+  for (let i = 0; i < at.count; i++) {
+    v.fromBufferAttribute(at, i);
+    v.multiplyScalar(1 + 0.1 * Math.sin(v.x / size * 2.1 + seed) * Math.cos(v.z / size * 1.7 + seed * 2.3));
+    for (const [out, far] of faces) { const over = v.dot(out) - far; if (over > 0) v.addScaledVector(out, -over * 0.85); }
+    at.setXYZ(i, v.x, v.y, v.z);
+  }
+  return shape.scale(1.12 + 0.3 * any(40), 0.82 + 0.2 * any(41), 0.95).rotateY(any(42) * 6.3);
+}
+const GREYS = ['#8a8b86', '#7b7a74', '#97938a', '#6f7171', '#8d857a'];
+export const ring = () => refine(merge(Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * Math.PI * 2 + 0.12 * Math.sin(i * 4.1); return [fieldstone(0.088 + Math.sin(a * 5) * 0.018, i + 1), GREYS[(i * 3) % 5], Math.cos(a) * 0.32, 0.035, 1.45 + Math.sin(a) * 0.32]; })), 0);
 let parts = null;
-const things = () => (parts ??= [[timber(), woody()], [ring(), stony(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 4)]]);
+export const things = () => (parts ??= [[timber(), woody()], [ring(), stony(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), 4, 0.12)]]);
 
 // Quiet places with a view, the same ones in every walk through the same land. They are no
 // part of the world, which stays as it is.

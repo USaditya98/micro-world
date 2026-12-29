@@ -155,7 +155,7 @@ export function createClouds({ detail }) {
         colour += sunTint * through * 0.8 * (1.0 - vDark * 0.7);
         colour *= 1.0 - 0.3 * vDark;
         // By night only the moon and the glow of the sky are left.
-        colour *= mix(0.2, 1.0, day) * mix(vec3(0.75, 0.88, 1.25), vec3(1.0), day);
+        colour *= mix(0.06, 1.0, day) * mix(vec3(0.75, 0.88, 1.25), vec3(1.0), day);
         // Lightning lights storm clouds from inside.
         float inside = 0.35 + 0.65 * smoothstep(0.2, 0.9, 0.5 + 0.5 * sin(vSeed * 9.0));
         colour += vec3(0.72, 0.76, 1.0) * flash * inside * (0.3 + 0.8 * vDark);

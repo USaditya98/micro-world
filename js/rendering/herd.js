@@ -184,7 +184,7 @@ export function createHerd(world, tracks, { onRun }) {
   }
 
   // How far an animal at x, y has to be to the side of the car, so that it does not stand in it.
-  let car = null, person = null;
+  let car = null, person = null, things = [];
   function stepAside(entry, x, y, wide, it = car, size = CAR, long = wide) {
     const dx = x - it.x, dy = y - it.y, along = Math.abs(dx * it.sin - dy * it.cos), side = dx * it.cos + dy * it.sin;
     const near = Math.min(1, Math.max(0, (size.long + long + 0.9 - along) / 0.9)), room = size.wide + wide;
@@ -237,6 +237,15 @@ export function createHerd(world, tracks, { onRun }) {
       const much = stepAside(entry, goalX, goalY, Math.min(0.6, bodies[animal.speciesId].long * 0.36));
       goalX += much * car.cos;
       goalY += much * car.sin;
+    }
+    // Around a tent or a canoe that stands in the way.
+    if (things.length && !up && moving && !(entry.lift > 0.5) && !(entry.does?.fly > 0.3)) for (const thing of things) {
+      if (Math.abs(goalX - thing.x) > 3 || Math.abs(goalY - thing.y) > 3) continue;
+      const far = Math.hypot(b.x - a.x, b.y - a.y), half = halfOf(animal);
+      if (!far) continue;
+      const it = { x: thing.x, y: thing.y, sin: (b.x - a.x) / far, cos: -(b.y - a.y) / far }, much = stepAside(entry, goalX, goalY, half.wide, it, { long: thing.r, wide: thing.r }, half.long);
+      goalX += much * it.cos;
+      goalY += much * it.sin;
     }
     entry.solid = null;
     if (person && !(entry.lift > 0.5) && !(entry.does?.fly > 0.3) && !isInside(world, animal)) {
@@ -388,6 +397,8 @@ export function createHerd(world, tracks, { onRun }) {
     // Whether someone walks among them.
     // Where a car is: { x, y, yaw }, or null.
     set person(at) { person = at; }, inTheWay,
+    // What else they walk around: { x, y, r } of each.
+    set things(list) { things = list; },
     set car(at) { car = at && { x: at.x, y: at.y, sin: Math.sin(at.yaw), cos: Math.cos(at.yaw) }; },
     set closer(on) { closer = on; if (on && !nobody) readyCoats(); },
     // Too small to be seen in the water.

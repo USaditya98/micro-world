@@ -39,9 +39,11 @@ export function createWalkHud({ touch, acts }) {
 
   const BAR = [
     ['walker', 'Movement', 'WASD / Shift to jog', null, 'foot'], ['boot', 'Crouch / Stealth', '(X)', 'crouch', 'foot'],
+    ['canoe', 'Paddle', 'W S / Turn: A D', null, 'row'], ['canoe', 'Get Out (R)', 'Ashore or swim', 'ashore', 'row'],
     ['jeep', 'Drive', 'WASD / Space to brake', null, 'own'], ['speaker', 'Horn (Q)', 'Clears the way', 'horn', 'own'],
     ['jeep', 'Speed', '(1) (2) (3)', null, 'guest'], ['stop', 'Stop for Photo (R)', 'Drive on: R', 'halt', 'guest'], ['eye', 'Change View (C)', 'Seat / Behind / Free', 'view', 'jeep'], null,
     ['binoculars', 'Binoculars (B)', 'Zoom 4x / 8x', 'look'], ['camera', 'Field Camera (F)', 'Photo', 'shoot'], ['speaker', 'Listen / Audio Focus', '(L)', 'listen'],
+    ['tent', 'Camp (K)', 'Fire / Tent', 'camp', 'foot'],
     ['map', 'Topo Map & Compass', '(M)', 'map'], ['journal', 'Field Journal (J)', 'found', 'journal'], null, ['door', 'Return to Sky', '(Esc)', 'leave'],
   ];
   const keys = {};
@@ -73,6 +75,9 @@ export function createWalkHud({ touch, acts }) {
   gearbox.append(halt, wheel);
   gearbox.hidden = true;
 
+  // Shows only the keys that do something just now.
+  function only(now) { for (const key of bar.children) if (key.dataset.only) key.hidden = !now[key.dataset.only]; }
+
   // Puts a label at a place on the screen, and keeps all of it in view.
   function put(node, x, y, { over = false } = {}) {
     node.hidden = false;
@@ -96,8 +101,10 @@ export function createWalkHud({ touch, acts }) {
       for (const key of [...Object.values(gears), halt]) key.hidden = own;
       write(wheel.lastChild, own ? 'Let the driver drive (T)' : 'Drive yourself (T)');
       write(lines.mode, on ? 'Jeep safari — Field naturalist mode' : 'Forest walk — Field naturalist mode');
-      for (const key of bar.children) if (key.dataset.only) key.hidden = !({ foot: !on, jeep: on, guest: on && !own, own })[key.dataset.only];
+      only({ foot: !on, jeep: on, guest: on && !own, own });
     },
+    // Whether they sit in a canoe.
+    row(on) { only({ foot: !on, row: on }); },
     drive({ gear, photo, sight }) {
       for (const [id, key] of Object.entries(gears)) key.setAttribute('aria-pressed', String(!photo && id === gear));
       halt.setAttribute('aria-pressed', String(photo));

@@ -207,5 +207,8 @@ export function createWind() {
     update(world, 0, still);
   }
 
-  return { group, update, reset, get strength() { return strength; } };
+  // light: from 0 to 1, because nothing else would darken them at night.
+  const shade = (light) => { for (const { mesh } of streaks) mesh.material.color.setScalar(light); };
+
+  return { group, update, reset, shade, get strength() { return strength; } };
 }
