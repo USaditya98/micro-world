@@ -23,6 +23,7 @@ const wait = (ms) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const MODES = {
   levels: ['Levels', 'Start with rabbits. Keep nature in balance, get ready for storms and drought, and buy animals, trees and land.'],
   free: ['Free Play', 'Empty land with no trees or animals. Build your own forest, with no goals.'],
+  village: ['Village', 'Build cottages, a well and a market by a forest and a lake. Villagers cut wood, hunt, fish and farm, and the forest has to last.'],
   biomes: ['Real World Biomes', 'Eight real places, each with its own land, wildlife, plants and weather.'],
 };
 const SOUNDS = [['music', 'Music'], ['weather', 'Nature sounds']];

@@ -16,6 +16,7 @@ import { isShore, mainland } from './grid.js';
 import { naturalGrass } from './ground.js';
 import { carveRiver, fromSide, mountainSide, raiseMountains, riverCells } from './mountains.js';
 import { carveStream } from './streams.js';
+import { foundVillage } from './settle.js';
 
 const MAX_ATTEMPTS = 60;
 
@@ -198,6 +199,13 @@ export function generateEmpty(seed) {
   for (const cell of world.cells) cell.tree = null;
   settleInsects(world, { bare: true });
   recordPopulation(world);
+  return world;
+}
+
+// A forest with a few people in it, for Village mode.
+export function generateVillage(seed) {
+  const world = generateWorld(seed, 'My Village');
+  foundVillage(world);
   return world;
 }
 

@@ -36,6 +36,7 @@
         <button type="button" class="panel chip" id="eco" aria-pressed="false" title="Ecosystem dashboard (D)"><span>Eco-Health</span><strong></strong></button>
         <div id="counts" role="group" aria-label="Population"></div>
         <button type="button" class="panel chip" id="points" hidden><span>Bio-Points</span><strong></strong></button>
+        <div id="village-bar" role="group" aria-label="Your village" hidden></div>
         <div class="panel chip" id="menu-bar">
           <button type="button" id="more" aria-controls="menu"></button>
           <div class="panel popover" id="menu" role="group" aria-label="Menu" hidden>
@@ -59,6 +60,7 @@
         <section class="panel" id="shop" aria-label="Shop" hidden></section>
         <section class="panel" id="god-mode" aria-label="Tools" hidden></section>
         <section class="panel" id="blueprint" aria-label="Blueprint Mode" hidden></section>
+        <section class="panel" id="village" aria-label="Village" hidden></section>
       </div>
 
       <div id="right">
@@ -85,14 +87,18 @@
           </div>
         </section>
         <section class="panel" id="soil" aria-label="Soil" hidden></section>
+        <section class="panel" id="village-card" aria-label="Selected building or villager" hidden></section>
       </div>
 
       <section class="panel work-bar" id="care-bar" aria-label="Shop purchase" hidden></section>
       <section class="panel work-bar" id="god-bar" aria-label="Tool in hand" hidden></section>
+      <section class="panel work-bar" id="village-tool" aria-label="Building in hand" hidden></section>
     </div>
 
+    <div class="panel" id="village-quest" aria-label="Quest" hidden></div>
     <nav class="panel" id="dock" aria-label="Actions"></nav>
   </div>
+  <div id="place-label" aria-hidden="true" hidden></div>
 
   <section id="walk" aria-label="Human Forest View" hidden></section>
 

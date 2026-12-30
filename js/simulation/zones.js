@@ -13,7 +13,7 @@ function some(list, count, rng) {
 }
 
 // The kind of tree that grows best here, or one that grows nearly as well.
-function treeFor(world, x, y, rng) {
+export function treeFor(world, x, y, rng) {
   const kinds = biomeOf(world).trees.map((kind) => [kind, conditionsFor(world, x, y, kind).score]).filter(([, score]) => score >= FOREST.seedNeeds);
   if (!kinds.length) return null;
   const best = Math.max(...kinds.map(([, score]) => score)), good = kinds.filter(([, score]) => score > best * 0.85);
@@ -23,7 +23,8 @@ function treeFor(world, x, y, rng) {
 // Every morning the painted zones are looked after (cell.zone, see data/zones.js). A world without
 // any is left alone, and leaves nothing to chance.
 export function tendZones(world, rng, report = () => {}) {
-  if (world.clock.hour !== TENDING.hour) return;
+  // In a village, people do this work.
+  if (world.clock.hour !== TENDING.hour || world.village) return;
   const zones = { wood: [], meadow: [] };
   world.cells.forEach((cell, i) => { if (zones[cell.zone] && isLand(world, i)) zones[cell.zone].push(i); });
   const { cells, size } = world, at = (i) => [i % size, Math.floor(i / size)];

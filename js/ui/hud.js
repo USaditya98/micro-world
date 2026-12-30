@@ -18,12 +18,23 @@ const TOOLS = [
   ['weather', 'Weather', 'cloud', 'Sky and seasons'],
   ['quests', 'Quests', 'scroll', 'What to do next'],
 ];
+const VILLAGE_TOOLS = [
+  ['village', 'Village', 'home', 'Village Builder: houses, food, work and public places'],
+  ['zoning', 'Zoning', 'brush', 'What the land around the village is for'],
+  ['resources', 'Resources', 'boxes', 'Goods, and trade for gold'],
+  ['villagers', 'Villagers', 'people', 'Who lives and works here'],
+  ['goals', 'Quests', 'scroll', 'What to do next'],
+  ['diorama', 'Diorama', 'globe', 'Nothing but your village on the screen, to look at and to photograph (P)'],
+];
+const idsOf = (tools) => tools.map(([id]) => id);
+// What the rail leaves out in a village, and in every other world.
+export const RAIL = { village: idsOf(TOOLS), others: idsOf(VILLAGE_TOOLS) };
 
 // The rail folds away to a small handle, and stays so until it is opened again.
 export function createRail({ root, onPick }) {
   let folded = false;
   try { folded = localStorage.getItem(KEY) === 'folded'; } catch { /* Open, at worst. */ }
-  const buttons = new Map(TOOLS.map(([id, name, icon, about]) => {
+  const buttons = new Map([...TOOLS, ...VILLAGE_TOOLS].map(([id, name, icon, about]) => {
     const node = el('button', { type: 'button', title: about }, drawIcon(icon), el('span', { textContent: name }));
     node.dataset.tool = id;
     node.addEventListener('click', () => onPick(id));

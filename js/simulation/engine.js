@@ -24,6 +24,7 @@ import { recordEvolution } from './traits.js';
 import { isAlive, updateTrees } from './trees.js';
 import { updateWater } from './water.js';
 import { tendZones } from './zones.js';
+import { updateVillage } from './village.js';
 import { updateWeather } from './weather.js';
 import { updatePregnancy, welcomeStrays } from './reproduction.js';
 
@@ -109,6 +110,7 @@ export function* hourOf(world, report = () => {}) {
   }
   welcomeStrays(ctx);
   updateNests(world);
+  if (world.village) yield* updateVillage(ctx);
   updateTrails(world);
   yield;
   updateFish(world, rng, report);

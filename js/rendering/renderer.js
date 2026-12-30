@@ -5,7 +5,8 @@ import { FRAMES, graphics } from '../core/graphics.js';
 import { calm } from '../core/calm.js';
 import { RAIN } from '../data/rain.js';
 import { MOON_DAYS } from '../data/pictures.js';
-import { cellAt, isIce, isRiver, isWet, landBounds } from '../world/grid.js';
+import { BUILT, cellAt, isIce, isRiver, isWet, landBounds } from '../world/grid.js';
+import { homeOf } from '../world/site.js';
 import { createAir } from './air.js';
 import { createAmbience } from './ambience.js';
 import { createBeyond } from './beyond.js';
@@ -52,6 +53,7 @@ import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './tree
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
 import { waterUniforms } from './water-light.js';
+import { createVillageView } from './village.js';
 import { clearUniforms, createWind, WIND_DIRECTION } from './wind.js';
 
 // Sky and light at key hours; values in between are blended. above and below: the light that the
@@ -209,6 +211,8 @@ export function createRenderer(canvas, { onLightning }) {
   scene.add(nests.group);
   const heatmap = createHeatmap();
   scene.add(heatmap.mesh);
+  const village = createVillageView();
+  scene.add(village.group);
   let blueprint = false;
   let menu = false;
   // Seen through the eyes of someone in the forest: where they stand and look.
@@ -271,6 +275,7 @@ export function createRenderer(canvas, { onLightning }) {
     if (walking) { comeCloser(true); settled = false; }
     // What was half done belonged to the old land.
     if (chores) chores = choresOf();
+    village.refresh();
     groundChanged = false;
     shapeDrawn = world.shaped ?? 0;
     builtAt = performance.now();
@@ -310,6 +315,7 @@ export function createRenderer(canvas, { onLightning }) {
     yield;
     nests.update(world);
     yield;
+    if (world.village) { village.refresh(); trunks = null; yield; }
     if (world.clock.hour % 6 === 0) shadeGround();
     if (trees.full || (world.shaped ?? 0) !== shapeDrawn) groundChanged = true;
     tintPlants(world);
@@ -361,12 +367,13 @@ export function createRenderer(canvas, { onLightning }) {
     world = next;
     fitSun();
     edges.show(world, []);
+    village.setWorld(world);
     buildGround();
     if (herd) {
       scene.remove(herd.group);
       herd.dispose();
     }
-    herd = createHerd(world, tracks, { onRun: (...at) => { if (!calm.matches && !blueprint) particles.kick(...at); } });
+    herd = createHerd(world, tracks, { onRun: (...at) => { if (!calm.matches && !blueprint) particles.kick(...at); }, heightAt: (_, x, y) => village.heightAt(x, y) });
     tracks.clear();
     heavens.reset();
     scene.add(herd.group);
@@ -416,6 +423,23 @@ export function createRenderer(canvas, { onLightning }) {
     return from;
   }
 
+  // The side from which the fewest trees stand in front of the village, and rather steep.
+  function viewOfVillage(fire) {
+    const from = viewFrom(), first = Math.atan2(from.z, from.x), cx = fire.x + 1.5, cy = fire.y + 1.5;
+    let best = null;
+    for (let k = 0; k < 16; k++) {
+      const turn = (k * Math.PI) / 8, dx = Math.cos(first + turn), dy = Math.sin(first + turn);
+      let hidden = Math.min(k, 16 - k) * 0.4;
+      for (let y = Math.max(0, fire.y - 14); y < Math.min(world.size, fire.y + 17); y++) for (let x = Math.max(0, fire.x - 14); x < Math.min(world.size, fire.x + 17); x++) {
+        if (!world.cells[y * world.size + x].tree) continue;
+        const ahead = (x + 0.5 - cx) * dx + (y + 0.5 - cy) * dy, aside = Math.abs((y + 0.5 - cy) * dx - (x + 0.5 - cx) * dy);
+        if (ahead > 1 && ahead < 14 && aside < 7) hidden += 1.5 - ahead / 14;
+      }
+      if (!best || hidden < best.hidden) best = { hidden, dx, dy };
+    }
+    return new THREE.Vector3(best.dx, 1.12, best.dy);
+  }
+
   function resetView() {
     following = false;
     const { x, y, radius } = landBounds(world);
@@ -425,6 +449,12 @@ export function createRenderer(canvas, { onLightning }) {
     const distance = Math.min(controls.maxDistance * 0.94, fit * Math.max(1, 1.65 / camera.aspect));
     controls.target.set(x - world.size / 2, 0, y - world.size / 2);
     camera.position.copy(viewFrom()).normalize().multiplyScalar(distance).add(controls.target);
+    // A village is looked at from close by.
+    const fire = world.village && homeOf(world.village);
+    if (fire) {
+      controls.target.set(fire.x + 1.5 - world.size / 2, 1, fire.y + 1.5 - world.size / 2);
+      camera.position.copy(viewOfVillage(fire)).normalize().multiplyScalar(25 * Math.max(1, 1.3 / camera.aspect)).add(controls.target);
+    }
     controls.update();
   }
 
@@ -647,6 +677,9 @@ export function createRenderer(canvas, { onLightning }) {
       songbirds.group.visible = !calm.matches;
       pollinators.group.visible = !calm.matches;
       crows.group.visible = !calm.matches;
+      if (world.village) village.follow();
+      village.update(progress, time, dt, { night, wind: wind.strength, snow: weather.snow ?? 0, still: calm.matches });
+      flames.hearth = world.village && !menu ? village.fire() : null;
       flames.camp = walking ? burning : null;
       flames.animate(time, dt, calm.matches, night);
       sky.night = night;
@@ -658,7 +691,7 @@ export function createRenderer(canvas, { onLightning }) {
         lit.copy(sun.color).multiplyScalar(sun.intensity * 0.22);
         const glow = ambient.intensity * 0.24;
         lit.r += glow; lit.g += glow; lit.b += glow;
-        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu, camp: walking ? burning : null });
+        particles.update(world, dt, { camera, target: controls.target, wind: wind.strength, night, gloom: sky.gloom, brightness: lit, scale: 1 / pixelSize(), fires: [...flames.smoking(), ...trees.smouldering()], pollen: !menu, camp: walking ? burning : null, chimneys: world.village ? village.chimneys(weather.temperature < 8) : [] });
       }
     }
     applyGraphics();
@@ -721,7 +754,7 @@ export function createRenderer(canvas, { onLightning }) {
   // Tree trunks and boulders, in squares.
   function trunksNow() {
     const half = world.size / 2;
-    trunks ??= [...trees.trunks(), ...rocks.userData.shades.map(([x, z, r]) => ({ x, z, r: r * 0.62 }))].map(({ x, z, ...more }) => ({ ...more, x: x + half, y: z + half })).concat(fineGround ? undergrowth.blocks() : []);
+    trunks ??= [...trees.trunks(), ...rocks.userData.shades.map(([x, z, r]) => ({ x, z, r: r * 0.62 }))].map(({ x, z, ...more }) => ({ ...more, x: x + half, y: z + half })).concat(world.village ? village.blocks() : [], fineGround ? undergrowth.blocks() : []);
     return trunks;
   }
 
@@ -786,7 +819,7 @@ export function createRenderer(canvas, { onLightning }) {
   }
 
   // What is too small, or too close to the water, to be seen in it.
-  const unmirrored = () => [canoes.lids, ...herd.specks(), fishView.group, undergrowth.group, pond.group, grass.group, flowers.group, pollinators.group, mushrooms.group, precipitation.group, tracks.glow, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, brush, marker, heatmap.mesh];
+  const unmirrored = () => [canoes.lids, ...herd.specks(), fishView.group, undergrowth.group, pond.group, grass.group, flowers.group, pollinators.group, mushrooms.group, precipitation.group, tracks.glow, tracks.mesh, heavens.dome, lightning.mesh, wind.group, edges.group, leaves.mesh, drips.points, particles.points, songbirds.group, crows.group, flames.group, village.villagers.group, air.group, brush, marker, heatmap.mesh];
 
   // Before the first picture of the game, of a walk or of a ride, every shader is made ready,
   // while the start screen or a curtain is in front. Browsers can prepare many at once, but only
@@ -993,6 +1026,8 @@ export function createRenderer(canvas, { onLightning }) {
   function footing(x, y) {
     const at = [Math.floor(x), Math.floor(y)], cell = cellAt(world, ...at);
     if (!cell) return null;
+    // The deck of a bridge carries whoever is on it.
+    if (cell.built === BUILT.bridge) return { h: village.heightAt(x, y), deep: 0 };
     const ground = surfaceHeight(world, x, y), level = cell.river ?? waterUniforms.waterHeight.value;
     if (!isWet(world, cell) && !(cell.river !== undefined)) return { h: ground, deep: 0 };
     if (world.water.frozen && isIce(world, ...at)) return { h: Math.max(ground, level), deep: 0 };
@@ -1126,9 +1161,9 @@ export function createRenderer(canvas, { onLightning }) {
     herd.person = walking && !eyes.drive ? { x: eyes.x, y: eyes.y } : null;
     herd.things = walking && !eyes.drive && eyes.outing?.camp.tent ? tentBlocks(eyes.outing.camp.tent) : [];
     herd.update(world, progress, time, camera, 1 / pixelSize());
-    const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId);
+    const spot = herd.positionOf(selectedId) ?? fishView.positionOf(selectedId) ?? village.villagers.positionOf(selectedId);
     marker.visible = !!spot;
-    if (spot) marker.position.set(spot.x, spot.y + (herd.markerHeight(selectedId) || fishView.markerHeight(selectedId)), spot.z);
+    if (spot) marker.position.set(spot.x, spot.y + (herd.markerHeight(selectedId) || fishView.markerHeight(selectedId) || 1.8), spot.z);
     if (following && spot && !walking) {
       shift.copy(spot).sub(controls.target).multiplyScalar(0.1);
       controls.target.add(shift);
@@ -1159,7 +1194,7 @@ export function createRenderer(canvas, { onLightning }) {
     let found = null, nearest = 1;
     // Close animals are large on the screen, so there is more of them to hit.
     const tall = camera.projectionMatrix.elements[5] * box.height / 2 * 0.45;
-    for (const [id, { position }] of [...herd.entries(), ...fishView.entries()]) {
+    for (const [id, { position }] of [...herd.entries(), ...fishView.entries(), ...village.villagers.entries()]) {
       projected.copy(position);
       projected.y += 0.25;
       const room = Math.max(reach, tall / projected.distanceTo(camera.position));
@@ -1190,6 +1225,25 @@ export function createRenderer(canvas, { onLightning }) {
     const limit = (v) => Math.min(world.size - 1, Math.max(0, Math.floor(v + world.size / 2)));
     const cell = { x: limit(hit.point.x), y: limit(hit.point.z) };
     return cellAt(world, cell.x, cell.y) ? cell : null;
+  }
+
+  // The building under a point on the canvas, or null: the first whose walls and roof are met.
+  const block = new THREE.Box3(), met = new THREE.Vector3();
+  function pickBuilding(clientX, clientY) {
+    if (!world.village) return null;
+    const box = canvas.getBoundingClientRect(), half = world.size / 2;
+    pointer.set((clientX - box.left) / box.width * 2 - 1, 1 - (clientY - box.top) / box.height * 2);
+    raycaster.setFromCamera(pointer, camera);
+    let found = null, nearest = Infinity;
+    for (const b of world.village.buildings) {
+      const low = surfaceHeight(world, b.x + b.w / 2, b.y + b.d / 2), high = low + (village.markerHeight(b) - 0.5) * (b.w > 3 && b.d > 3 && b.kind !== 'church' ? 0.25 : 0.8);
+      block.min.set(b.x + 0.2 - half, low - 0.3, b.y + 0.2 - half);
+      block.max.set(b.x + b.w - 0.2 - half, high, b.y + b.d - 0.2 - half);
+      if (!raycaster.ray.intersectBox(block, met)) continue;
+      const far = met.distanceTo(camera.position);
+      if (far < nearest) { nearest = far; found = b; }
+    }
+    return found;
   }
 
   // Finds the glowing square under a point, unless land is in front of it.
@@ -1324,7 +1378,10 @@ export function createRenderer(canvas, { onLightning }) {
       for (const steps = terrain.repaint(); !steps.next().done;);
     },
     // A new hour has begun. Animals set out on the ways they take in it.
-    turn: () => { herd.turn(world); fishView.turn(world); },
+    turn: () => { herd.turn(world); fishView.turn(world); village.turn(); },
+    pickBuilding,
+    // The ground that a building would take, and whether it may stand there. Null hides it.
+    showSite: village.showSite,
     refreshPlants: () => { trunks = null; if (chores) again = true; else { chores = choresOf(); waits = 3; } },
   };
 }

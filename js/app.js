@@ -16,7 +16,8 @@ import { loadAchievements, loadJournal, loadWorld, saveAchievements, saveJournal
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
-import { createDock, createPopover, createRail } from './ui/hud.js';
+import { createDock, createPopover, createRail, RAIL } from './ui/hud.js';
+import { createVillageMode } from './ui/village-mode.js';
 import { createPhoto } from './ui/photo.js';
 import { createQuestCard } from './ui/quest-card.js';
 import { createHints } from './ui/hints.js';
@@ -50,7 +51,7 @@ import { createPopulationPanel } from './ui/population-panel.js';
 import { BIOMES, biomeOf } from './data/biomes.js';
 import { cellAt } from './world/grid.js';
 import { advanceBackdrop, createBackdrop } from './world/backdrop.js';
-import { generateEmpty, generateLevels, generateWorld } from './world/generator.js';
+import { generateEmpty, generateLevels, generateVillage, generateWorld } from './world/generator.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -87,7 +88,7 @@ let godMode;
 let blueprint;
 let dashboard;
 let hints;
-let rail, dock, photo, quest, menu, speeds;
+let rail, dock, photo, quest, menu, speeds, town;
 // The health of the whole land in percent. Worked out now and then, as it takes a while.
 let health = null, healthOld = true, healthAt = 0;
 const HEALTH_EVERY_MS = 2500;
@@ -229,10 +230,11 @@ function setFollowing(on) {
 }
 
 const selected = () => [...world.organisms, ...world.fish].find((o) => o.id === selectedId) ?? null;
+const villager = () => world.village?.people.find((one) => one.id === selectedId) ?? null;
 
 function select(id) {
   selectedId = id;
-  if (id) soilCard.show(world, null);
+  if (id) { soilCard.show(world, null); if (!villager()) town.showBuilding(null); }
   if (!id && following) setFollowing(false);
   showCard();
 }
@@ -246,12 +248,13 @@ function showCard() {
   lifeForm.update(world, busy ? null : animal);
   soilCard.update(world, busy);
   showTools();
-  if (!busy && !care.picked) view.showBrush(soilCard.place ? [soilCard.place] : []);
+  if (!busy && !care.picked && !town.holding) view.showBrush(soilCard.place ? [soilCard.place] : []);
 }
 
 // Clicking open ground or water shows how it is doing, unless the camera is following an animal.
 function selectSoil(place) {
   if (following || !soilCard.show(world, place)) return;
+  town.showBuilding(null);
   select(null);
 }
 
@@ -351,6 +354,7 @@ function showWorld(next) {
   edgesShown = '';
   view.setWorld(world);
   godMode.setWorld(world);
+  town.setWorld(world);
   health = null;
   looking = null;
   healthOld = true;
@@ -373,7 +377,7 @@ function updatePanels() {
   panelsIn = 0;
   const { day, hour } = world.clock;
   write($('name'), world.name);
-  write($('clock'), `Day ${day} — ${String(hour % 12 || 12).padStart(2, '0')}:00 ${hour < 12 ? 'AM' : 'PM'}`);
+  write($('clock'), town.on ? town.clock() : `Day ${day} — ${String(hour % 12 || 12).padStart(2, '0')}:00 ${hour < 12 ? 'AM' : 'PM'}`);
   const { weather } = world;
   const [picture, warmth] = $('weather').children;
   const season = seasonOf(day, world).name, sky = weatherName(weather);
@@ -386,12 +390,13 @@ function updatePanels() {
   write($('wind').lastElementChild, `${wind.speed} km/h`);
   entitle($('wind'), `Wind: ${wind.name.toLowerCase()}, ${wind.speed} km/h`);
   entitle($('time'), season);
-  if (selectedId && !selected()) select(null);
+  if (selectedId && !selected() && !villager()) select(null);
   else showCard();
   updatePopulation(world, census(world));
   updateLevel(world);
   care.update(world);
   quest.update(world, health);
+  town.update();
   healthOld = true;
   const purse = world.levels?.care;
   $('points').hidden = !purse;
@@ -411,13 +416,18 @@ function updatePanels() {
 // Which tools and actions are in use, and which are of use in this world.
 function showTools() {
   const { levels } = world, bought = Boolean(levels?.care);
+  if (town.on) {
+    rail.show({ open: [town.page], flagged: [], hidden: RAIL.village });
+    dock.show({ ...Object.fromEntries(['inspect', 'plant', 'pond', 'species', 'photo-button'].map((id) => [id, { hidden: true }])), 'blueprint-button': { on: blueprint.on } });
+    return;
+  }
   const page = levels ? care.tab : godMode.tab, held = levels ? care.picked : godMode.held;
   const goalOpen = levels ? updateLevel.isOpen() : quest.on;
   rail.show({
     open: [page, goalOpen && 'quests'].filter(Boolean),
     flagged: [...(levels ? care.flagged : []), ...(levels?.ready || levels?.care?.trouble ? ['quests'] : [])],
     // Levels from before there were points have no shop.
-    hidden: levels && !bought ? ['build', 'fauna', 'flora'] : [],
+    hidden: [...RAIL.others, ...(levels && !bought ? ['build', 'fauna', 'flora'] : [])],
   });
   const tree = levels ? 'tree' : godMode.tree;
   const known = levels ? 'Tree' : TREES[tree].short ?? TREES[tree].name;
@@ -460,6 +470,11 @@ function updateHealth(now) {
 
 // Only one panel at a time beside the rail.
 function openTool(id) {
+  if (town.on) {
+    blueprint.toggle(false);
+    if (id === 'diorama') { town.open(null); return photo.toggle(true); }
+    return town.open(id);
+  }
   if (id === 'quests') return world.levels ? updateLevel.toggle() : quest.toggle();
   blueprint.toggle(false);
   if (world.levels) return care.open(care.tab === id ? null : id);
@@ -468,6 +483,8 @@ function openTool(id) {
 
 // Puts every tool down, so that a click looks at things again.
 function inspect() {
+  town.open(null);
+  town.showBuilding(null);
   godMode.toggle(false);
   blueprint.toggle(false);
   care.drop();
@@ -476,7 +493,7 @@ function inspect() {
 
 function act(id) {
   if (id === 'inspect') return inspect();
-  if (id === 'blueprint-button') return blueprint.toggle();
+  if (id === 'blueprint-button') { town.open(null); return blueprint.toggle(); }
   if (id === 'walk-button') return goWalking();
   if (id === 'safari-button') return goWalking(true);
   if (id === 'photo-button') return photo.toggle(true);
@@ -597,6 +614,8 @@ function lessonState() {
 
 // Closes whatever is open over the land.
 function clearView() {
+  town.open(null);
+  town.showBuilding(null);
   walk.stop();
   photo.toggle(false);
   menu.close();
@@ -622,6 +641,7 @@ function showBackdrop() {
   if (world && backdrop) {
     if (running || unsaved) save();
     setRunning(false);
+    town.setWorld(null);
     godMode.toggle(false);
     blueprint.toggle(false);
     dashboard.toggle(false);
@@ -694,6 +714,7 @@ function frame(now) {
     if (!ticked && panelsIn && --panelsIn === 0) updatePanels();
     else if (!ticked) workAhead(rush ? 4 : 1);
   }
+  town.frame();
   if (walk.on) walk.update(now, { ...world.clock, progress: Math.min(1, accumulator / hourLength()), warmth: `${Math.round(world.weather.temperature)}°C`, sky: weatherName(world.weather) });
   sound.update(world, running, walk.on ? surroundings() : null);
   godMode.update(now);
@@ -702,7 +723,7 @@ function frame(now) {
   updateHealth(now);
   countDeeds(now);
   tutorial.update(now);
-  hints.update(now, { running, busy: tutorial.on || photo.on || Boolean(care.picked) || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['population', 'animal', 'soil', 'shop'].some((id) => !$(id).hidden)) });
+  hints.update(now, { running, busy: tutorial.on || photo.on || town.holding || Boolean(care.picked) || godMode.on || blueprint.on || dashboard.on || walk.on || Boolean(document.querySelector('dialog[open]')) || (narrow.matches && ['village', 'village-card', 'population', 'animal', 'soil', 'shop'].some((id) => !$(id).hidden)) });
   view.draw(Math.min(1, accumulator / hourLength()), elapsedRunning, godMode.on || blueprint.on || photo.on ? null : selectedId);
   photo.drawn();
   walk.drawn();
@@ -715,12 +736,16 @@ function bindPicking(canvas) {
   canvas.addEventListener('pointerdown', (event) => { down = event.button === 0 && event.isPrimary ? [event.clientX, event.clientY] : null; });
   canvas.addEventListener('pointerup', (event) => {
     if (!down || godMode.on || walk.on || photo.on || Math.hypot(event.clientX - down[0], event.clientY - down[1]) > (event.pointerType === 'touch' ? 12 : 5)) return;
+    if (town.placing) return town.place(event);
+    if (town.holding) return undefined;
     if (care.picked) return care.use(view.pickCell(event.clientX, event.clientY));
     if (blueprint.on) return blueprint.inspect(view.pickCell(event.clientX, event.clientY));
     const piece = view.pickEdge(event.clientX, event.clientY);
     if (piece !== null) return growLand(piece);
     const id = view.pick(event.clientX, event.clientY);
-    if (id) select(id);
+    const building = !id && view.pickBuilding(event.clientX, event.clientY);
+    if (building) { select(null); soilCard.show(world, null); showCard(); town.showBuilding(building.id); return undefined; }
+    if (id) { select(id); if (villager()) town.showPerson(id); }
     else selectSoil(view.pickCell(event.clientX, event.clientY, true));
     return undefined;
   });
@@ -733,7 +758,7 @@ function bindPicking(canvas) {
 
 // On upright phones, cards open over the bottom of the map.
 function watchCards() {
-  const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode', 'shop'].map($);
+  const cards = ['population', 'dashboard', 'animal', 'soil', 'blueprint', 'god-mode', 'shop', 'village', 'village-card'].map($);
   const measure = () => view.setCovered(narrow.matches ? Math.max(...cards.map((card) => card.offsetHeight)) : 0);
   const observer = new ResizeObserver(measure);
   for (const card of cards) observer.observe(card);
@@ -794,6 +819,30 @@ function bindControls() {
       view.hoverEdge(null);
       // The card makes way for the land on phones.
       if (narrow.matches) { care.open(null); updateLevel.close(); }
+    },
+  });
+  town = createVillageMode({
+    panel: $('village'),
+    card: $('village-card'),
+    quest: $('village-quest'),
+    bar: $('village-tool'),
+    label: $('place-label'),
+    chips: $('village-bar'),
+    canvas: $('world'),
+    view,
+    toast: () => toast,
+    onChange() { dashboard.changed(); updatePanels(); },
+    onSave() {
+      unsaved = true;
+      kept = false;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(save, 600);
+    },
+    onToggle: refresh,
+    onSelect(id) { if (world) select(id); },
+    onFollow() {
+      setFollowing(!following);
+      if (!following) view.resetView();
     },
   });
   let resume = false;
@@ -907,6 +956,7 @@ function bindControls() {
     onCreate(mode, biome) {
       showSound();
       if (mode === 'biomes') enterWorld(generateWorld(newSeed(), BIOMES[biome].name, WORLD_SIZE, biome));
+      else if (mode === 'village') { enterWorld(generateVillage(newSeed())); town.open('village'); }
       else enterWorld((mode === 'levels' ? generateLevels : generateEmpty)(newSeed()));
       // An empty land is there to be filled.
       if (mode === 'free') godMode.show('flora');

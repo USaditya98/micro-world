@@ -11,6 +11,7 @@ import { lakeAt } from '../simulation/fish.js';
 import { deepOf, earthOf, flowOf, holdAt, mudOf } from '../simulation/ground.js';
 import { averageNutrients } from '../simulation/soil.js';
 import { walkerOf } from '../simulation/trails.js';
+import { zoneNote } from '../simulation/village.js';
 import { conditionsFor, heightOf, stageOf } from '../simulation/trees.js';
 import { lakeConditions } from '../simulation/water.js';
 import { cellAt, isRiver, isWet } from '../world/grid.js';
@@ -49,14 +50,14 @@ const SOIL_CARD = {
     ['Groundwater', 'level', (cell) => cell.deep],
   ],
   title({ nutrients, earth, walker }) {
-    if (walker) return 'Animal trail';
+    if (walker) return SPECIES[walker] ? 'Animal trail' : 'Village path';
     if (earth < 0.6) return 'Washed out soil';
     if (nutrients < 0.35) return 'Worn out soil';
     if (nutrients < 0.6) return 'Poor soil';
     return nutrients < 0.85 ? 'Healthy soil' : 'Rich soil';
   },
   about(cell) {
-    if (cell.walker) return `Worn by many feet, most of all by ${SPECIES[cell.walker].plural.toLowerCase()}. Grass comes back where they stop walking.${cell.earth < 0.8 ? ' Rain is washing its soil away.' : ''}`;
+    if (cell.walker) return `Worn by many feet, most of all by ${SPECIES[cell.walker]?.plural.toLowerCase() ?? 'villagers'}. Grass comes back where they stop walking.${cell.earth < 0.8 ? ' Rain is washing its soil away.' : ''}`;
     if (cell.earth < 0.8) return cell.held < 0.6 ? 'Rain washes this soil away. Grass and tree roots would hold it.' : 'Rain washed soil away here. Plants hold what is left, and it slowly builds up again.';
     if (cell.earth > 1.12) return 'Rain and rivers have left fresh soil here.';
     if (cell.flowers > 0.25) return 'Wildflowers grow here. Bees and butterflies help them spread.';
@@ -65,7 +66,7 @@ const SOIL_CARD = {
     if (cell.grassMax > 0 && cell.grass < GRASS.edibleAt) return 'Grazed low. Growing back uses up nutrients.';
     return 'Droppings, bodies and dead plants feed this soil.';
   },
-  note: (_, world, place) => homeAt(world, place) ?? ZONES[cellAt(world, place.x, place.y).zone]?.note ?? `Average nutrients in your forest: ${Math.round(averageNutrients(world) * 100)}`,
+  note: (_, world, place) => homeAt(world, place) ?? (world.village ? zoneNote(cellAt(world, place.x, place.y).zone) : ZONES[cellAt(world, place.x, place.y).zone]?.note) ?? `Average nutrients in your forest: ${Math.round(averageNutrients(world) * 100)}`,
 };
 
 const WATER_CARD = {

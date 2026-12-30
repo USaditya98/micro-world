@@ -13,6 +13,7 @@ import { INSTINCTS } from '../data/instincts.js';
 import { callOut, flee, heardAlarm, hunt, nearestThreat, protect } from './hunting.js';
 import { natureOf } from './traits.js';
 import { heedWalker } from './walker.js';
+import { heedVillagers } from './shy.js';
 import { fly, runFrom, travel, walk } from './movement.js';
 import { clamp } from './needs.js';
 import { exposure, growUp, guard, isBuilt, isDefended, isInside, isSleepTime, makeHome, nestOf, rangeOf, sleepAtHome, takeCover, tendYoung } from './nests.js';
@@ -35,6 +36,7 @@ export function updateBehaviour(ctx, animal) {
     return takeCover(ctx, animal, threat) || flee(ctx, animal, threat);
   }
   if (heedWalker(ctx, animal)) return undefined;
+  if (world.village && heedVillagers(ctx, animal)) return undefined;
   // Those safe at home stay put, and need drives the others on.
   const listens = ctx.alarms.length && Math.max(animal.hunger, animal.thirst) < INSTINCTS.needy && !isInside(world, animal);
   const alarm = listens ? heardAlarm(ctx, animal) : null;

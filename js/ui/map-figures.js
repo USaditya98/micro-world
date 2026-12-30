@@ -34,7 +34,7 @@ export function figuresFor(id, species, world, survey, values) {
       const count = {};
       world.cells.forEach((_, i) => { const id = walkerOf(world, i); if (id) count[id] = (count[id] ?? 0) + 1; });
       const most = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
-      return ['Animal trails', [['Trails', area(above(TRAILS.shows))], ['Used most by', most ? SPECIES[most].plural : 'None yet']]];
+      return ['Animal trails', [['Trails', area(above(TRAILS.shows))], ['Used most by', most ? SPECIES[most]?.plural ?? 'Villagers' : 'None yet']]];
     }
     case 'groundwater': return ['Groundwater', [['Average', percent(average)], ['Springs running', String(springsOf(world).filter(({ runs }) => runs > 0.02).length)], ['Streams', `${percent(flowOf(world))} of usual`]]];
     case 'erosion': return ['Soil depth', [['Washed thin', area(below(0.375))], ['Settled anew', area(above(0.55))]]];

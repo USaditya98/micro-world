@@ -18,6 +18,8 @@ export const CAUSES = {
   storm: 'Died in a great storm',
   hot: 'Died of heat',
   stranded: 'Stranded when the water drew back',
+  hunter: 'Shot by a hunter from the village',
+  fisher: 'Caught by a fisher from the village',
 };
 for (const { id, name, diet } of Object.values(SPECIES)) if (diet.prey.length) CAUSES[id] ??= `Caught by ${withArticle(name)}`;
 for (const { id, name, prey } of Object.values(FISH)) if (prey) CAUSES[id] ??= `Eaten by ${withArticle(name)}`;

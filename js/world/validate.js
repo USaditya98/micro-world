@@ -3,6 +3,7 @@ import { SAVE_VERSION } from '../config.js';
 import { isValidGround } from '../simulation/ground.js';
 import { isValidTrails } from '../simulation/trails.js';
 import { isValidGenes } from '../simulation/traits.js';
+import { isValidVillage } from '../simulation/village.js';
 import { BIOMES } from '../data/biomes.js';
 import { SPECIES_COST, TROUBLES } from '../data/care.js';
 import { WEATHER } from '../data/climate.js';
@@ -12,6 +13,7 @@ import { FISH } from '../data/fish.js';
 import { GROUPS, PATCH } from '../data/insects.js';
 import { SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
+import { VILLAGE_ZONES } from '../data/village.js';
 import { ZONES } from '../data/zones.js';
 import { canBeAt, cellAt } from './grid.js';
 
@@ -77,7 +79,7 @@ export function isValidWorld(w) {
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))
       && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
       && (w.fire === undefined || (finite(w.fire.burnt, w.fire.limit) && w.fire.cells.every(([i, hours]) => Number.isInteger(i) && i >= 0 && i < w.cells.length && finite(hours))))
-      && w.cells.every((cell) => finite(cell.ash ?? 0, cell.flowers ?? 0) && (cell.zone === undefined || Object.hasOwn(ZONES, cell.zone))) && isValidGround(w) && isValidTrails(w) && isValidInsects(w) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
+      && w.cells.every((cell) => finite(cell.ash ?? 0, cell.flowers ?? 0) && (cell.zone === undefined || Object.hasOwn(ZONES, cell.zone) || Object.hasOwn(VILLAGE_ZONES, cell.zone))) && isValidVillage(w) && isValidGround(w) && isValidTrails(w) && isValidInsects(w) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
       && (w.evolution === undefined || w.evolution.every(({ day, kinds }) => finite(day) && Object.values(kinds).every((k) => finite(k.count, k.generation, k.size, k.shade, ...Object.values(k.traits)))))
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)

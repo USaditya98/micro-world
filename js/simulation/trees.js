@@ -235,7 +235,7 @@ function scatterSeed(world, x, y, tree, rng, cover) {
   const to = { x: Math.round(x + Math.cos(angle) * away + WIND.x * blown), y: Math.round(y + Math.sin(angle) * away + WIND.y * blown) };
   const cell = cellAt(world, to.x, to.y);
   // The fuller the forest, the fewer seeds find a place.
-  if (cell?.type !== 'soil' || cell.tree || rng.next() < cover / FOREST.mostCover || cell.zone === 'meadow') return;
+  if (cell?.type !== 'soil' || cell.tree || cell.built || rng.next() < cover / FOREST.mostCover || cell.zone === 'meadow') return;
   if (isTrail(world, index(world, to.x, to.y)) || !leavesPath(world, to.x, to.y) || conditionsFor(world, to.x, to.y, tree.kind).score < FOREST.seedNeeds) return;
   cell.tree = createTree(rng, tree.kind);
 }

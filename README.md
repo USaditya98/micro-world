@@ -8,6 +8,18 @@ A low-poly 3D ecosystem sandbox that runs in the browser.
 
 The game opens on an island floating in the sky. Any key, click or tap goes on to the menu, over a living forest. Real World Biomes opens a map of eight islands: picking one shows its card, with climate, difficulty and number of species, and nothing starts until its button is pressed. Difficulty says how harsh the climate is. `js/rendering/diorama.js` builds the islands from the trees and animals of the game itself, as `js/data/dioramas.js` describes them. "Less movement" in the settings keeps the camera, weather and menus calmer. `RELEASE` in `js/config.js` and the number in `service-worker.js` go up together.
 
+## Village
+
+A way to play of its own. Six people settle by a fire between forest and water, and you build their village: cottages, a well, a market stall, a lumber camp, gardens, fishers, hunters, fields, mills, a sheep farm, a church and bridges.
+
+- **Village** opens the Village Builder. Choose a building and click the land: a yellow grid shows the ground it takes, **R** turns it, and the label at the mouse says why when it cannot stand there. Villagers then build it. Hold **Shift** to place several.
+- **Zoning** marks where cottages may be added by the villagers themselves, where trees are felled or planted, and which woods are protected.
+- **Resources** lists the goods. A Market Stall with a trader sells and buys them for gold.
+- **Villagers** shows what makes people happy, who works where, and everyone by name. Click someone on the land to see what they are doing.
+- **Quests** give gold, and the next one is always at the bottom of the screen. **Diorama** clears the screen for a picture.
+
+Everything comes from the same living forest as in the other modes: woodcutters fell real trees, hunters and fishers take real animals and leave enough to breed, animals keep away from people, and feet wear paths into the grass. Homes, food, water, different food, a healthy forest, a market and a church make people happy. Happy villages with free beds grow, and people without a home or food move away. Gardens and fields rest in winter.
+
 ## Real World Biomes
 
 The Western Ghats is the fullest of them, with 31 animals, four fish and 15 trees. Rainforest, semi-evergreen woods, deciduous woods and riverbanks each have trees of their own, which fruit at different times of the year. Monkeys and squirrels live in the treetops, hornbills and barbets come for the fruit, frogs and thrushes pick insects, and snakes and a monitor lizard hunt among them.

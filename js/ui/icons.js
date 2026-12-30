@@ -60,12 +60,20 @@ const ICONS = {
   heart: { solid: true, d: 'M12 20C6 15.500 3 12.500 3 9a4.700 4.700 0 019-2 4.700 4.700 0 019 2c0 3.500-3 6.500-9 11z' },
   coin: { d: 'M12 4a8 8 0 100 16 8 8 0 000-16zM9 14.500c0-4 2-6 6-6 0 4-2 6-6 6zM9 14.500l3-3' },
   menu: { d: 'M5 7h14M5 12h14M5 17h14' },
+  brush: { d: 'M19.500 4.500L11 13M14.500 6.500l3 3M11 13c-2.500-.8-4.500.6-4.800 3-.2 1.700-1 2.700-2.700 3.200 3.500 1.300 8.500.6 8.800-3.200.1-1.200-.4-2.300-1.300-3z' },
+  boxes: { d: 'M4 13h7v6.500H4zM13 13h7v6.500h-7zM8.500 5h7v6.500h-7zM7.500 13v2M16.500 13v2M12 5v2' },
+  people: { d: 'M9 5a2.800 2.800 0 100 5.600A2.800 2.800 0 009 5zM3.500 18.500c.3-3.500 2.500-5.300 5.500-5.300s5.200 1.800 5.500 5.300M16 6.500a2.300 2.300 0 110 4.600M16.800 13.500c2.200.3 3.500 2 3.700 4.500' },
+  smile: { d: 'M12 4a8 8 0 100 16 8 8 0 000-16zM8.500 13.800c.8 1.500 2 2.200 3.500 2.200s2.700-.7 3.500-2.200M9 9.500v.600M15 9.500v.600' },
+  hammer: { d: 'M13.500 7.500L5 16l2.500 2.500L16 10M11.500 5.500c2.500-2 5.500-1.500 7.500.5l1.500 1.500-3.500 3.500-5.500-5.500z' },
+  axe: { d: 'M5 19.500L15 7M11.500 5.500c2-2 5.500-2 8 1.500-1.500 3-4.500 4.500-7 3z' },
+  wheat: { d: 'M12 20.500V8M12 8c-1.500-1.200-1.500-3 0-4.500 1.500 1.500 1.500 3.300 0 4.500zM12 12.500c-2.700 0-4-1.300-4-3.700 2.700 0 4 1.300 4 3.700zM12 12.500c2.700 0 4-1.300 4-3.700-2.700 0-4 1.300-4 3.700zM12 17c-2.700 0-4-1.300-4-3.700 2.700 0 4 1.300 4 3.700zM12 17c2.700 0 4-1.300 4-3.700-2.700 0-4 1.300-4 3.700z' },
   follow: { d: 'M12 6.5a5.5 5.5 0 100 11 5.5 5.5 0 000-11zM12 3v3.5M12 17.5V21M3 12h3.5M17.5 12H21' },
 };
 
 // Coloured pictures for the ways to play.
 const LEAF = 'M0 0C-1-9-8-13-17-13-17-4-10 1 0 0Z';
 export const PICTURES = {
+  village: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 41c4-5 34-5 38 0-6 3-32 3-38 0Z" fill="#5f9a45"/><path d="M10 25h26v15H10z" fill="#eadfc4"/><path d="M10 25h26M10 40h26M10 25v15M23 25v15M36 25v15M10 40l13-15" stroke="#6b4527" stroke-width="2" fill="none"/><path d="M31 9h5v11h-5z" fill="#8d8b86"/><path d="M4 27 13 11h20l9 16Z" fill="#e0a93b"/><path d="M4 27 13 11h4L9 27Zm13 0 4-16h4l-1 16Zm15 0-3-16h4l9 16Z" fill="#c98d28"/><path d="M26.500 30h6v10h-6z" fill="#7a4d2a"/><path d="M14 30h5v5h-5z" fill="#4a5a66"/></svg>',
   levels: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M7 39c3-7 9-9 17-9s14 2 17 9c-9 4-25 4-34 0Z" fill="#6b4229"/><path d="M13 34c4-3 18-3 22 0-6 2-16 2-22 0Z" fill="#8a5a39"/><path d="M24 33V19" stroke="#3f7d2f" stroke-width="2.600" stroke-linecap="round"/><path d="${LEAF}" transform="translate(24 23)" fill="#4f9a3a"/><path d="${LEAF}" transform="translate(24 20) scale(-1 1)" fill="#69b548"/></svg>`,
   free: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M22 42c0-9 .5-15 2-21" stroke="#58a845" stroke-width="2.800" stroke-linecap="round" fill="none"/><path d="${LEAF}" transform="translate(23 27) scale(1.100)" fill="#59b04a"/><path d="${LEAF}" transform="translate(24 22) scale(-1.200 1.200)" fill="#8ad05f"/></svg>`,
   globe: `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="18" fill="#3f93b5"/><path d="M10 13c5-6 12-8 17-6 1 4-3 5-5 7s1 5-3 7-3 5-7 3-6-5-6-6 2-3 4-5ZM30 20c4-3 8-2 11 0 2 8-1 14-6 18-4-1-3-6-5-8s-4-7 0-10ZM15 29c4-1 8 2 7 5s-3 5-4 7c-5-2-8-6-10-10 2-1 4-2 7-2Z" fill="#6fbf6a"/><path d="M24 6a18 18 0 010 36 22 22 0 000-36Z" fill="#0b2d3a" opacity=".16"/></svg>`,

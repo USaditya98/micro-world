@@ -41,6 +41,15 @@ const HINTS = [
   { id: 'soil', text: 'Droppings, leaves and bodies feed the soil, and mushrooms work fastest where it is warm and damp.', when: ({ world }) => world.clock.day >= 7 },
 ];
 
+// In a village other things are on the screen.
+const NOT_IN_VILLAGE = new Set(['dashboard', 'counts', 'god', 'care', 'drought', 'hungry', 'trails']);
+const VILLAGE_HINTS = [
+  { id: 'v-build', text: 'Open Village on the left, choose a building, then click a place on the land.', when: ({ world }) => world.clock.tick > 6, done: ({ world }) => world.village?.buildings.length > 3 },
+  { id: 'v-turn', text: 'Press R to turn a building before you place it.', when: ({ world }) => !isTouch && world.village.buildings.length > 3 && world.clock.day < 6 },
+  { id: 'v-look', text: 'Click a villager or a building to see how it is doing.', when: ({ world }) => world.clock.day >= 2 },
+  { id: 'v-zone', text: 'Zoning tells woodcutters where to fell trees, and keeps other woods safe.', when: ({ world }) => world.village.buildings.some(({ kind, built }) => kind === 'lumber' && built >= 1) },
+  { id: 'v-food', text: 'Gardens and fields rest in winter. Fill the store before it comes.', when: ({ world }) => world.clock.day >= 8 },
+];
 export function createHints({ root, state }) {
   let saved = {};
   try { saved = JSON.parse(localStorage.getItem(KEY)) ?? {}; } catch { /* Shown again, at worst. */ }
@@ -84,8 +93,9 @@ export function createHints({ root, state }) {
     // Looks again in a moment when nothing fits.
     wait = 1;
     const about = state();
-    for (const hint of HINTS) {
-      if (seen.has(hint.id)) continue;
+    const { village } = about.world ?? {};
+    for (const hint of village ? [...VILLAGE_HINTS, ...HINTS] : HINTS) {
+      if (seen.has(hint.id) || (village && NOT_IN_VILLAGE.has(hint.id))) continue;
       if (hint.done?.(about)) { seen.add(hint.id); continue; }
       if (!hint.when(about)) continue;
       current = hint;

@@ -57,7 +57,7 @@ export function createParticles({ detail }) {
   points.frustumCulled = false;
   points.renderOrder = 6;
   const pool = Array.from({ length: MOST }, () => ({ left: 0 }));
-  let floating = 0, owed = 0, gusts = 0, fire = 0, wisps = 0;
+  let floating = 0, owed = 0, gusts = 0, fire = 0, wisps = 0, puffs = 0;
 
   function add(kind, x, y, z, more) {
     const p = pool.find((one) => one.left <= 0);
@@ -97,7 +97,7 @@ export function createParticles({ detail }) {
   }
 
   // fires: places where a tree still smoulders. brightness colours everything.
-  function update(world, dt, { camera, target, wind, night, gloom, brightness, scale, fires, pollen, camp = null }) {
+  function update(world, dt, { camera, target, wind, night, gloom, brightness, scale, fires, pollen, camp = null, chimneys = [] }) {
     uniforms.scale.value = scale;
     uniforms.light.value.copy(brightness);
     const half = world.size / 2, { weather } = world;
@@ -125,6 +125,9 @@ export function createParticles({ detail }) {
       // The thin smoke of a campfire.
       wisps = camp ? Math.min(2, wisps + dt * 4.2) : 0;
       for (; wisps >= 1; wisps -= 1) add('smoke', camp.x + spread(0.05), camp.y + 0.12 + 0.3 * camp.much, camp.z + spread(0.05), { vx: spread(0.05), vz: spread(0.05), vy: 0.5 + Math.random() * 0.2, size: 0.11, grow: 0.34, solid: 0.17, drift: 0.9, life: 2.6 + Math.random() * 1.6 });
+      // And of the chimneys of a village.
+      puffs = chimneys.length ? Math.min(4, puffs + dt * Math.min(26, chimneys.length * 1.7) * detail) : 0;
+      for (; puffs >= 1; puffs -= 1) { const from = chimneys[Math.floor(Math.random() * chimneys.length)]; add('smoke', from.x + spread(0.05), from.y, from.z + spread(0.05), { vx: spread(0.05), vz: spread(0.05), vy: 0.42 + Math.random() * 0.2, size: 0.17, grow: 0.3, solid: 0.34, drift: 0.7, life: 3 + Math.random() * 2 }); }
       fire = fires.length ? Math.min(3, fire + dt * Math.min(34, 8 + fires.length)) : 0;
       for (; fire >= 1; fire -= 1) {
         const from = fires[Math.floor(Math.random() * fires.length)];

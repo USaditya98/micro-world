@@ -1310,3 +1310,113 @@ body.walking #cards { margin-top: 158px; }
 @media (pointer: coarse) and (max-height: 480px) {
   .wh-way { left: max(10px, env(safe-area-inset-left)); width: min(44vw, calc(100vw - 300px)); transform: none; }
 }
+
+/* Village mode: the bar of the village at the top, the Village Builder beside the rail, and the
+   quest at the bottom. */
+body.village #eco, body.village #counts, body.village #points, body.village #wind { display: none; }
+body.village #clock { min-width: 0; }
+#village-bar { display: flex; gap: 8px; }
+#village-bar .chip { font-size: inherit; }
+#village-bar strong, .v-goods { font-variant-numeric: tabular-nums; }
+#village-bar [data-icon="smile"] { color: #7fd67a; }
+#village-bar [data-state="fair"] [data-icon="smile"] { color: var(--accent); }
+#village-bar [data-state="low"] [data-icon="smile"] { color: #ff9c7d; }
+#village-bar [data-icon="people"] { color: #a9d3dc; }
+[data-icon="boxes"].mark { color: #d9a765; }
+[data-icon="brush"].mark { color: #ee9a55; }
+[data-icon="people"].mark { color: #a9d3dc; }
+#rail [data-icon="home"].mark { color: #ecd08e; }
+#rail [data-icon="globe"].mark svg { width: 24px; height: 24px; }
+
+#village { width: 306px; font-size: 14px; }
+#hud #village, #hud #village-card { background: linear-gradient(175deg, rgb(39 72 74 / 0.95), rgb(17 56 48 / 0.96)); border-color: rgb(160 208 200 / 0.32); }
+#village .heading { margin-bottom: 8px; }
+#village .heading h2 { font-size: 18px; }
+#village h3 { margin: 12px 0 7px; font-size: 14px; font-weight: 600; }
+.v-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+#village .v-tabs button { display: grid; justify-items: center; align-content: center; gap: 2px; min-height: 46px; padding: 4px 2px; border: 1px solid rgb(160 208 200 / 0.26); border-radius: 9px; background: linear-gradient(rgb(62 101 98 / 0.75), rgb(38 77 71 / 0.75)); font-size: 12.5px; font-weight: 400; }
+.v-tabs .mark svg { display: block; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.v-tabs small { font-size: 11.5px; }
+#village .v-tabs button[aria-pressed="true"] { border-color: var(--accent); background: rgb(242 189 75 / 0.2); color: #ffdc8a; }
+.v-rows { display: grid; gap: 7px; }
+#village .v-row { display: grid; grid-template-columns: 74px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; min-height: 62px; padding: 4px 10px 4px 6px; border: 1px solid rgb(160 208 200 / 0.26); border-radius: 10px; background: linear-gradient(rgb(62 101 98 / 0.75), rgb(38 77 71 / 0.75)); text-align: left; white-space: normal; }
+#village .v-row:hover { border-color: var(--accent); }
+#village .v-row[aria-pressed="true"] { border-color: #ffdc8a; background: linear-gradient(#ffcb62, #f1ae3a); color: #35260a; box-shadow: 0 0 10px rgb(250 190 80 / 0.35); }
+.v-art { display: grid; place-items: center; height: 54px; }
+.v-art canvas { width: 80px; height: 60px; margin: -3px; filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.35)); }
+.v-words { display: grid; gap: 1px; min-width: 0; }
+.v-words b { font-size: 14.5px; font-weight: 600; }
+.v-words small { color: var(--muted); font-size: 12.5px; font-weight: 400; line-height: 1.3; }
+.v-row[aria-pressed="true"] small { color: #5b4312; }
+.v-row.poor:not([aria-pressed="true"]) .v-art { opacity: 0.6; }
+.v-row.poor:not([aria-pressed="true"]) small { color: #ffb08f; }
+#village .v-zone { grid-template-columns: 26px minmax(0, 1fr); min-height: 54px; padding: 6px 10px; }
+.v-dot { width: 24px; height: 24px; border: 2px solid rgb(255 255 255 / 0.65); border-radius: 50%; }
+.v-about { margin: 9px 0 0; color: var(--muted); font-size: 13px; }
+.v-gold { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; font-size: 15px; }
+.v-gold strong { color: var(--accent); }
+.v-gold .mark svg { display: block; width: 20px; height: 20px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.v-good { display: grid; grid-template-columns: 78px 1fr auto auto; align-items: center; gap: 5px; min-height: 36px; border-top: 1px solid rgb(160 208 200 / 0.16); }
+.v-much { display: grid; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.v-much small { font-size: 11.5px; }
+.v-much .more { margin: 0; border: 0; color: #8fd07a; font-size: 11.5px; }
+.v-much .less { color: #ffb08f; }
+.v-good button { min-height: 28px; padding: 0 8px; background: var(--raised); font-size: 12.5px; }
+.v-good button:disabled { opacity: 0.4; }
+.v-work { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; }
+.v-hands { display: flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.v-hands button { width: 30px; min-height: 30px; padding: 0; background: var(--raised); font-size: 16px; }
+.v-hands button:disabled { opacity: 0.35; }
+.v-hands span { min-width: 2.6em; text-align: center; }
+.v-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 30px; padding: 0 8px; background: transparent; font-weight: 400; text-align: left; }
+.v-work .v-link { margin-left: -8px; }
+.v-link:hover { background: var(--raised); }
+.v-link small { color: var(--muted); font-size: 12px; }
+.v-people { display: grid; margin: 0 -8px; }
+#village .stats { font-size: 13px; }
+.v-quests { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.v-quests li { display: grid; gap: 1px; padding: 7px 10px; border: 1px solid rgb(160 208 200 / 0.18); border-radius: 9px; }
+.v-quests small { color: var(--muted); font-size: 12.5px; }
+.v-quests .now { border-color: var(--accent); background: rgb(242 189 75 / 0.14); }
+.v-quests .done { opacity: 0.65; }
+.v-quests .done span::before { content: '✓ '; color: #8fc46a; }
+#village-card { width: 236px; font-size: 13px; }
+.v-state { color: var(--accent); }
+#village-card .v-about { margin: 3px 0 8px; }
+#village-card .small { margin-top: 9px; }
+
+#hud #village-quest { flex: none; align-self: center; max-width: 100%; padding: 0; border-radius: 12px; }
+#village-quest button { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px 0 12px; background: transparent; font-weight: 400; white-space: nowrap; }
+#village-quest b { font-weight: 600; }
+#village-quest .mark svg { display: block; width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.v-count { color: var(--accent); font-variant-numeric: tabular-nums; }
+.v-next { overflow: hidden; color: var(--muted); text-overflow: ellipsis; }
+/* The quest is in the middle of the bottom, and the few actions are beside it. */
+body.village #dock { position: absolute; right: 0; bottom: 0; }
+body.village #dock button { min-width: 62px; }
+body.village #hint { bottom: calc(70px + env(safe-area-inset-bottom)); }
+#place-label { position: fixed; z-index: 5; left: 0; top: 0; display: flex; align-items: center; gap: 8px; max-width: 340px; padding: 7px 12px; border: 1px solid rgb(160 208 200 / 0.4); border-radius: 9px; background: rgb(18 47 45 / 0.94); color: var(--text); font-size: 13.5px; pointer-events: none; }
+#place-label .mark svg { display: block; width: 18px; height: 18px; fill: none; stroke: var(--accent); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#place-label.no { border-color: #ff9c7d; color: #ffd0bd; }
+body.photo #place-label, body.menu #place-label { display: none; }
+@media (max-width: 1500px) { #village-bar .chip span:not(.v-goods) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+@media (max-width: 1180px) { .v-next { display: none; } body.village header { font-size: 13.5px; } }
+@media (max-width: 1000px) {
+  body.village header { flex-wrap: wrap; }
+  body.village #village-quest { align-self: flex-start; }
+}
+@media (max-width: 700px) {
+  body.village #status { flex: 1 1 100%; min-width: 0; justify-content: space-between; }
+  #village-bar { flex: 1 1 0; gap: 5px; min-width: 0; max-width: calc(100% - 50px); }
+  body.village #status { flex-wrap: nowrap; }
+  #village-bar .chip { min-width: 0; padding: 0 7px; font-size: 12px; }
+  #village-bar .chip:last-child { flex: 1; overflow: hidden; }
+  .v-goods { font-size: 11px; line-height: 1.25; white-space: normal; }
+  body.village #dock { position: static; }
+  body.village #village-quest { align-self: stretch; }
+  #village-quest button { width: 100%; min-height: 38px; padding: 0 10px; font-size: 13px; }
+  #village-quest b { overflow: hidden; text-overflow: ellipsis; }
+  .v-hands button, .v-good button, .v-link { min-height: 40px; }
+  .v-hands button { width: 40px; }
+  body.village #hint { bottom: calc(118px + env(safe-area-inset-bottom)); }
+}

@@ -17,7 +17,7 @@ export function createFlames() {
   const light = new THREE.PointLight('#ff8a3a', 0, 26, 1.4);
   group.add(mesh, light);
   const at = new THREE.Object3D();
-  let places = [], glow = 0, camp = null, middle = null, hidden = false;
+  let places = [], glow = 0, camp = null, middle = null, hidden = false, hearth = null;
 
   // Every hour. trees gives the height of a tree at a cell, as it is drawn.
   function update(world) {
@@ -34,13 +34,15 @@ export function createFlames() {
 
   function animate(time, dt, still, night) {
     // Whoever walks sees their own campfire by the same light.
-    const wanted = camp ? camp.much * (1.1 + 5.4 * night) : places.length ? (8 + Math.min(34, places.length * 1.6)) * (0.35 + 0.65 * night) : 0;
-    if (camp ?? middle) light.position.copy(camp ?? middle);
+    const wanted = camp ? camp.much * (1.1 + 5.4 * night) : places.length ? (8 + Math.min(34, places.length * 1.6)) * (0.35 + 0.65 * night) : hearth ? 0.8 + 9 * night : 0;
+    const lamp = camp ?? (places.length || !hearth ? middle : hearth);
+    if (lamp) light.position.set(lamp.x, lamp.y + (lamp === hearth ? 0.7 : 0), lamp.z);
+    const burning = hearth ? [...places.slice(0, MOST - 1), hearth] : places;
     glow += (wanted - glow) * Math.min(1, dt * 3);
     light.intensity = hidden ? 0 : still ? glow : glow * (0.88 + 0.12 * Math.sin(time * 11) * Math.sin(time * 7.3));
-    mesh.count = places.length * TONGUES;
+    mesh.count = burning.length * TONGUES;
     mesh.visible = !hidden && mesh.count > 0;
-    places.forEach((p, n) => {
+    burning.forEach((p, n) => {
       for (let k = 0; k < TONGUES; k++) {
         const own = p.i * 1.7 + k * 2.4, t = still ? own : time * (5 + (k % 3)) + own;
         const lick = 0.72 + 0.28 * Math.sin(t) + 0.14 * Math.sin(t * 2.7);
@@ -58,6 +60,8 @@ export function createFlames() {
 
   // at: { x, y, z, much } of a campfire, or null.
   return { group, update, animate, smoking: () => places, set camp(at) { camp = at; },
+    // The fire in the middle of a village, or null.
+    set hearth(at) { hearth = at && { i: 7, tall: 0.62, ...at }; },
     set hidden(on) {
       hidden = on;
       if (on) { mesh.visible = false; light.intensity = 0; }

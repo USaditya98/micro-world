@@ -67,7 +67,7 @@ const WATCHES = new Set(['alert', 'stare', 'warn']);
 // Draws every animal. Each species has one body that is posed for each animal in turn. All of a kind
 // are drawn at once, so draw calls do not grow with numbers.
 // onRun is told where a running animal's feet come down.
-export function createHerd(world, tracks, { onRun }) {
+export function createHerd(world, tracks, { onRun, heightAt = surfaceHeight }) {
   const group = new THREE.Group();
   const kinds = {}, bodies = {};
   // Only the animals of the place that is shown.
@@ -307,7 +307,7 @@ export function createHerd(world, tracks, { onRun }) {
 
     const { model, body } = kind;
     const grown = Math.min(1, animal.age / SPECIES[animal.speciesId].maturity);
-    let ground = surfaceHeight(world, x, y);
+    let ground = heightAt(world, x, y);
     // Standing on the ice rather than the lake bed.
     if (world.water.frozen && isIce(world, Math.floor(x), Math.floor(y))) ground = Math.max(ground, waterUniforms.waterHeight.value);
     const running = moving && ['flee', 'hunt', 'protect', 'play', 'startled'].includes(animal.state);

@@ -12,16 +12,17 @@ const roll = (x, y, turn) => { const n = Math.sin(x * 127.1 + y * 311.7 + turn *
 
 // The trails that animals have worn, drawn as thin winding lines from square to square.
 export function createWorn() {
-  let size = 0, dots = null;
+  // The feet of a village wear wider ways than those of animals.
+  let size = 0, dots = null, widest = WIDE;
 
   function line(ax, ay, aw, bx, by, bw) {
-    const wide = size * DOTS, reach = WIDE + EDGE, long = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
+    const wide = size * DOTS, reach = widest + EDGE, long = (bx - ax) ** 2 + (by - ay) ** 2 || 1;
     const left = Math.max(0, Math.floor((Math.min(ax, bx) - reach) * DOTS)), right = Math.min(wide - 1, Math.ceil((Math.max(ax, bx) + reach) * DOTS));
     const top = Math.max(0, Math.floor((Math.min(ay, by) - reach) * DOTS)), bottom = Math.min(wide - 1, Math.ceil((Math.max(ay, by) + reach) * DOTS));
     for (let j = top; j <= bottom; j++) for (let k = left; k <= right; k++) {
       const x = (k + 0.5) / DOTS, y = (j + 0.5) / DOTS;
       const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long)), w = aw + (bw - aw) * t;
-      const far = Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t) - (NARROW + (WIDE - NARROW) * w);
+      const far = Math.hypot(x - ax - (bx - ax) * t, y - ay - (by - ay) * t) - (NARROW + (widest - NARROW) * w);
       if (far >= EDGE) continue;
       const much = 255 * (0.35 + 0.65 * w) * Math.min(1, w * 6) * (far <= 0 ? 1 : 1 - far / EDGE), at = j * wide + k;
       if (much > dots[at]) dots[at] = much;
@@ -29,7 +30,8 @@ export function createWorn() {
   }
 
   // Can stop at every yield and go on later. Until it is done, the trails stay as they were.
-  function* repaint({ trails, cells, size: now }) {
+  function* repaint({ trails, cells, size: now, village }) {
+    widest = village ? 0.5 : WIDE;
     if (now !== size) {
       size = now;
       wornUniforms.wornMap.value.dispose();

@@ -29,9 +29,12 @@ export const isIce = (world, x, y) => Boolean(world.water?.frozen) && isWet(worl
 // Trees in saves from before version 8 have no size yet, and all block the way.
 const blocksPath = (tree) => Boolean(tree) && (tree.growth ?? 1) >= FOREST.blocks;
 
+// What stands on a square of a village: a house, a field with a fence around it, or a bridge.
+export const BUILT = { solid: 1, fenced: 2, bridge: 3 };
 // climbs: for animals that can cross rock.
 export function isWalkable(world, x, y, climbs = false) {
   const cell = cellAt(world, x, y);
+  if (cell?.built) return cell.built === BUILT.bridge;
   return !!cell && (!isWet(world, cell) || isIce(world, x, y)) && (climbs || cell.type !== 'rock') && !blocksPath(cell.tree);
 }
 
@@ -47,6 +50,7 @@ export const canBeAt = (world, species, x, y) => (species.flies ? inBounds(world
 // terrainChanged.
 const navigation = new WeakMap();
 const climbing = new WeakMap();
+const treading = new WeakMap();
 const water = new WeakMap();
 const ground = new WeakMap();
 export function terrainChanged(world) {
@@ -59,6 +63,7 @@ export function terrainChanged(world) {
 export function forestChanged(world) {
   navigation.delete(world.cells);
   climbing.delete(world.cells);
+  treading.delete(world.cells);
 }
 
 // Joined-up water. lakeOf gives the lake at each cell, or -1.
@@ -135,8 +140,9 @@ export function groundOf(world) {
   return found;
 }
 
-function navigationFor(world, climbs = false) {
-  const known = climbs ? climbing : navigation;
+// people: villagers, who may go through the gates of fields and pens.
+function navigationFor(world, climbs = false, people = false) {
+  const known = people ? treading : climbs ? climbing : navigation;
   let nav = known.get(world.cells);
   if (nav) return nav;
   const { cells, size } = world;
@@ -147,6 +153,10 @@ function navigationFor(world, climbs = false) {
     if (!land[i]) continue;
     const cell = cells[i];
     wet[i] = isWet(world, cell) ? 1 : 0;
+    if (cell.built) {
+      open[i] = cell.built === BUILT.bridge || (people && cell.built === BUILT.fenced) ? 1 : 0;
+      continue;
+    }
     if (wet[i] && !(frozen && isIce(world, i % size, Math.floor(i / size)))) continue;
     open[i] = (climbs || cell.type !== 'rock') && !blocksPath(cell.tree) ? 1 : 0;
   }
@@ -198,6 +208,9 @@ export function isShore(world, x, y) {
   return ORTHOGONAL.some(beside) || DIAGONAL.some(beside);
 }
 
+// Where a villager may go.
+export const isOpenTo = (world, x, y) => inBounds(world, x, y) && navigationFor(world, false, true).open[index(world, x, y)] === 1;
+
 export function walkableNeighbours(world, x, y, climbs) {
   return waysFrom(world, navigationFor(world, climbs), index(world, x, y)).map((i) => ({ x: i % world.size, y: Math.floor(i / world.size) }));
 }
@@ -211,8 +224,8 @@ let search = 0;
 // takes the most trodden one, which is how trails form. Returns the steps
 // to take (empty when already there), or null when nothing is reachable. start may
 // be an animal, whose own way of walking then counts.
-export function findPath(world, start, isGoal, maxDistance = Infinity) {
-  const nav = navigationFor(world, SPECIES[start.speciesId]?.climbs);
+export function findPath(world, start, isGoal, maxDistance = Infinity, people = false) {
+  const nav = navigationFor(world, SPECIES[start.speciesId]?.climbs, people);
   const { size } = world;
   const first = index(world, start.x, start.y);
   if (visited.length < world.cells.length) [visited, from, steps, queue] = [0, 0, 0, 0].map(() => new Int32Array(world.cells.length));

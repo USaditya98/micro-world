@@ -30,7 +30,8 @@ export function createQuestCard({ panel, onToggle }) {
     toggle,
     get on() { return on; },
     update(world, health) {
-      if (world.levels) {
+      // Levels and villages have quests of their own.
+      if (world.levels || world.village) {
         shown = '';
         if (on) toggle(false);
         return;

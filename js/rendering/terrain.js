@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
+import { VILLAGE_ZONES } from '../data/village.js';
 import { ZONES } from '../data/zones.js';
 import { EROSION } from '../data/ground.js';
 import { earthOf } from '../simulation/ground.js';
@@ -42,7 +43,7 @@ const coloursFor = (world) => ({ ...FOREST_COLORS, ...Object.fromEntries(Object.
 
 // Painted zones are only shown while they are being painted.
 export const zoneView = { shown: false };
-const ZONE_COLOURS = Object.fromEntries(Object.entries(ZONES).map(([id, { colour }]) => [id, color(colour)]));
+const ZONE_COLOURS = Object.fromEntries(Object.entries({ ...ZONES, ...VILLAGE_ZONES }).map(([id, { colour }]) => [id, color(colour)]));
 
 // Shared by every rebuild, so editing the land never recompiles a shader.
 const SIDES = lightUnderwater(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
