@@ -16,7 +16,14 @@ const gust = (d) => `<path d="${d}" stroke="#cfe3ea" stroke-width="2.600" fill="
 const GREY = ['#aab6c1', '#7f8d9a'], DARK = ['#7c8894', '#566270'];
 const cracked = poly('10 34L32 26L54 34L32 43', '#d79a55') + poly('10 34L32 43V46L10 37', '#9c6433') + poly('54 34L32 43V46L54 37', '#7f4f29') + '<path d="M20 31l8 4-3 5M38 28.500l-4 6 7 4M28 35l6-.5" stroke="#8a5528" stroke-width="1.300" fill="none"/>';
 
+const tree = (x, y, s) => `<g transform="translate(${x} ${y}) scale(${s})">${poly('-1.500 0L-1.500 -7L1.500 -7L1.500 0', '#6d4a2c')}${poly('-7 -7L-5 -15L0 -20L5 -15L7 -7L0 -4', '#3f8f3d')}${poly('0 -20L5 -15L7 -7L0 -4', '#2f7431')}</g>`;
+// A piece of land with a zone painted on it, and what comes of it.
+const zone = (on, things) => svg(block('#7cb342') + poly('32 13L52 23L32 33L12 23', on, ' opacity="0.55"') + `<path d="M32 13L52 23L32 33L12 23Z" fill="none" stroke="${on}" stroke-width="2" stroke-dasharray="4 3"/>` + things);
+
 export const TOOL_ART = {
+  zone_wood: zone('#1f8a4c', tree(23, 24, 0.8) + tree(41, 24, 0.85) + tree(32, 30, 1)),
+  zone_meadow: zone('#f2b731', blade(18, 25, 8) + blade(45, 25, 8) + bloom(25, 15, '#f3f0ea') + bloom(38, 14, '#ec6f9f') + bloom(32, 21, '#f0a03a')),
+  zone_rest: zone('#4aa3e8', [[22, 24, 9], [28, 28, 11], [34, 22, 10], [40, 26, 11]].map(([x, y, h], i) => blade(x, y, h, i % 2 ? '#3f7d2c' : '#5fa63c')).join('')),
   pond: svg(block('#7cb342') + '<ellipse cx="32" cy="23" rx="19" ry="8.800" fill="#d9bd7c"/><ellipse cx="32" cy="23.500" rx="16" ry="7" fill="#3f9fce"/><path d="M23 22q5-2.500 9 0M31 26q5-2 9 0" stroke="#a9def2" stroke-width="1.500" fill="none"/>' + blade(13, 22, 10) + blade(16, 24, 13) + blade(48, 20, 13) + blade(51, 22, 9)),
   rock: svg(stone(18, 3, 1.55) + stone(6, 22, 1.05) + stone(38, 24, 1)),
   grass: svg(block('#7cb342') + [[14, 23, 9], [19, 27, 12], [24, 21, 11], [29, 30, 14], [33, 20, 10], [37, 28, 13], [43, 23, 11], [48, 25, 9], [31, 25, 10]].map(([x, y, h], i) => blade(x, y, h, i % 2 ? '#3f7d2c' : '#5fa63c')).join('')),

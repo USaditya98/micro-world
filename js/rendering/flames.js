@@ -13,11 +13,11 @@ export function createFlames() {
   mesh.frustumCulled = false;
   mesh.count = 0;
   for (let i = 0; i < MOST * TONGUES; i++) mesh.setColorAt(i, COLOURS[(i * 7) % COLOURS.length]);
-  // Always there, because adding a light later would rebuild every material.
+  // Always there, because a light that is added, taken away or hidden rebuilds every material.
   const light = new THREE.PointLight('#ff8a3a', 0, 26, 1.4);
   group.add(mesh, light);
   const at = new THREE.Object3D();
-  let places = [], glow = 0, camp = null, middle = null;
+  let places = [], glow = 0, camp = null, middle = null, hidden = false;
 
   // Every hour. trees gives the height of a tree at a cell, as it is drawn.
   function update(world) {
@@ -37,9 +37,9 @@ export function createFlames() {
     const wanted = camp ? camp.much * (1.1 + 5.4 * night) : places.length ? (8 + Math.min(34, places.length * 1.6)) * (0.35 + 0.65 * night) : 0;
     if (camp ?? middle) light.position.copy(camp ?? middle);
     glow += (wanted - glow) * Math.min(1, dt * 3);
-    light.intensity = still ? glow : glow * (0.88 + 0.12 * Math.sin(time * 11) * Math.sin(time * 7.3));
+    light.intensity = hidden ? 0 : still ? glow : glow * (0.88 + 0.12 * Math.sin(time * 11) * Math.sin(time * 7.3));
     mesh.count = places.length * TONGUES;
-    mesh.visible = mesh.count > 0;
+    mesh.visible = !hidden && mesh.count > 0;
     places.forEach((p, n) => {
       for (let k = 0; k < TONGUES; k++) {
         const own = p.i * 1.7 + k * 2.4, t = still ? own : time * (5 + (k % 3)) + own;
@@ -57,5 +57,9 @@ export function createFlames() {
   }
 
   // at: { x, y, z, much } of a campfire, or null.
-  return { group, update, animate, smoking: () => places, set camp(at) { camp = at; } };
+  return { group, update, animate, smoking: () => places, set camp(at) { camp = at; },
+    set hidden(on) {
+      hidden = on;
+      if (on) { mesh.visible = false; light.intensity = 0; }
+    } };
 }

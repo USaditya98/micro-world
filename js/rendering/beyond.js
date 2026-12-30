@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { graphics } from '../core/graphics.js';
 import { biomeOf } from '../data/biomes.js';
 import { cellAt, isWet } from '../world/grid.js';
 import { BARK_NOISE } from './bark.js';
@@ -159,6 +160,7 @@ export function createBeyond() {
       const a = Math.floor(roll(i, 11) * side), b = Math.floor(roll(i, 12) * side), k = b * n + a;
       return away[k] >= least && away[k] <= most ? { x: places[k * 3] + roll(i, 13) - 0.5, y: heights[k], z: places[k * 3 + 2] + roll(i, 14) - 0.5, away: away[k] } : null;
     };
+    const most = graphics.values.detail > 0 ? TUFTS * 3 : TUFTS;
     const wanted = Math.round(TREES * (OPEN[world.biome] ?? OPEN[biomeOf(world).id] ?? 1));
     const stand = [];
     let blades = 0;
@@ -182,7 +184,7 @@ export function createBeyond() {
         const big = 0.35 + roll(s * 20 + i, 72) ** 2 * 0.75, [px, pz] = at(i, (roll(s * 20 + i, 73) - 0.45) * 0.7);
         put(stones, stones.count++, px, heights[k] - big * 0.22, pz, roll(s * 20 + i, 74) * 6.28, big * (0.9 + roll(s * 20 + i, 75) * 0.5), big * 0.8, big, (roll(s * 20 + i, 76) - 0.5) * 0.3);
       }
-      for (let i = 0; i < 8 && blades < TUFTS; i++) {
+      for (let i = 0; i < 8 && blades < most * 0.4; i++) {
         const [px, pz] = at(i + 10, 0.05 + roll(s * 20 + i, 77) * 0.8);
         put(tufts, blades++, px, heights[k] - 0.05, pz, roll(s * 20 + i, 78) * 6, 1.1, 0.9 + roll(s * 20 + i, 79) * 1.1, 1.1);
       }
@@ -192,7 +194,7 @@ export function createBeyond() {
       if (!at) continue;
       stand.push({ x: at.x, h: at.y - 0.05, z: at.z, near: at.away < 18, roll: (k) => roll(i, k + 60) });
     }
-    for (let i = 0; i < 24000 && blades < TUFTS * 3 - 2; i++) {
+    for (let i = 0; i < 24000 && blades < most - 2; i++) {
       const at = spot(i + 20000, 1, 13);
       if (!at) continue;
       for (let b = 0; b < 3; b++) put(tufts, blades++, at.x + (roll(i, 30 + b) - 0.5) * 1.1, at.y - 0.04, at.z + (roll(i, 40 + b) - 0.5) * 1.1, roll(i, 50 + b) * 6, 1, 0.6 + roll(i, 20 + b) * 0.6, 1);

@@ -91,7 +91,7 @@ test('routes respect new obstacles', () => {
 
 test('sown grass is edible and keeps growing', () => {
   const { world, editor } = setup();
-  const bare = findCell(world, (c) => c.type === 'soil' && c.grassMax === 0);
+  const bare = findCell(world, (c) => c.type === 'soil' && c.grassMax === 0 && !c.tree);
   edit(editor, () => editor.paint('grass', [bare]));
   const cell = cellAt(world, bare.x, bare.y);
   assert.ok(cell.grass >= 0.8);

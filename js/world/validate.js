@@ -1,5 +1,7 @@
 import { SEASON_RANGE } from '../simulation/calendar.js';
 import { SAVE_VERSION } from '../config.js';
+import { isValidGround } from '../simulation/ground.js';
+import { isValidTrails } from '../simulation/trails.js';
 import { isValidGenes } from '../simulation/traits.js';
 import { BIOMES } from '../data/biomes.js';
 import { SPECIES_COST, TROUBLES } from '../data/care.js';
@@ -10,6 +12,7 @@ import { FISH } from '../data/fish.js';
 import { GROUPS, PATCH } from '../data/insects.js';
 import { SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
+import { ZONES } from '../data/zones.js';
 import { canBeAt, cellAt } from './grid.js';
 
 const TYPES = new Set(['soil', 'sand', 'rock', 'water']);
@@ -69,12 +72,12 @@ export function isValidWorld(w) {
       && Object.hasOwn(WEATHER, w.weather.type) && typeof w.weather.forced === 'boolean'
       && finite(w.weather.hoursLeft, w.weather.temperature, w.weather.water, w.weather.snow, w.weather.strength, w.weather.rain, w.weather.wet, w.weather.cloud ?? 0, w.weather.vapour ?? 0, w.weather.fog ?? 0, w.weather.mist ?? 0, w.weather.dew ?? 0)
       && (!w.weather.next || (Object.hasOwn(WEATHER, w.weather.next.type) && finite(w.weather.next.strength)))
-      && finite(w.water.level, w.water.shore, w.water.temperature, w.water.ice) && typeof w.water.frozen === 'boolean'
+      && finite(w.water.level, w.water.shore, w.water.temperature, w.water.ice, w.water.flow ?? 1, w.water.mud ?? 0, w.water.base ?? 1, w.shaped ?? 0) && typeof w.water.frozen === 'boolean'
       && finite(w.forest.warmth, w.forest.light, w.forest.storm)
       && w.stream.every((p) => finite(...p)) && w.river.every((p) => p.length === 4 && finite(...p))
       && w.nests.every((n) => typeof n.id === 'string' && Object.hasOwn(NESTS, n.speciesId) && finite(n.x, n.y, n.built, n.empty) && cellAt(w, n.x, n.y) !== null)
       && (w.fire === undefined || (finite(w.fire.burnt, w.fire.limit) && w.fire.cells.every(([i, hours]) => Number.isInteger(i) && i >= 0 && i < w.cells.length && finite(hours))))
-      && w.cells.every((cell) => finite(cell.ash ?? 0, cell.flowers ?? 0)) && isValidInsects(w) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
+      && w.cells.every((cell) => finite(cell.ash ?? 0, cell.flowers ?? 0) && (cell.zone === undefined || Object.hasOwn(ZONES, cell.zone))) && isValidGround(w) && isValidTrails(w) && isValidInsects(w) && finite(w.fireRest ?? 0) && (w.noise === undefined || finite(w.noise.x, w.noise.y, w.noise.tick))
       && (w.evolution === undefined || w.evolution.every(({ day, kinds }) => finite(day) && Object.values(kinds).every((k) => finite(k.count, k.generation, k.size, k.shade, ...Object.values(k.traits)))))
       && Array.isArray(w.events) && Array.isArray(w.history)
       && isValidLevels(w)

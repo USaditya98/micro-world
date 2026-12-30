@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { graphics } from '../core/graphics.js';
 import { meadowOf } from '../data/meadow.js';
 import { SEASONS } from '../data/climate.js';
 import { seasonAt } from '../simulation/calendar.js';
@@ -22,18 +23,21 @@ const FORMS = {
   // Small flowers all the way up.
   spike: { eye: 0 },
 };
-function createShapes(form) {
+// light: with fewer corners, for computers that draw slowly.
+function createShapes(form, light) {
   const { petals: many, far, rise, wide, eye } = FORMS[form];
   const petals = [], rest = [], shades = [];
   const face = (list, ...points) => { for (const p of points) list.push(...p); };
-  (form === 'spike' ? HEADS.slice(0, 2) : HEADS).forEach(([x, z, h], k) => {
+  (form === 'spike' || light ? HEADS.slice(0, 2) : HEADS).forEach(([x, z, h], k) => {
     const lean = form === 'bell' ? 0 : 0.35, cos = Math.cos(k * 2.1), sin = Math.sin(k * 2.1);
     const at = (turn, r, up = 0) => { const px = Math.cos(turn) * r, pz = Math.sin(turn) * r; return [x + px, h + (px * cos + pz * sin) * lean + up, z + pz]; };
     if (form === 'spike') {
-      for (let i = 0; i < 9; i++) {
-        const t = i / 8, turn = i * 2.4 + k, r = 0.026 * (1 - t * 0.6), up = -0.15 + t * 0.17;
+      const steps = light ? 6 : 9;
+      for (let i = 0; i < steps; i++) {
+        const t = i / (steps - 1), turn = i * 2.4 + k, r = (light ? 0.034 : 0.026) * (1 - t * 0.6), up = -0.15 + t * 0.17;
         const out = at(turn, 0.014 + r * 1.5, up - r * 0.4), l = at(turn - 0.9, 0.012 + r * 0.6, up), rr = at(turn + 0.9, 0.012 + r * 0.6, up), top = at(turn, 0.006, up + r), low = at(turn, 0.006, up - r);
-        face(petals, l, out, top, out, rr, top, l, low, out, low, rr, out);
+        face(petals, l, out, top, out, rr, top);
+        if (!light) face(petals, l, low, out, low, rr, out);
       }
     } else for (let i = 0; i < many; i++) {
       const way = (i / many) * TAU + k, root = at(way, far * 0.12), half = (Math.PI / many) * wide * 2.4;
@@ -59,7 +63,8 @@ function createShapes(form) {
   const colours = shades.flatMap((hex) => new THREE.Color(hex).toArray());
   return [build(petals), build(rest).setAttribute('color', new THREE.Float32BufferAttribute(colours, 3))];
 }
-const shapes = {};
+const shapes = [{}, {}];
+const shapesOf = (form) => { const light = graphics.values.detail > 0 ? 0 : 1; return (shapes[light][form] ??= createShapes(form, light === 1)); };
 const material = (more) => swayInWind(new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide, ...more }), 3.2, { low: true });
 let petalMaterial = null, restMaterial = null;
 
@@ -97,7 +102,7 @@ export function createFlowers(world) {
     return mesh;
   };
   const meshes = Object.fromEntries([...new Set(kinds.map((id) => flowers[id].form))].map((form) => {
-    const [petals, rest] = shapes[form] ??= createShapes(form);
+    const [petals, rest] = shapesOf(form);
     return [form, { petals: make(petals, petalMaterial), rest: make(rest, restMaterial), count: 0 }];
   }));
   const wide = landBounds(world).radius > 43;
@@ -134,7 +139,8 @@ export function createFlowers(world) {
       set.count += 1;
       open.push(spot);
     }
-    for (const { petals, rest, count: many } of Object.values(meshes)) {
+    for (const [form, { petals, rest, count: many }] of Object.entries(meshes)) {
+      [petals.geometry, rest.geometry] = shapesOf(form);
       for (const mesh of [petals, rest]) {
         mesh.count = many;
         mesh.visible = many > 0;

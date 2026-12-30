@@ -86,7 +86,8 @@ test('it stops a while for a new animal, goes gently past known ones, and never 
   const [{ route }] = plans, open = { ...route, zones: [] }, beside = (far, aside, fresh) => { const p = route.at(far), q = route.at(far + 0.5), yaw = Math.atan2(q.x - p.x, p.y - q.y); return { id: 'a', speciesId: 'deer', x: p.x + Math.cos(yaw) * aside, y: p.y + Math.sin(yaw) * aside, fresh }; };
   const watcher = createDriver(open);
   let stood = 0;
-  drive(watcher, 60, (now) => { if (now && now.speed === 0 && now.reason === 'waits') stood += 0.05; return [beside(12, 4, true)]; });
+  // Less than one round, as the next time it stops again.
+  drive(watcher, 28, (now) => { if (now && now.speed === 0 && now.reason === 'waits') stood += 0.05; return [beside(12, 4, true)]; });
   assert.ok(stood > SAFARI.waits * 0.5 && stood < SAFARI.waits + 1, `stood for ${stood} s`);
   const passer = createDriver(open);
   let slowest = 9, near = 9;

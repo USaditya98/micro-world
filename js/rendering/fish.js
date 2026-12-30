@@ -155,7 +155,7 @@ export function createFishView({ onSplash }) {
   }
 
   function place(world, fish, kind, progress, time, dt) {
-    const { trail, id } = fish;
+    const { id } = fish, trail = trails.get(id) ?? fish.trail;
     const legs = trail.length - 1;
     const along = Math.min(progress * legs, legs);
     const i = Math.min(Math.floor(along), Math.max(0, legs - 1));
@@ -242,11 +242,19 @@ export function createFishView({ onSplash }) {
     kind.swim.setXYZ(n, entry.phase, fish.alive ? 0.07 + Math.min(0.1, entry.rate * 0.05) : 0, entry.turn);
   }
 
-  return { group, update, positionOf: (id) => seen.get(id)?.position ?? null,
+  // The way of each fish in the hour that is shown, while the next one is already being worked out.
+  const trails = new Map();
+  function turn(world) {
+    trails.clear();
+    for (const { id, trail } of world.fish) trails.set(id, trail);
+  }
+
+  return { group, update, turn, positionOf: (id) => seen.get(id)?.position ?? null,
     markerHeight: (id) => seen.get(id)?.markerAt ?? 0, entries: () => seen.entries(),
     // Swaps in the fish that live where this world is.
     setWorld(world) {
       seen.clear();
+      trails.clear();
       const wanted = biomeOf(world).fish;
       if (wanted.every((id) => kinds[id])) return;
       for (const { mesh } of Object.values(kinds)) { group.remove(mesh); mesh.geometry.dispose(); mesh.material.dispose(); mesh.dispose(); }

@@ -16,6 +16,7 @@ const VERTEX = `
   attribute vec3 run; // squares travelled, place across from -1 to 1, how steep
   attribute float bed;
   uniform float waterTime;
+  uniform float rise;
   varying vec3 vRun;
   varying vec3 vSpot;
   varying float vDeep;
@@ -23,6 +24,7 @@ const VERTEX = `
   void main() {
     vRun = run;
     vec3 at = position;
+    at.y += rise;
     float still = 1.0 - run.z;
     at.y += (0.016 * sin(run.x * 5.0 - waterTime * 5.0) + 0.01 * sin(run.x * 8.0 + run.y * 6.0 - waterTime * 7.0)) * still;
     // Falling water bulges and shivers.
@@ -39,6 +41,7 @@ const FRAGMENT = `
   uniform float waterTime;
   uniform vec3 daylight;
   uniform vec3 sky;
+  uniform float mud;
   varying vec3 vRun;
   varying vec3 vSpot;
   varying float vDeep;
@@ -57,20 +60,25 @@ const FRAGMENT = `
     vec2 p = vec2(vRun.x * mix(1.3, 0.7, steep) - waterTime * quick, vRun.y * 7.0);
     float streak = noise(p) * 0.6 + noise(p * vec2(2.1, 2.3) + 7.0) * 0.4;
     vec3 color = mix(vec3(0.16, 0.56, 0.6), vec3(0.04, 0.29, 0.38), smoothstep(0.02, 0.2, vDeep)) * daylight;
+    // Soil from the slopes turns it brown.
+    float brown = smoothstep(0.0, 0.7, mud);
+    color = mix(color, mix(vec3(0.33, 0.17, 0.055), vec3(0.18, 0.085, 0.027), smoothstep(0.02, 0.2, vDeep)) * daylight, brown * 0.88);
     vec3 normal = normalize(cross(dFdx(vSpot), dFdy(vSpot)));
     vec3 view = normalize(cameraPosition - vSpot);
-    color = mix(color, sky, 0.12 + 0.4 * pow(1.0 - abs(dot(normal, view)), 3.0));
+    color = mix(color, sky, (0.12 + 0.4 * pow(1.0 - abs(dot(normal, view)), 3.0)) * (1.0 - 0.5 * brown));
     float foam = smoothstep(0.6, 0.8, streak) * 0.55;
-    // White along the banks, over stones and down the falls.
-    foam += (1.0 - smoothstep(0.0, 0.05, vDeep)) * (0.4 + 0.4 * streak);
+    // White along the banks, over stones and down the falls. High water that spreads thinly over
+    // flat ground is white at its very edge only.
+    float away = vDeep * length(fwidth(vSpot.xz)) / max(0.00001, fwidth(vDeep));
+    foam += (1.0 - smoothstep(0.0, 0.05, vDeep)) * (1.0 - smoothstep(0.18, 0.5, away)) * (0.4 + 0.4 * streak);
     // A fall is made of strands, white where they break up and clear between them.
     float thin = vRun.y * 30.0, seen = 1.0 - smoothstep(0.4, 1.2, fwidth(thin));
     float strand = noise(vec2(vRun.x * 0.45 - waterTime * 1.9, vRun.y * 8.0 + 3.0)) * 0.55 + mix(0.5, noise(vec2(vRun.x * 1.1 - waterTime * 3.1, thin)), seen) * 0.45;
     foam = mix(foam, 0.12 + 0.8 * smoothstep(0.3, 0.68, strand), steep);
     foam = clamp(foam, 0.0, 1.0);
-    color = mix(color, vec3(0.3, 0.52, 0.56) * daylight, steep * 0.75);
-    color = mix(color, vec3(0.94, 0.98, 1.0) * daylight * (1.0 - steep * (0.3 - 0.3 * strand)), foam);
-    float alpha = mix(0.62, 0.95, max(foam, steep * 0.6)) * smoothstep(0.0, 0.03, vDeep + steep * 0.05);
+    color = mix(color, mix(vec3(0.3, 0.52, 0.56), vec3(0.3, 0.17, 0.07), brown) * daylight, steep * 0.75);
+    color = mix(color, mix(vec3(0.94, 0.98, 1.0), vec3(0.56, 0.4, 0.24), brown) * daylight * (1.0 - steep * (0.3 - 0.3 * strand)), foam);
+    float alpha = mix(0.62, 0.95, max(max(foam, steep * 0.6), brown * 0.8)) * smoothstep(0.0, 0.03, vDeep + steep * 0.05);
     // Its sides are ragged: single strands and drops.
     alpha *= mix(1.0, smoothstep(0.0, 0.16, 1.0 - abs(vRun.y) - 0.5 * (1.0 - strand) * smoothstep(0.35, 1.0, abs(vRun.y))), steep);
     gl_FragColor = vec4(mix(color * mix(1.0, underCloud(vSpot.xz), 0.7), airColor, veil(vSpot)), alpha);

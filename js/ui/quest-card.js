@@ -37,7 +37,7 @@ export function createQuestCard({ panel, onToggle }) {
       }
       const { id, text: words, now, need } = questFor(world, health);
       if (text.textContent !== words) text.textContent = words;
-      count.textContent = `${now}/${need}`;
+      if (count.textContent !== `${now}/${need}`) count.textContent = `${now}/${need}`;
       fill.style.width = `${(now / need) * 100}%`;
       const key = `${world.seed}:${id}`;
       if (key === shown) return;

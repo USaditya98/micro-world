@@ -1,6 +1,7 @@
 import { migrate } from '../world/migrate.js';
 import { mendFeats } from '../core/achievements.js';
 import { isValidWorld } from '../world/validate.js';
+import { joined, piecesOf } from './pieces.js';
 
 const DB_NAME = 'micro-world';
 const STORE = 'saves';
@@ -26,7 +27,7 @@ function open() {
 
 function openSave(record) {
   try {
-    const world = migrate(record.world);
+    const world = migrate(record.world ?? joined(record.pieces));
     if (!isValidWorld(world)) return null;
     mendFeats(world);
     return world;
@@ -67,16 +68,36 @@ export async function loadWorld() {
 }
 
 // Saves alternate between two slots, so a bad write never destroys the only copy.
-export function saveWorld(world) {
-  const snapshot = structuredClone(world);
-  const store = async () => {
+function store(pieces) {
+  const put = async () => {
     const next = revision + 1;
-    await write((saves) => saves.put({ revision: next, savedAt: Date.now(), world: snapshot }, SLOTS[next % 2]));
+    await write((saves) => saves.put({ revision: next, savedAt: Date.now(), pieces }, SLOTS[next % 2]));
     revision = next;
   };
-  const result = queue.then(store);
+  const result = queue.then(put);
   queue = result.catch(() => {});
   return result;
+}
+export const saveWorld = (world) => store([...piecesOf(world)]);
+
+// The same in slices. work does so many milliseconds of it, and tells whether all is written down.
+// Until then nothing may change the world. saved is kept once it is stored.
+export function saveSlowly(world) {
+  const steps = piecesOf(world), pieces = [];
+  let keep, fail, over = false;
+  const saved = new Promise((resolve, reject) => { keep = resolve; fail = reject; });
+  return {
+    saved,
+    work(ms) {
+      const until = performance.now() + ms;
+      while (!over) {
+        const { done, value } = steps.next();
+        if (done) { over = true; store(pieces).then(keep, fail); } else pieces.push(value);
+        if (performance.now() >= until) break;
+      }
+      return over;
+    },
+  };
 }
 
 // The field journal is one record, shared by all worlds.

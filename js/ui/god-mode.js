@@ -3,6 +3,7 @@ import { FISH } from '../data/fish.js';
 import { withArticle } from '../data/natives.js';
 import { kindOf, nicheOf, SPECIES } from '../data/species.js';
 import { TREES } from '../data/trees.js';
+import { ZONES } from '../data/zones.js';
 import { isUnlocked, levelOf } from '../simulation/levels.js';
 import { brushCells, createEditor, POND_RADIUS } from '../world/editor.js';
 import { fillPictures } from '../rendering/tool-pictures.js';
@@ -18,7 +19,7 @@ const groupsOf = (animals) => {
   return kinds.length > 2 ? kinds.map((kind) => [kind, labelled(animals.filter((id) => kindOf(id) === kind), SPECIES)]) : [['Land and air', labelled(animals, SPECIES)]];
 };
 const tabsFor = ({ animals, fish, trees }) => [
-  ['build', 'Build', [['Place', [['pond', 'Pond'], ['rock', 'Rocks']]], ['Clear', [['remove', 'Remove']]]]],
+  ['build', 'Build', [['Place', [['pond', 'Pond'], ['rock', 'Rocks']]], ['Zones', [...Object.entries(ZONES).map(([id, { name }]) => [`zone_${id}`, name])]], ['Clear', [['remove', 'Remove'], ['zone_none', 'Clear zone']]]]],
   ['fauna', 'Fauna', [...groupsOf(animals), ['Water', labelled(fish, FISH)]]],
   ['flora', 'Flora', [['Ground cover', [['grass', 'Grass'], ['flowers', 'Wildflowers']]], ['Trees', labelled(trees, TREES)]]],
   ['terrain', 'Terrain', [['Shape', [['raise', 'Raise'], ['lower', 'Lower']]], ['Surface', [['soil', 'Soil'], ['sand', 'Sand']]]]],
@@ -68,6 +69,10 @@ const HINTS = {
   raise: 'Hold to raise the land.',
   lower: 'Hold to lower the land. Low ground fills with water.',
   remove: 'Click or drag over animals, trees and rocks.',
+  zone_wood: 'Drag over land to keep as a wood. Young trees that suit the place are planted every morning.',
+  zone_meadow: 'Drag over land to keep open. Young trees are taken out, and wildflowers spread.',
+  zone_rest: 'Drag over worn land. Herds stay away until you clear it, so that grass and soil recover.',
+  zone_none: 'Drag over a zone to clear it.',
 };
 // Natives of other places are added in the same ways as those they live like.
 const PLACES = { monkey: 'open land near trees', glider: 'open land near trees', songbird: 'anywhere', snake_eagle: 'anywhere', squirrel: 'open land near trees', owl: 'anywhere', duck: 'anywhere', goat: 'land or rock' };
@@ -148,7 +153,7 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     for (const [name, entries] of groups) {
       tab.page.append(row(name, entries.map(([id, text]) => {
         const node = button('', () => choose(id));
-        if (id === 'remove') node.append(drawIcon('bin'), make('b', { textContent: text }));
+        if (id === 'remove' || id === 'zone_none') node.append(drawIcon(id === 'remove' ? 'bin' : 'undo'), make('b', { textContent: text }));
         else {
           node.className = 'tile';
           const art = make('i', { className: 'art' });
@@ -219,6 +224,7 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     for (const [node, value] of sizes) node.setAttribute('aria-pressed', String(value === radius));
     const { weather } = world ?? {};
     for (const [node, type, strength] of weathers) node.setAttribute('aria-pressed', String(type === (weather?.forced ? weather.type : null) && (strength === undefined || Math.abs(strength - weather.strength) < 0.05)));
+    view.showZones(on && tool.startsWith('zone_'));
     undoButton.disabled = slimUndo.disabled = !editor?.canUndo;
     redoButton.disabled = !editor?.canRedo;
     hint.textContent = message ?? (open.ids.length ? wording(hintFor(tool)) : 'Choose the weather. Natural hands it back to the seasons.');
@@ -254,6 +260,11 @@ export function createGodMode({ panel, bar, canvas, view, onEdited, onStroke, on
     else if (tool === 'raise') problem = editor.sculpt(cell.x, cell.y, radius, 1);
     else if (tool === 'lower') problem = editor.sculpt(cell.x, cell.y, radius, -1);
     else if (tool === 'remove') problem = editor.clear(cells);
+    else if (tool.startsWith('zone_')) {
+      problem = editor.zone(tool === 'zone_none' ? null : tool.slice(5), cells);
+      ground = false;
+      view.showZones(true);
+    }
     else problem = editor.paint(tool, cells);
     if (!problem) onEdited({ ground });
     return problem;

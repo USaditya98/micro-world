@@ -3,6 +3,7 @@ import { CLIMATE } from '../data/climate.js';
 import { SOIL } from '../data/soil.js';
 import { SPECIES } from '../data/species.js';
 import { cellAt, groundOf, isLand } from '../world/grid.js';
+import { richness } from './ground.js';
 
 const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 
@@ -48,13 +49,13 @@ export function decomposeBodies(world) {
 // Decomposers grow on dead matter and turn it into nutrients.
 export function updateSoil(world) {
   const { cells, size } = world;
-  const pace = [rotting(world, false), rotting(world, true)];
+  const pace = [rotting(world, false), rotting(world, true)], earth = world.ground?.earth;
 
   const { land, damp } = groundOf(world);
   for (let i = 0; i < cells.length; i++) {
     if (!land[i]) continue;
     const cell = cells[i];
-    cell.nutrients += (cell.fertility - cell.nutrients) * SOIL.weathering;
+    cell.nutrients += (cell.fertility * (!earth || earth[i] >= 1 ? 1 : richness(world, i)) - cell.nutrients) * SOIL.weathering;
     if (cell.litter < 0.0005 && cell.fungi < 0.001) continue;
 
     const speed = pace[damp[i]];

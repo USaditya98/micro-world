@@ -48,7 +48,7 @@ Then open http://localhost:5173. There is no build step, and `npm install` is no
 - **Click** an animal to see how it is doing, or click the paw in the top bar for a list of every species and their graphs
 - **Click** a tree to see its health, size, light, water and soil. **Click** open ground or a home to see the soil and who lives there, or water to see its oxygen, cleanliness, temperature and fish
 - **Eco-Health** is the average health of the whole land. Click it (**D**) to open the **dashboard**: vegetation, forest, water, animals, health, environment and activity. Click a figure for details, or to show it on the map
-- **Maps** (**B**) opens **Blueprint Mode**: 14 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
+- **Maps** (**B**) opens **Blueprint Mode**: 17 heatmaps over the forest. Click an area to inspect it. It changes nothing, and time keeps running or stays paused as you had it
 - **In Free Play and Real World Biomes** the tools change anything at no cost: place animals, fish, grass and seven kinds of tree, paint the ground, raise or lower land, dig ponds, remove things, and hold the weather, from drizzle to storm. Right-drag rotates while editing, **Ctrl+Z** and **Ctrl+Y** undo and redo, and **Esc** finishes. In Levels they are the shop
 - **Space** plays and pauses. The menu at the top right mutes the music, or nature sounds: wind, rain, thunder, birds and crickets
 - Save or open a world in the menu (**Ctrl+S**) keeps named copies of a world, which you can open or delete later
@@ -110,6 +110,34 @@ The surface is one shader in `js/rendering/water.js`. Reflections are drawn into
 Rain has a strength from drizzle to downpour, and a storm is the hardest. Harder rain brings less light, more wind and more water. It soaks into the ground, runs downhill and gathers as puddles in the low spots, which dry up over about half a day. In heavy rain and storms animals take cover and birds stay in their trees. The numbers are in `js/data/rain.js`, and `js/simulation/runoff.js` moves the water.
 
 Drops, splashes and snow are single meshes whose shaders work out where every drop is, in `js/rendering/precipitation.js`. Wet surfaces and puddles are in `js/rendering/wet.js`.
+
+## Groundwater and erosion
+
+Part of the rain sinks below the reach of grass. This groundwater creeps downhill, feeds the lakes and rivers for weeks after the rain, and keeps old trees with deep roots alive in a drought. Where much of it gathers above a slope, springs rise and run down as small streams. They dry up when the groundwater sinks.
+
+Roots, grass and fallen leaves hold the soil. On bare slopes, heavy rain washes it away: the ground gets poorer and paler, the river turns brown, and the soil settles again on flat ground further down. Rivers also wear away the outside of their bends. All this is slow, so a healthy forest loses almost nothing, and cleared land slowly recovers once plants grow back. Blueprint Mode has a map for each, **Groundwater** and **Soil Depth**.
+
+The rules are in `js/simulation/ground.js` and the numbers in `js/data/ground.js`.
+
+## Animal trails
+
+Where animals walk the same way often, their feet wear a trail: first the grass gets thin, then the earth lies bare. Heavy animals wear the ground sooner than light ones, and birds not at all. Of two ways that are equally long an animal takes the trodden one, so a few lucky first steps turn into a trail to the water. No seed takes root on it, and on a slope the rain can wash its bare soil away. Half of a trail is grown over four days after the last feet have passed.
+
+Trails show from above and on the walk, where they are firm ground to follow. Click one to see who uses it most, or open the map **Animal Trails** in Blueprint Mode. The rules are in `js/simulation/trails.js`, the numbers in `js/data/trails.js`, and `js/rendering/worn.js` draws them.
+
+## Zones
+
+In Free Play and Real World Biomes, **Build** has three zones to paint over the land. Each goes on by itself until you clear it:
+
+- **Woodland**: every morning young trees of the kinds that suit the place are planted, until the wood is thick
+- **Meadow**: young trees are taken out, no seed takes root, and wildflowers spread
+- **Rest area**: herds stay away, unless they are starving, so that worn grass and soil recover
+
+The colours of the zones only show while one is being painted. The rules are in `js/simulation/zones.js` and the numbers in `js/data/zones.js`.
+
+## The shape of the land
+
+New worlds have rounded hills and lakes, and their trees stand in groves with open meadows between them. Worlds that were saved earlier keep the land they have.
 
 ## Sky, ice and snow
 
@@ -179,6 +207,15 @@ Besides sun, cloud, rain, storm and drought there are fog, strong wind, hail, sn
 ## Analysis
 
 `js/simulation/survey.js` works out the heatmaps and `js/simulation/report.js` the dashboard. Both only read the world. `js/simulation/log.js` adds up births, deaths, meals and growth over the last day. It starts empty when a world is opened and is not saved. The simulation has one air temperature, so the temperature map estimates local differences from height, shade, bare ground and water.
+
+## Running smoothly
+
+Nothing that takes long may happen in a single picture:
+
+- `hourOf` in `js/simulation/engine.js` is a generator. `js/core/clockwork.js` works out the coming hour in slices of a few milliseconds before it is needed, and `tick` runs the same steps in one go. Nothing else may change the world in between, so every click or key first settles the hour.
+- `js/storage/pieces.js` writes the automatic save piece by piece.
+- After each hour, `choresOf` in `js/rendering/renderer.js` repaints the land and plants over several pictures.
+- Shaders are made ready behind the start screen (`js/rendering/prepare.js`). A light must never be added, removed or hidden during play, because that rebuilds every shader. Set its intensity to 0 instead.
 
 ## Not built yet
 

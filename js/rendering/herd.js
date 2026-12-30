@@ -28,7 +28,9 @@ const OUT_OF_SIGHT = 5;
 // The nearest so many of each kind, and with how many layers of hair, by how much detail is wanted.
 const FURRED_FROM = 72, FURRED = [3, 5, 8], HAIRS = [3, 6, 10];
 // How long each picture may take to work on new skins, in milliseconds.
-const SEWING = 5;
+const SEWING = [2, 3, 4];
+// Up to this near, in squares, an animal gets its finest body, by how much detail is wanted.
+const FINEST = [14, 30, 30];
 
 // Half the length and width of a car that they keep clear of.
 const CAR = { long: 1.75, wide: 0.78 };
@@ -97,21 +99,27 @@ export function createHerd(world, tracks, { onRun }) {
     let next = null, detail = 0;
     for (const kind of Object.values(kinds)) {
       if (kind.near === Infinity) continue;
-      const wants = !kind.isPlain && !kind.body.ready(1) ? 1 : closer && kind.near < 30 && !kind.body.ready(2) ? 2 : 0;
+      const wants = !kind.isPlain && !kind.body.ready(1) ? 1 : closer && kind.near < FINEST[graphics.values.detail] && !kind.body.ready(2) ? 2 : 0;
       if (wants && (!next || wants < detail || (wants === detail && kind.near < next.near))) { next = kind; detail = wants; }
     }
-    next?.body.sew(detail, performance.now() + SEWING);
+    next?.body.sew(detail, performance.now() + SEWING[graphics.values.detail]);
   }
   function furOf(kind) {
     const layers = HAIRS[graphics.values.detail];
     if (kind.fine && kind.fine.wanted !== layers) { kind.fine.dispose(); group.remove(...kind.fine.meshes); kind.fine = null; }
-    if (!closer || kind.fine || !kind.body.ready(2) || kind.near > 30) return;
+    if (!closer || kind.fine || !kind.body.ready(2) || kind.near > FINEST[graphics.values.detail]) return;
     kind.fine = createTroop(kind.body, { detail: 2, capacity: FURRED.at(-1), weather: true, layers, receive: true });
     kind.fine.wanted = layers;
     group.add(...kind.fine.meshes);
   }
 
   const seen = new Map();
+  // The way of each animal in the hour that is shown, while the next one is already being worked out.
+  const trails = new Map();
+  function turn(world) {
+    trails.clear();
+    for (const { id, trail } of world.organisms) trails.set(id, trail);
+  }
   let frame = 0, last = 0, sharp = 1;
 
   // Each kind is drawn as finely as its nearest animal needed a moment ago.
@@ -221,7 +229,7 @@ export function createHerd(world, tracks, { onRun }) {
     }
     entry.frame = frame;
 
-    const { trail } = animal;
+    const trail = trails.get(animal.id) ?? animal.trail;
     const legs = trail.length - 1;
     const along = Math.min(progress * legs, legs);
     const i = Math.min(Math.floor(along), Math.max(0, legs - 1));
@@ -393,7 +401,7 @@ export function createHerd(world, tracks, { onRun }) {
   }
 
   return {
-    group, update,
+    group, update, turn,
     // Whether someone walks among them.
     // Where a car is: { x, y, yaw }, or null.
     set person(at) { person = at; }, inTheWay,

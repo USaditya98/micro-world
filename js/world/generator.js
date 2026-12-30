@@ -35,6 +35,21 @@ function createNoise(rng, cells) {
   };
 }
 
+// Rounds off hills, hollows and shores: every corner moves towards those around it.
+function soften(raw, size) {
+  const n = size + 1, before = [...raw];
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    let sum = 0, weight = 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (x + dx < 0 || y + dy < 0 || x + dx >= n || y + dy >= n) continue;
+      const w = (2 - Math.abs(dx)) * (2 - Math.abs(dy));
+      sum += before[(y + dy) * n + x + dx] * w;
+      weight += w;
+    }
+    raw[y * n + x] = sum / weight;
+  }
+}
+
 const quantile = (values, q) => [...values].sort((a, b) => a - b)[Math.floor(q * (values.length - 1))];
 
 // Builds the ground. shape may adjust the raw heights before water is filled in.
@@ -47,6 +62,10 @@ function createLand(rng, size, shape, large = false, LAND = landOf()) {
   const fine = createNoise(rng, detail(20));
   const damp = createNoise(rng, detail(6));
   const rich = createNoise(rng, detail(8));
+  // Trees stand in groves with open meadows between them. This has chances of its own, and so
+  // leaves all others as they are.
+  const groves = large ? createNoise(createRng((rng.state ^ 0x5bd1e995) >>> 0), detail(7)) : null;
+  const grove = (u, v) => (groves ? 0.1 + 1.7 * smooth(clamp01((groves(u, v) - 0.36) / 0.3)) : 1);
 
   // Heights live on tile corners, giving smooth slopes. Shifting by a quantile
   // guarantees every seed has a similar share of water.
@@ -57,6 +76,7 @@ function createLand(rng, size, shape, large = false, LAND = landOf()) {
       raw.push(broad(u, v) * 0.68 + medium(u, v) * 0.25 + fine(u, v) * 0.07);
     }
   }
+  if (large) soften(raw, size);
   const shore = quantile(raw, LAND.lakes);
   shape?.(raw, shore);
   const stream = carveStream(raw, shore, size);
@@ -107,7 +127,7 @@ function createLand(rng, size, shape, large = false, LAND = landOf()) {
     if (cell.type === 'water') cell.algae = 0.35 + roll * 0.5;
     if (cell.type !== 'soil') return;
     const high = clamp01((LAND.treeLine - cell.elevation) / (LAND.treeLine - LAND.treesThin));
-    const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees)) * LAND.trees;
+    const density = moistureToForest(cell.moisture) * high * (1 - open_[i] * (1 - LAND.grasslandTrees)) * LAND.trees * grove((i % size + 0.5) / size, (Math.floor(i / size) + 0.5) / size);
     if (roll < density) {
       cell.tree = grownTree(rng, LAND.woods ? nativeFor(LAND.woods, cell, rng.next(), LAND.woodsFrom) : kindFor(cell, rng.next(), large));
     }

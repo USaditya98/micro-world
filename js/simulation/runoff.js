@@ -7,7 +7,7 @@ const clamp = (v, low, high) => Math.min(high, Math.max(low, v));
 // Where water runs from each square: the lowest one beside it, or -1 in a dip.
 // Worked out again only when the land changes shape.
 const courses = new WeakMap();
-function courseOf(world) {
+export function courseOf(world) {
   const { cells, size } = world;
   const known = courses.get(cells);
   // Comparing the heights is far cheaper than finding every course again.
@@ -25,9 +25,15 @@ function courseOf(world) {
     }
     if (to[i] >= 0) steep[i] = cell.elevation - lowest;
   });
-  const found = { shape, to, steep, moved: new Float32Array(cells.length) };
+  const found = { shape, to, steep, moved: new Float32Array(cells.length), ran: new Float32Array(cells.length), sunk: new Float32Array(cells.length), at: -1 };
   courses.set(cells, found);
   return found;
+}
+
+// Where water ran in this hour, or null when all was dry.
+export function rainedOn(world) {
+  const course = courses.get(world.cells);
+  return course?.at === world.clock.tick ? course : null;
 }
 
 // Rain lands on every square. It sinks in, runs downhill, gathers in the dips,
@@ -38,7 +44,11 @@ export function updateRunoff(world) {
   const poured = rain * RAIN.pour;
   // Nothing to do on most days.
   if (poured < 0.002 && !world.puddled) return;
-  const { to, steep, moved } = courseOf(world);
+  const course = courseOf(world), { to, steep, moved, ran, sunk: taken } = course;
+  // Kept for the groundwater and the soil, which come next.
+  course.at = world.clock.tick;
+  ran.fill(0);
+  taken.fill(0);
   const warmth = clamp(weather.temperature / 15, 0.2, 2) * (rain > 0.05 ? 0.2 : 1);
   const { land } = groundOf(world);
   moved.fill(0);
@@ -51,11 +61,12 @@ export function updateRunoff(world) {
     // Ground that is already full takes in less.
     const sunk = Math.min(lying, RAIN.sinks[cell.type] * (1.2 - 0.6 * cell.soak));
     lying -= sunk;
+    taken[i] = sunk;
     if (cell.type !== 'rock') cell.soak = Math.min(1, cell.soak + sunk * RAIN.soaksUp);
     cell.soak = Math.max(0, cell.soak - RAIN.drains * warmth - cell.soak * RAIN.drains);
     lying = Math.max(0, lying - RAIN.evaporation * warmth);
     const runs = to[i] >= 0 ? lying * Math.min(0.9, RAIN.runs[0] + steep[i] * RAIN.runs[1]) : 0;
-    if (runs) moved[to[i]] += runs;
+    if (runs) { moved[to[i]] += runs; ran[i] = runs; }
     cell.puddle = Math.min(1, lying - runs);
     left ||= cell.puddle > 0 || cell.soak > 0;
   }

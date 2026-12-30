@@ -1,3 +1,4 @@
+import { mudOf } from '../simulation/ground.js';
 import { isSnowing } from '../simulation/weather.js';
 import { setIcon } from './icons.js';
 import { isTouch, wording } from './touch.js';
@@ -22,6 +23,8 @@ const HINTS = [
   { id: 'storm', text: 'Animals take shelter in a storm, and lightning can strike the tallest trees.', when: ({ world }) => world.weather.type === 'storm' },
   { id: 'flowers', text: 'Bees and butterflies help flowers spread and trees bear fruit. The Pollination map in Blueprint Mode shows where they are busy.', when: ({ world }) => world.clock.tick > 60 && world.clock.hour >= 9 && world.clock.hour <= 15 && (world.insects?.visits ?? []).some((v) => v > 0.5) },
   { id: 'fire', text: 'A wildfire is burning. Water and wet ground stop it, and the ash it leaves feeds new growth.', when: ({ world }) => Boolean(world.fire) },
+  { id: 'trails', text: 'Animals have worn trails into the ground by walking the same way. Follow one on the walk to see where it leads.', when: ({ world }) => (world.trails?.worn.filter((v) => v >= 0.55).length ?? 0) > 12 },
+  { id: 'mud', text: 'Rain is washing soil off bare slopes, and the water turns brown. Trees and grass hold the soil.', when: ({ world }) => mudOf(world) > 0.45 },
   { id: 'crows', text: 'Birds are circling over a dead animal. They clean it up before it rots away.', when: ({ world }) => world.organisms.some((o) => o.crows) },
   { id: 'genes', text: 'Young take after both parents. Click the paw, then a species, to see which traits are spreading.', when: ({ world }) => world.organisms.some((o) => o.alive && o.generation > 2) },
   { id: 'mother', text: 'Large mothers stand up to hunters that come near their young. Look for one charging.', when: ({ world }) => world.organisms.some((o) => o.alive && o.state === 'protect') },

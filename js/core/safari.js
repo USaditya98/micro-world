@@ -173,6 +173,23 @@ function eased(dots, fits) {
   return points;
 }
 
+// Pieces of road that ended up under water move to the nearest shore.
+function onShore(dots, dry) {
+  let points = dots;
+  for (let round = 0; round < 10 && !points.every(dry); round++) {
+    const ashore = points.map((p) => {
+      if (dry(p)) return p;
+      for (let far = 0.15; far <= 2.4; far += 0.15) for (let k = 0; k < 16; k++) {
+        const to = { x: p.x + Math.cos((k * Math.PI) / 8) * far, y: p.y + Math.sin((k * Math.PI) / 8) * far };
+        if (dry(to)) return to;
+      }
+      return p;
+    });
+    points = rounded(ashore, 3, true).map((p, i) => (dry(p) ? p : ashore[i]));
+  }
+  return points;
+}
+
 // The trunks around a place, without going through the whole forest.
 function nearby(trunks) {
   const boxes = new Map(), box = (x, y) => Math.floor(y / 2) * 4096 + Math.floor(x / 2);
@@ -182,10 +199,23 @@ function nearby(trunks) {
 }
 
 // A round trip past the sights of this land, or null where there is no room for one.
-// trunks: { x, y, r } of whatever stands in the way.
-export function planSafari(world, { footing, trunks = [] }) {
+// trunks: { x, y, r } of whatever stands in the way. A way that leads through deep water, between
+// trunks that are too close, or past a single sight is planned again: rounded off less, or without one of the stops.
+export function planSafari(world, ground) {
+  let best = planRoad(world, ground);
+  for (const change of best?.good >= 2 ? [] : [{ rounds: 5 }, { rounds: 2 }, ...(best?.sights ?? []).map((left) => ({ left }))]) {
+    const other = planRoad(world, ground, change);
+    if (other && other.good > best.good) best = other;
+    if (best.good >= 2) break;
+  }
+  if (!best) return null;
+  const { good, sights, ...road } = best;
+  return road;
+}
+
+function planRoad(world, { footing, trunks = [] }, { left = null, rounds = 14 } = {}) {
   const { size } = world, height = (x, y) => footing(x, y)?.h ?? 0, hard = rulesFor(world, footing), reachable = largestPart(world, hard, height);
-  const around = nearby(trunks), sights = findSights(world, reachable, height);
+  const around = nearby(trunks), sights = findSights(world, reachable, height).filter(({ id }) => id !== left?.id);
   const bounds = landBounds(world), stops = [...sights];
   // Small or plain lands need a few more corners for a round trip.
   for (let k = 0; stops.length < 4 && k < 8; k++) {
@@ -208,27 +238,33 @@ export function planSafari(world, { footing, trunks = [] }) {
   let road = withoutLoops(withoutSpurs(whole));
   if (road.length < SAFARI.shortest) return null;
   // Wide bends, and room beside every trunk.
-  for (let round = 0; round < 14; round++) {
-    road = rounded(road, 2, true).map((p) => {
+  const dry = ({ x, y }) => (footing(x, y)?.deep ?? 9) <= SAFARI.ford;
+  for (let round = 0; round < rounds; round++) {
+    const before = road;
+    road = rounded(road, 2, true).map((p, i) => {
       let { x, y } = p;
       for (const trunk of around(x, y)) {
         const dx = x - trunk.x, dy = y - trunk.y, far = Math.hypot(dx, dy), room = trunk.r + SAFARI.side + 0.12;
         if (far < room && far > 0.001) { x += (dx / far) * (room - far); y += (dy / far) * (room - far); }
       }
-      const place = footing(x, y);
-      return place && place.deep <= SAFARI.ford ? { x, y } : p;
+      // A bend is not cut short through a lake.
+      return [{ x, y }, p, before[i]].find(dry) ?? p;
     });
   }
   const fits = (x, y) => (footing(x, y)?.deep ?? 9) <= SAFARI.ford && ![...around(x, y)].some((trunk) => Math.hypot(trunk.x - x, trunk.y - y) <= trunk.r + SAFARI.side * 0.85);
   let curve = curveThrough(eased(curveThrough(road).dots, fits));
   for (let round = 0; round < 8 && curve.dots.some((_, i) => turnAt(curve.dots, i) >= 1.6); round++) curve = curveThrough(eased(withoutHairpins(curve.dots), fits));
+  // The curve between two dots can lean out again a little.
+  for (let round = 0; round < 6 && !curve.dots.every(dry); round++) curve = curveThrough(onShore(curve.dots, dry));
   if (curve.length < SAFARI.shortest) return null;
   const zones = sights.map((spot) => {
     let at = 0, near = Infinity;
     curve.dots.forEach((dot, i) => { const far = Math.hypot(dot.x - spot.x - 0.5, dot.y - spot.y - 0.5); if (far < near) { near = far; at = (i / curve.dots.length) * curve.length; } });
     return { ...spot, at, near };
-  }).filter((zone) => zone.near < 4.5).sort((a, b) => a.at - b.at).map((zone) => ({ ...zone, look: outlook(world, zone, height) }));
-  return { ...curve, zones, fits };
+  }).filter((zone) => zone.near < (zone.id === 'ford' ? 4.5 : 6)).sort((a, b) => a.at - b.at).map((zone) => ({ ...zone, look: outlook(world, zone, height) }));
+  const wet = curve.dots.some((dot) => (footing(dot.x, dot.y)?.deep ?? 9) > SAFARI.ford + 0.1);
+  const tight = curve.dots.filter(({ x, y }) => [...around(x, y)].some((trunk) => Math.hypot(trunk.x - x, trunk.y - y) < trunk.r + SAFARI.side * 0.8)).length;
+  return { ...curve, zones, fits, sights, good: zones.length - (wet ? 20 : 0) - (tight > curve.dots.length * 0.015 ? 10 : 0) };
 }
 
 // Which way there is something to see: the water, the valley, or the herd.

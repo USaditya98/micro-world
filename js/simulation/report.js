@@ -17,6 +17,7 @@ import { coverOf, grassRoom, isAlive, stageOf } from './trees.js';
 import { NESTS } from '../data/nests.js';
 import { isDependent, isInside } from './nests.js';
 import { hasPuddle } from './runoff.js';
+import { flowOf, groundAverages, mudOf, springsOf } from './ground.js';
 import { airOf } from './atmosphere.js';
 import { cloudName, cloudOf, isSnowing, isWet as isFalling, windOf, lightOf, seasonOf, weatherName } from './weather.js';
 
@@ -136,13 +137,15 @@ export function buildReport(world, survey, log) {
     const held = full ? depth(wet, water.level) / full : 0;
     const drinkers = alive.filter((o) => o.state === 'drink').length;
     const drought = weather.type === 'drought' ? 'Drought' : weather.water < CLIMATE.witherBelow ? 'Ground is dry' : water.level < -0.08 ? 'Lakes are low' : 'None';
-    const rain = log.total('rain');
+    const rain = log.total('rain'), ground = groundAverages(world), mud = mudOf(world);
     return [
       { id: 'sources', label: 'Water sources', value: count(lakes.length), layer: 'water', details: [['Lakes and pools', count(lakes.filter((l) => !l.flows).length)], ['With a stream', count(lakes.filter((l) => l.flows).length)], ['Largest', `${Math.max(0, ...lakes.map((l) => l.cells.length))} squares`]] },
       { id: 'held', label: 'Available water', value: percent(held), share: Math.min(1, held), layer: 'water', details: [['Under water', `${count(wet.length)} of ${count(beds.length)} squares`], ['Water in the ground', percent(weather.water / CLIMATE.maxWater)], ['Water temperature', `${water.temperature.toFixed(1)} °C`], ['Ice on still water', water.ice ? `${percent(water.ice)}${water.frozen ? ', bears animals' : ''}` : 'None']], note: 'Compared with lakes at their normal level.' },
       { id: 'drunk', label: 'Water drunk', value: `${count(log.total('drunk') / 100)} full drinks`, details: [['Drinking now', count(drinkers)]], chart: log.hourly('drunk'), note: `By animals, ${span}. Drinking is too little to lower a lake.` },
       { id: 'refill', label: 'Rain refill', value: rain > 0 ? `+${percent(rain / (WATER.highest - WATER.lowest))}` : 'None', details: [['Hours of rain', count(log.hourly('rain').filter((v) => v > 0).length)]], chart: log.hourly('rain'), note: `Added to lakes and streams, ${span}, as a share of their full range.` },
       { id: 'puddles', label: 'Puddles', value: count(land.filter(hasPuddle).length), layer: 'moisture', details: [['Squares still soaked', count(land.filter((c) => c.soak > 0.3).length)]], note: 'Hard rain runs downhill and gathers in the low spots.' },
+      { id: 'groundwater', label: 'Groundwater', value: percent(ground.deep), share: ground.deep, layer: 'groundwater', details: [['Springs running', count(springsOf(world).filter(({ runs }) => runs > 0.02).length)], ['Streams', `${percent(flowOf(world))} of usual`]], note: 'Rain that sank deep. It keeps springs and streams running in dry weather.' },
+      { id: 'erosion', label: 'Soil washed away', value: ground.bare ? `${count(ground.bare)} squares` : 'None', tone: ground.bare > 25 ? 'warn' : '', layer: 'erosion', details: [['Soil left', percent(ground.earth)], ['Mud in the water', percent(mud)]], note: 'Hard rain takes soil from bare slopes. Grass and roots hold it.' },
       { id: 'drought', label: 'Drought', value: drought, tone: drought === 'None' ? '' : 'warn', details: [['Lake level', `${percent((water.level - WATER.lowest) / (WATER.highest - WATER.lowest))} of its range`], ['Water in the ground', percent(weather.water / CLIMATE.maxWater)]] },
     ];
   }

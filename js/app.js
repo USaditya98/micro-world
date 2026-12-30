@@ -2,7 +2,8 @@ import { createSound } from './audio/sound.js';
 import { FRAMES, graphics } from './core/graphics.js';
 import { AUTOSAVE_MS, MAX_FRAME_MS, SPEEDS, WORLD_SIZE } from './config.js';
 import { createRenderer } from './rendering/renderer.js';
-import { tick } from './simulation/engine.js';
+import { createClockwork } from './core/clockwork.js';
+import { hourOf } from './simulation/engine.js';
 import { createLog } from './simulation/log.js';
 import { createTracks, healthName, surveyWorld } from './simulation/survey.js';
 import { census } from './simulation/organism.js';
@@ -11,7 +12,7 @@ import { addLand, availableSpots, beginCare } from './simulation/levels.js';
 import { forceWeather, isWet, seasonOf, weatherName, windSpeed } from './simulation/weather.js';
 import { setSeasonDays } from './simulation/calendar.js';
 import { hourMs, USUAL_TIME } from './data/time.js';
-import { loadAchievements, loadJournal, loadWorld, saveAchievements, saveJournal, saveWorld } from './storage/database.js';
+import { loadAchievements, loadJournal, loadWorld, saveAchievements, saveJournal, saveSlowly, saveWorld } from './storage/database.js';
 import { updateAnimalCard } from './ui/animal-card.js';
 import { createBlueprint } from './ui/blueprint.js';
 import { createDashboard } from './ui/dashboard.js';
@@ -102,6 +103,13 @@ let selectedId = null;
 let running = false;
 let following = false;
 let accumulator = 0;
+// The coming hour, worked out in slices of so many milliseconds, and a save that is being written.
+const SLICE = 3;
+const clockwork = createClockwork(hourOf);
+let lifeBefore = null, lifeOf = null, saving = null, pictureMs = 17, pressed = false;
+// Pictures until the panels show the hour that has just begun: not at the moment it begins, when
+// there is enough to do.
+let panelsIn = 0;
 let elapsedRunning = 0;
 let lastFrame = 0;
 let lastSave = 0;
@@ -163,9 +171,12 @@ function endStory(of) {
   if (of?.story) achievements.keep(closeStory(of));
 }
 
-async function save() {
+async function save(slowly) {
   // The practice world of the tutorial is never kept.
   if (waiting) { unsaved = false; return; }
+  finishSaving();
+  // Never in the middle of an hour.
+  if (slowly !== true) finishHour();
   keepAchievements();
   const id = ++saveCount;
   clearTimeout(saveTimer);
@@ -174,7 +185,10 @@ async function save() {
   $('save').textContent = 'Saving…';
   let message = 'Saved';
   try {
-    await saveWorld(world);
+    if (slowly === true) {
+      saving = saveSlowly(world);
+      await saving.saved;
+    } else await saveWorld(world);
   } catch (error) {
     console.error('Save failed', error);
     message = 'Not saved';
@@ -274,7 +288,57 @@ function surroundings() {
   return { x, y, yaw, water, listening: walk.listening, engine: walk.engine, cue: walk.cue, warning: walk.warning, steps: !walk.riding && walk.splashes === null && grounded && speed > 0.3 ? step : null, wet, ground: walk.swims ? 'swim' : wet ? 'water' : walk.ground, splashes: walk.splashes, fire: walk.fire, animals: world.organisms, bee: view.beeNear(x, y, yaw), onCall: walk.heard };
 }
 
+function finishSaving() {
+  saving?.work(Infinity);
+  saving = null;
+}
+function beginHour() {
+  finishSaving();
+  lifeBefore = waiting ? null : watchStory(world);
+  lifeOf = world.story;
+  clockwork.begin(world, log.report);
+}
+function endHour() {
+  if (!clockwork.on) beginHour();
+  clockwork.end();
+  view.turn();
+  // Someone may have begun to follow another animal while this hour was being worked out.
+  if (!waiting) followLife(world.story === lifeOf ? lifeBefore : null);
+}
+// Brings a half worked out hour to its end, a little early.
+function finishHour() {
+  if (!clockwork.on) return;
+  endHour();
+  accumulator = 0;
+  view.refreshPlants();
+}
+// Just before the hour is needed, in as many pictures as that takes. Not any sooner, so that
+// animals still answer at once to whoever comes near.
+function workAhead(haste) {
+  if (saving) {
+    if (saving.work(SLICE)) saving = null;
+    return;
+  }
+  // Whoever builds changes the world with every picture, so then each hour is done in one go.
+  if (pressed && (godMode.on || care.picked)) return;
+  const pictures = Math.max(1, Math.floor((hourLength() - accumulator) / (world.speed * haste) / pictureMs) - 1);
+  if (!clockwork.on) {
+    // A little early, as some hours take longer than others.
+    if ((clockwork.left * 1.6) / SLICE < pictures) return;
+    beginHour();
+  }
+  clockwork.work(Math.max(SLICE, clockwork.left / pictures));
+}
+// Before anyone may change the world.
+function settle() {
+  if (walk.on) return;
+  finishSaving();
+  clockwork.settle();
+}
+
 function showWorld(next) {
+  finishSaving();
+  if (clockwork.on) clockwork.end();
   // Another world takes its place for good, so the story of its animal ends here.
   if (world !== next && !waiting) endStory(world);
   world = next;
@@ -288,6 +352,7 @@ function showWorld(next) {
   view.setWorld(world);
   godMode.setWorld(world);
   health = null;
+  looking = null;
   healthOld = true;
   healthAt = 0;
   blueprint.setWorld(world);
@@ -299,21 +364,28 @@ function showWorld(next) {
   updatePanels();
 }
 
+// Only what is new, because the browser lays out and paints again whatever is written.
+const write = (element, text) => { if (element.textContent !== text) element.textContent = text; };
+const entitle = (element, text) => { if (element.title !== text) element.title = text; };
+let timeDrawn = '';
+
 function updatePanels() {
+  panelsIn = 0;
   const { day, hour } = world.clock;
-  $('name').textContent = world.name;
-  $('clock').textContent = `Day ${day} — ${String(hour % 12 || 12).padStart(2, '0')}:00 ${hour < 12 ? 'AM' : 'PM'}`;
+  write($('name'), world.name);
+  write($('clock'), `Day ${day} — ${String(hour % 12 || 12).padStart(2, '0')}:00 ${hour < 12 ? 'AM' : 'PM'}`);
   const { weather } = world;
   const [picture, warmth] = $('weather').children;
   const season = seasonOf(day, world).name, sky = weatherName(weather);
-  $('time-picture').innerHTML = timePicture(world.clock);
-  picture.textContent = weatherPicture(season, weather.type, sky);
-  warmth.textContent = `${Math.round(weather.temperature)} °C`;
-  $('weather').title = `${season}, ${sky.toLowerCase()}, ${warmth.textContent}`;
+  const time = timePicture(world.clock);
+  if (time !== timeDrawn) $('time-picture').innerHTML = timeDrawn = time;
+  write(picture, weatherPicture(season, weather.type, sky));
+  write(warmth, `${Math.round(weather.temperature)} °C`);
+  entitle($('weather'), `${season}, ${sky.toLowerCase()}, ${warmth.textContent}`);
   const wind = windSpeed(world);
-  $('wind').lastElementChild.textContent = `${wind.speed} km/h`;
-  $('wind').title = `Wind: ${wind.name.toLowerCase()}, ${wind.speed} km/h`;
-  $('time').title = season;
+  write($('wind').lastElementChild, `${wind.speed} km/h`);
+  entitle($('wind'), `Wind: ${wind.name.toLowerCase()}, ${wind.speed} km/h`);
+  entitle($('time'), season);
   if (selectedId && !selected()) select(null);
   else showCard();
   updatePopulation(world, census(world));
@@ -361,14 +433,28 @@ function showTools() {
 }
 
 // Eco-Health, the same figure as in the dashboard.
+// It is worked out a little at a time.
+let looking = null;
 function updateHealth(now) {
-  if (!healthOld || now - healthAt < HEALTH_EVERY_MS || walk.on || photo.on) return;
-  healthOld = false;
-  healthAt = now;
-  const survey = surveyWorld(world, tracks), share = survey.mean(survey.layer('health'));
+  if (walk.on || photo.on) return;
+  if (!looking) {
+    if (!healthOld || now - healthAt < HEALTH_EVERY_MS || panelsIn) return;
+    healthOld = false;
+    healthAt = now;
+    looking = surveyWorld(world, tracks).lookAtHealth();
+    return;
+  }
+  let share;
+  for (const until = performance.now() + 1.5; share === undefined;) {
+    share = looking.next().value;
+    if (performance.now() >= until) break;
+  }
+  if (share === undefined) return;
+  looking = null;
   health = Math.round(share * 100);
-  $('eco').lastElementChild.textContent = `${health}%`;
-  $('eco').dataset.state = healthName(share).toLowerCase();
+  write($('eco').lastElementChild, `${health}%`);
+  const state = healthName(share).toLowerCase();
+  if ($('eco').dataset.state !== state) $('eco').dataset.state = state;
   quest.update(world, health);
 }
 
@@ -569,6 +655,7 @@ function frame(now) {
   if (limit && now - lastFrame < 1000 / limit - 3) return undefined;
   // Clamping means time spent in a hidden tab is never simulated.
   const elapsed = Math.min(now - lastFrame, MAX_FRAME_MS);
+  pictureMs += (elapsed - pictureMs) * 0.1;
   lastFrame = now;
   // It covers everything, so nothing behind it moves or needs drawing.
   if (explorer.isOpen) return undefined;
@@ -587,9 +674,7 @@ function frame(now) {
     elapsedRunning += (elapsed / 1000) * Math.min(1, world.speed);
     let ticked = false;
     for (let hour = hourLength(); accumulator >= hour; hour = hourLength()) {
-      const before = waiting ? null : watchStory(world);
-      tick(world, log.report);
-      if (!waiting) followLife(before);
+      endHour();
       hurried = hurrying;
       hurrying = false;
       log.follow(world);
@@ -601,9 +686,13 @@ function frame(now) {
     }
     if (ticked) {
       view.refreshPlants();
-      updatePanels();
+      if (panelsIn) updatePanels();
+      panelsIn = 2;
     }
-    if (now - lastSave > AUTOSAVE_MS) save();
+    // Best right after an hour has ended, when the next has not begun.
+    if (now - lastSave > AUTOSAVE_MS && !clockwork.on) save(true);
+    if (!ticked && panelsIn && --panelsIn === 0) updatePanels();
+    else if (!ticked) workAhead(rush ? 4 : 1);
   }
   if (walk.on) walk.update(now, { ...world.clock, progress: Math.min(1, accumulator / hourLength()), warmth: `${Math.round(world.weather.temperature)}°C`, sky: weatherName(world.weather) });
   sound.update(world, running, walk.on ? surroundings() : null);
@@ -940,6 +1029,14 @@ function bindControls() {
     event.preventDefault();
     togglePlay();
   });
+  for (const type of ['pointerdown', 'pointerup', 'click', 'keydown', 'input', 'change']) {
+    window.addEventListener(type, () => {
+      if (type === 'pointerdown') pressed = true;
+      if (type === 'pointerup') pressed = false;
+      settle();
+    }, true);
+  }
+  window.addEventListener('pointercancel', () => { pressed = false; }, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden && (running || unsaved)) save(); });
   window.addEventListener('pagehide', () => { if (running || unsaved) save(); });
 }

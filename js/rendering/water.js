@@ -70,6 +70,7 @@ const FRAGMENT = `
   uniform float snowy;
   uniform float rain;
   uniform float murk;
+  uniform float mud;
   uniform float reflecting;
   uniform float windStrength;
   varying float vGust;
@@ -97,6 +98,10 @@ const FRAGMENT = `
     vec2 p = vSpot.xz;
     vec3 shallowColor = mix(vec3(0.12, 0.55, 0.56), vec3(0.32, 0.36, 0.13), murk);
     vec3 deepColor = mix(vec3(0.02, 0.17, 0.26), vec3(0.09, 0.13, 0.05), murk);
+    // Brown with soil that rain has washed in. Lakes are larger than rivers, so it shows less.
+    float brown = smoothstep(0.0, 0.9, mud);
+    shallowColor = mix(shallowColor, vec3(0.3, 0.155, 0.05), brown * 0.85);
+    deepColor = mix(deepColor, vec3(0.15, 0.07, 0.022), brown * 0.85);
     vec3 color;
     float alpha;
 
@@ -133,14 +138,15 @@ const FRAGMENT = `
       // The deeper it is, the less light comes back up: from clear, over green, to nearly black blue.
       float gone = 1.0 - exp(-depth * 1.7);
       color = mix(shallowColor, deepColor, gone) * daylight * (1.0 - 0.42 * smoothstep(0.7, 2.4, depth));
-      alpha = min(0.97, mix(0.24, 1.0, 1.0 - exp(-depth * 1.9)) + murk * 0.15);
+      alpha = min(0.97, mix(0.24, 1.0, 1.0 - exp(-depth * 1.9)) + max(murk, brown) * 0.15);
 
       color *= 1.0 - 0.2 * ruffled;
       // Facets turned towards the sun are lighter, which shows the waves.
       color *= 1.0 + clamp((dot(normal, sunDirection) - sunDirection.y) * 1.6, -0.35, 0.45);
 
       vec3 view = normalize(cameraPosition - vSpot);
-      float glance = 0.1 + 0.72 * pow(1.0 - max(dot(normal, view), 0.0), 3.0);
+      // Muddy water shows its own colour more than the sky.
+      float glance = (0.1 + 0.72 * pow(1.0 - max(dot(normal, view), 0.0), 3.0)) * (1.0 - 0.5 * brown);
       vec2 at = vMirror.xy / vMirror.w + normal.xz * 0.07;
       vec3 seen = mix(sky, texture2D(mirror, clamp(at, 0.002, 0.998)).rgb, reflecting);
       color = mix(color, seen, glance);

@@ -16,18 +16,28 @@ import { updateFish } from './fish.js';
 import { updateInsects } from './insects.js';
 import { census, countPopulation } from './organism.js';
 import { updateRunoff } from './runoff.js';
+import { updateGround } from './ground.js';
 import { updateCrows } from './scavenge.js';
 import { decomposeBodies, updateSoil } from './soil.js';
+import { updateTrails } from './trails.js';
 import { recordEvolution } from './traits.js';
 import { isAlive, updateTrees } from './trees.js';
 import { updateWater } from './water.js';
+import { tendZones } from './zones.js';
 import { updateWeather } from './weather.js';
 import { updatePregnancy, welcomeStrays } from './reproduction.js';
 
 // Advances the world by one simulated hour. The order is fixed, and all
 // randomness comes from the world's own stream, so runs can be reproduced.
 // report is told about births, deaths, meals and growth, and changes nothing.
-export function tick(world, report = () => {}) {
+export function tick(world, report) {
+  const steps = hourOf(world, report);
+  while (!steps.next().done);
+}
+
+// The same hour, which can stop at every yield and go on later. Nothing else may change the world
+// in between. It yields true once only the clock is left.
+export function* hourOf(world, report = () => {}) {
   const rng = createRng(world.rngState);
   const living = world.organisms.filter((o) => o.alive);
   // The living by species, in the same order.
@@ -67,17 +77,28 @@ export function tick(world, report = () => {}) {
   }
 
   updateWeather(world, rng);
+  yield;
   updateWater(world, report);
+  yield;
   updateAtmosphere(world);
+  yield;
   updateRunoff(world);
+  yield;
+  yield* updateGround(world);
+  yield;
   growGrass(world, report);
+  yield;
   updateInsects(world);
+  yield;
   updateFire(ctx);
   // Cells crossed during this tick, which the renderer animates between.
   for (const animal of world.organisms) animal.trail = [{ x: animal.x, y: animal.y }];
 
+  yield;
+  let count = 0;
   for (const animal of living) {
     if (!animal.alive) continue;
+    if (++count % 4 === 0) yield;
     updateNeeds(ctx, animal);
     if (!animal.alive) {
       ctx.population[animal.speciesId] -= 1;
@@ -88,13 +109,20 @@ export function tick(world, report = () => {}) {
   }
   welcomeStrays(ctx);
   updateNests(world);
+  updateTrails(world);
+  yield;
   updateFish(world, rng, report);
+  yield;
 
   updateCrows(world, report);
   decomposeBodies(world);
+  yield;
   updateSoil(world);
+  yield;
+  tendZones(world, rng, report);
   updateTrees(world, rng, report);
   world.organisms.push(...ctx.born);
+  yield true;
 
   world.clock.tick += 1;
   world.clock.hour += 1;

@@ -198,6 +198,16 @@ export function createEditor(world) {
       return null;
     },
 
+    // Marks what these squares are kept for (see data/zones.js), or nothing.
+    zone(kind, cells) {
+      const land = cells.filter(({ x, y }) => cellAt(world, x, y).type !== 'water' && cellAt(world, x, y).zone !== (kind ?? undefined));
+      for (const { x, y } of land) {
+        const cell = touchCell(index(world, x, y));
+        if (kind) cell.zone = kind; else delete cell.zone;
+      }
+      return null;
+    },
+
     // Raises (direction 1) or lowers (-1) the land. Water fills whatever ends up
     // below the water level, and drains from whatever rises above it.
     sculpt(x, y, radius, direction) {

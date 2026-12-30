@@ -15,6 +15,7 @@ import { createEdges } from './edges.js';
 import { createFishView } from './fish.js';
 import { createHeatmap } from './heatmap.js';
 import { createHerd } from './herd.js';
+import { flowOf, mudOf } from '../simulation/ground.js';
 import { isInside } from '../simulation/nests.js';
 import { isSnowing, lightOf } from '../simulation/weather.js';
 import { createGrass, createMushrooms, createRocks, fadeRocks, tintPlants } from './plants.js';
@@ -44,8 +45,9 @@ import { INSECTS_OF } from '../data/meadow.js';
 import { createRiverView } from './river.js';
 import { leafUniforms } from './leaf-cards.js';
 import { createTrail, trailUniforms } from './trail.js';
+import { createWorn } from './worn.js';
 import { createUndergrowth } from './undergrowth.js';
-import { createTerrain, surfaceHeight } from './terrain.js';
+import { createTerrain, surfaceHeight, zoneView } from './terrain.js';
 import { createDrips, createFallingLeaves, createTrees, fadeTrees } from './trees.js';
 import { createWaterView } from './water.js';
 import { mapLand, updateLand, wetUniforms } from './wet.js';
@@ -142,6 +144,8 @@ export function createRenderer(canvas, { onLightning }) {
 
   let world = null, terrain = null, pond = null, grass = null, flowers = null, mushrooms = null, rocks = null, trees = null, herd = null;
   let groundChanged = false;
+  // How often rain and rivers had changed the land when it was last drawn.
+  let shapeDrawn = 0;
   let builtAt = 0;
   let sunAway = 55;
   let following = false;
@@ -164,7 +168,7 @@ export function createRenderer(canvas, { onLightning }) {
   const tracks = createTracks();
   scene.add(tracks.glow, tracks.mesh);
   const rests = createRests();
-  const trail = createTrail(), undergrowth = createUndergrowth();
+  const trail = createTrail(), worn = createWorn(), undergrowth = createUndergrowth();
   scene.add(rests.group, undergrowth.group);
   const lightning = createLightning();
   scene.add(lightning.mesh);
@@ -244,6 +248,7 @@ export function createRenderer(canvas, { onLightning }) {
       for (const mesh of [grass.group, ...mushrooms.group.children, ...rocks.children]) mesh.dispose();
     }
     terrain = createTerrain(world);
+    for (const steps = worn.repaint(world); !steps.next().done;);
     grass = createGrass(world);
     flowers = createFlowers(world);
     mushrooms = createMushrooms(world);
@@ -264,7 +269,10 @@ export function createRenderer(canvas, { onLightning }) {
     showDetails();
     trunks = null;
     if (walking) { comeCloser(true); settled = false; }
+    // What was half done belonged to the old land.
+    if (chores) chores = choresOf();
     groundChanged = false;
+    shapeDrawn = world.shaped ?? 0;
     builtAt = performance.now();
   }
 
@@ -281,13 +289,53 @@ export function createRenderer(canvas, { onLightning }) {
     }
   }
 
+  // What has to be drawn anew after every hour, a little of it in each picture.
+  function* choresOf() {
+    updateLand(world);
+    yield* terrain.repaint();
+    if (world.clock.hour % 6 === 0) yield* worn.repaint(world);
+    if (walking) beyond.paint(terrain);
+    yield;
+    grass.update();
+    yield;
+    flowers.update();
+    yield;
+    mushrooms.update();
+    pond.update();
+    yield;
+    trees.update();
+    yield;
+    showStrikes();
+    flames.update(world);
+    yield;
+    nests.update(world);
+    yield;
+    if (world.clock.hour % 6 === 0) shadeGround();
+    if (trees.full || (world.shaped ?? 0) !== shapeDrawn) groundChanged = true;
+    tintPlants(world);
+  }
+  const CHORES_MS = 1.5;
+  // The work of this hour, and whether another hour has begun before it was done.
+  // They wait a few pictures, as the moment when an hour ends is a busy one.
+  let chores = null, again = false, waits = 0;
+  function doChores() {
+    if (waits > 0) { waits -= 1; return; }
+    for (const until = performance.now() + CHORES_MS; chores && performance.now() < until;) {
+      if (!chores.next().done) continue;
+      chores = again ? choresOf() : null;
+      again = false;
+    }
+  }
+
   function refreshGround() {
+    doChores();
     if (groundChanged && performance.now() - builtAt >= REBUILD_MS) buildGround();
   }
 
   // Small plants and weather would hide the colours of Blueprint Mode.
   function showDetails() {
-    for (const o of [grass.group, flowers.group, pollinators.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, fireflies.points, drips.points, particles.points, songbirds.group, crows.group, flames.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    for (const o of [grass.group, flowers.group, pollinators.group, mushrooms.group, pond.group, precipitation.group, wind.group, leaves.mesh, fireflies.points, drips.points, particles.points, songbirds.group, crows.group, air.group, heavens.clouds, heavens.dome, tracks.mesh]) o.visible = !blueprint;
+    flames.hidden = blueprint;
     heatmap.mesh.visible = blueprint;
   }
 
@@ -618,6 +666,10 @@ export function createRenderer(canvas, { onLightning }) {
     // Low water turns murky.
     const murk = Math.min(0.7, Math.max(0, -world.water.level - 0.05) * 3.5);
     river.update(renderer.domElement.height);
+    // Mud and high water come and go smoothly.
+    const running = settled ? Math.min(1, (sky.passed ?? 0) * 1.5 * pace.speed) : 1;
+    waterUniforms.mud.value += ((menu ? 0 : mudOf(world)) - waterUniforms.mud.value) * running;
+    waterUniforms.rise.value += ((menu ? 0 : THREE.MathUtils.clamp((flowOf(world) - 1) * 0.045, -0.02, 0.035)) - waterUniforms.rise.value) * running;
     water.update(world, time, { wind: wind.strength, rain, murk, light: { sun, sky: scene.background, ambient: ambient.intensity }, fishView, still: calm.matches });
     fishView.update(world, progress, time, calm.matches || blueprint);
     pond.animate(time);
@@ -676,17 +728,19 @@ export function createRenderer(canvas, { onLightning }) {
   // Swaps the plants and stones for finer ones, and lays the footpath.
   // With little detail, only the grass, the stones and the ground themselves are fine.
   let fineGround = false;
+  // Plants grow neither on the footpath nor on the trails of animals.
+  const bare = { at: (x, y) => Math.max(trail.at(x, y), worn.at(x, y)) };
   function comeCloser(on) {
     fineGround = on && graphics.values.detail > 0;
     if (herd) herd.closer = on;
     trail.build(world, on && !road ? rests.spots : [], footing, on ? road : null);
     trailUniforms.underfoot.value = on ? 1 : 0;
     undergrowth.group.visible = fineGround;
-    grass.closer(on ? trail : null);
+    grass.closer(on ? bare : null);
     rocks.userData.closer(on);
     // Dens are few, so they are always smooth from close by.
     for (const things of [pond, nests]) if (fineGround || (on && things === nests)) things.closer(eyes.x - world.size / 2, eyes.y - world.size / 2); else things.closer();
-    if (fineGround) undergrowth.build(world, trail);
+    if (fineGround) undergrowth.build(world, bare);
     trunks = null;
   }
 
@@ -738,11 +792,24 @@ export function createRenderer(canvas, { onLightning }) {
   // while the start screen or a curtain is in front. Browsers can prepare many at once, but only
   // when they are asked to beforehand.
   let settled = false, preparing = false;
+  // Of all, or of a few, things: what their reflections need.
+  function mirrored(things = scene.children) {
+    if (!graphics.values.reflections) return null;
+    const left = new Set([water.group, ...unmirrored()]);
+    return { target: water.mirror, things: things.filter((thing) => !left.has(thing)), without: [...left] };
+  }
+  // The maps of Blueprint Mode show the land through faint woods and rocks, which have shaders of
+  // their own. They are made behind the start screen, so that the first map opens at once.
+  async function settleMaps() {
+    const things = [trees.group, rocks, heatmap.mesh];
+    fadeScenery(true);
+    try { await prepareShaders(renderer, scene, camera, mirrored([trees.group, rocks]), things); } finally { fadeScenery(false); }
+  }
   async function settle() {
     preparing = true;
     try {
-      const left = new Set([water.group, ...unmirrored()]);
-      await prepareShaders(renderer, scene, camera, graphics.values.reflections ? { target: water.mirror, things: scene.children.filter((thing) => !left.has(thing)), without: [...left] } : null);
+      await prepareShaders(renderer, scene, camera, mirrored());
+      if (menu) await settleMaps();
     } catch (error) { console.error('Could not prepare the picture', error); }
     preparing = false;
     settled = true;
@@ -1250,6 +1317,14 @@ export function createRenderer(canvas, { onLightning }) {
     get rests() { return rests.spots; },
     setEditing,
     groundEdited: () => { groundChanged = true; },
-    refreshPlants: () => { trunks = null; updateLand(world); terrain.update(); if (walking) beyond.paint(terrain); grass.update(); flowers.update(); mushrooms.update(); pond.update(); trees.update(); showStrikes(); flames.update(world); if (world.clock.hour % 6 === 0) shadeGround(); nests.update(world); if (trees.full) groundChanged = true; tintPlants(world); },
+    // Shows the painted zones on the ground, for as long as one is being painted.
+    showZones(on) {
+      if (!terrain || (!on && !zoneView.shown)) return;
+      zoneView.shown = on;
+      for (const steps = terrain.repaint(); !steps.next().done;);
+    },
+    // A new hour has begun. Animals set out on the ways they take in it.
+    turn: () => { herd.turn(world); fishView.turn(world); },
+    refreshPlants: () => { trunks = null; if (chores) again = true; else { chores = choresOf(); waits = 3; } },
   };
 }

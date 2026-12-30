@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
+import { ZONES } from '../data/zones.js';
+import { EROSION } from '../data/ground.js';
+import { earthOf } from '../simulation/ground.js';
 import { seasonOf } from '../simulation/weather.js';
 import { cellAt, index, inside, isDamp } from '../world/grid.js';
 import { contactUniforms } from './contact.js';
 import { lightUnderwater } from './water-light.js';
 import { drawnHeight } from './bed.js';
 import { trailUniforms } from './trail.js';
+import { wornUniforms } from './worn.js';
 
 // The underside of the land.
 export const BASE = -2.4;
@@ -15,6 +19,8 @@ const FOREST_COLORS = {
   soil: color('#8d6847'),
   richSoil: color('#6a4730'),
   poorSoil: color('#b3946a'),
+  // What lies bare where the soil has been washed away.
+  subsoil: color('#a8704a'),
   litter: color('#6f5236'),
   ash: color('#262322'),
   sand: color('#e3cd96'),
@@ -34,6 +40,10 @@ const FOREST_COLORS = {
 // Each biome has ground of its own colours, and the rest as in the forest.
 const coloursFor = (world) => ({ ...FOREST_COLORS, ...Object.fromEntries(Object.entries(biomeOf(world).look.ground).map(([part, hex]) => [part, color(hex)])) });
 
+// Painted zones are only shown while they are being painted.
+export const zoneView = { shown: false };
+const ZONE_COLOURS = Object.fromEntries(Object.entries(ZONES).map(([id, { colour }]) => [id, color(colour)]));
+
 // Shared by every rebuild, so editing the land never recompiles a shader.
 const SIDES = lightUnderwater(new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: 1 }));
 const GROUND = blended(lightUnderwater(new THREE.MeshStandardMaterial({ flatShading: true, roughness: 1 })));
@@ -46,7 +56,7 @@ function blended(material) {
   material.userData.size = { value: 1 };
   material.onBeforeCompile = (shader) => {
     wet(shader);
-    Object.assign(shader.uniforms, trailUniforms);
+    Object.assign(shader.uniforms, trailUniforms, wornUniforms);
     shader.uniforms.shadeMap = contactUniforms.shadeMap;
     shader.uniforms.groundMap = material.userData.map;
     shader.uniforms.groundSize = material.userData.size;
@@ -59,6 +69,8 @@ function blended(material) {
         uniform sampler2D shadeMap;
         uniform float groundSize;
         uniform sampler2D trailMap;
+        uniform sampler2D wornMap;
+        uniform vec3 wornColour;
         uniform float underfoot;
         float lumps = 0.0;
         float close = 0.0;
@@ -87,6 +99,12 @@ function blended(material) {
           at = floor(at) + smoothstep(0.24, 0.76, part) + 0.5;
           diffuseColor.rgb = texture2D(groundMap, at / groundSize).rgb;
           diffuseColor.rgb *= 0.94 + 0.08 * groundNoise(spot * 0.45 + 11.0) + 0.05 * groundNoise(spot * 5.0) + 0.04 * groundNoise(spot * 17.0);
+          // Trails of animals: pale, dry earth, with an uneven edge.
+          float worn = texture2D(wornMap, (spot + sway * 0.3) / groundSize).r * step(waterHeight, vSpot.y);
+          if (worn > 0.0) {
+            float edge = smoothstep(0.08, 0.5, worn + (groundNoise(spot * 6.0 + 3.0) - 0.5) * 0.3);
+            diffuseColor.rgb = mix(diffuseColor.rgb, wornColour * (0.82 + 0.3 * groundNoise(spot * 3.3 + 23.0)), edge * 0.82 * (1.0 - smoothstep(0.5, 0.75, diffuseColor.b)));
+          }
           if (underfoot > 0.0) {
             // Bare earth on the path, with an uneven edge, and grain everywhere close by.
             close = underfoot * (1.0 - smoothstep(9.0, 30.0, distance(cameraPosition, vSpot)));
@@ -110,7 +128,7 @@ function blended(material) {
               fine = mix(fine, mix(0.5, cragNoise(rock_ * 17.0), 1.0 - smoothstep(0.25, 0.7, dots_ * 17.0)), craggy);
               grit = mix(grit, mix(0.5, cragNoise(rock_ * 61.0), 1.0 - smoothstep(0.25, 0.7, dots_ * 61.0)), craggy);
             }
-            float trod = smoothstep(0.28, 0.62, texture2D(trailMap, spot / groundSize).r + (mid - 0.5) * 0.42 + (fine - 0.5) * 0.16) * step(waterHeight, vSpot.y);
+            float trod = smoothstep(0.28, 0.62, max(texture2D(trailMap, spot / groundSize).r, worn * 0.85) + (mid - 0.5) * 0.42 + (fine - 0.5) * 0.16) * step(waterHeight, vSpot.y);
             vec3 earth = mix(vec3(0.17, 0.105, 0.06), vec3(0.34, 0.225, 0.135), 0.55 * mid + 0.45 * groundNoise(spot * 1.7 + 4.0));
             diffuseColor.rgb = mix(diffuseColor.rgb, earth, trod * 0.94 * (1.0 - smoothstep(0.55, 0.8, diffuseColor.b)));
             float bare = max(trod, smoothstep(0.03, -0.05, diffuseColor.g - diffuseColor.r));
@@ -235,6 +253,7 @@ export function createTerrain(world) {
   GROUND.userData.map.value?.dispose();
   GROUND.userData.map.value = map;
   GROUND.userData.size.value = n;
+  wornUniforms.wornColour.value.copy(COLORS.soil).lerp(COLORS.sand, 0.22);
   // Squares just off the land copy a neighbour, or its edge would turn dark.
   const rim = [];
   for (let y = 0; y < n; y++) {
@@ -247,14 +266,17 @@ export function createTerrain(world) {
   const c = new THREE.Color();
   // The average colour of the open ground.
   const mean = new THREE.Color();
-  const update = () => {
+  const sum = new THREE.Color();
+  // Paints all squares, and may stop at every yield and go on later.
+  function* repaint() {
     let count = 0;
-    mean.setRGB(0, 0, 0);
+    sum.setRGB(0, 0, 0);
     const dry = dryness(world.weather);
     const snow = world.weather.snow * 0.85;
     const line = LAND.snowLine - SNOW_DROPS[seasonOf(world.clock.day, world).id];
-    land.forEach(({ x, y }, k) => {
-      const i = index(world, x, y);
+    for (let k = 0; k < land.length; k++) {
+      if (k % 300 === 299) yield;
+      const { x, y } = land[k], i = index(world, x, y);
       const cell = world.cells[i];
       c.copy(cell.river === undefined ? COLORS[cell.type] : COLORS.riverBed);
       // Steep rock shows its layers.
@@ -265,6 +287,9 @@ export function createTerrain(world) {
         c.lerp(richness > 0 ? COLORS.richSoil : COLORS.poorSoil, Math.abs(richness) * 0.8);
       }
       if (cell.type === 'soil') c.lerp(COLORS.scree, Math.min(1, Math.max(0, (cell.elevation - LAND.treesThin + 0.8) / 2)));
+      const earth = earthOf(world, i);
+      if (cell.type === 'soil' && earth < 1) c.lerp(COLORS.subsoil, Math.min(0.9, (1 - earth) * 1.5));
+      if (cell.type !== 'rock' && earth > 1) c.lerp(COLORS.sand, Math.min(0.6, ((earth - 1) / (EROSION.most - 1)) * 0.8));
       if (cell.grassMax > 0) {
         c.lerp(COLORS.grassLow, Math.min(1, cell.grass * 3));
         c.lerp(COLORS.grassHigh, cell.grass);
@@ -274,24 +299,25 @@ export function createTerrain(world) {
       if (cell.ash) c.lerp(COLORS.ash, Math.min(0.88, cell.ash * 1.1));
       const peak = Math.min(1, Math.max(0, (cell.elevation - line) / 1.3)) * (slopes[k] > LAND.cliff ? 0.55 : 0.95);
       if (cell.type !== 'water') c.lerp(COLORS.snow, Math.max(snow, peak));
-      if (cell.type === 'soil') { mean.add(c); count += 1; }
+      if (cell.type === 'soil') { sum.add(c); count += 1; }
+      if (zoneView.shown && cell.zone) c.lerp(ZONE_COLOURS[cell.zone], 0.8);
       c.convertLinearToSRGB();
       const at = (y * n + x) * 4;
       pixels[at] = c.r * 255;
       pixels[at + 1] = c.g * 255;
       pixels[at + 2] = c.b * 255;
       pixels[at + 3] = 255;
-    });
+    }
     for (const [to, from] of rim) pixels.copyWithin(to, from, from + 4);
     map.needsUpdate = true;
-    if (count) mean.multiplyScalar(1 / count);
+    if (count) mean.copy(sum).multiplyScalar(1 / count);
     else mean.copy(COLORS.soil);
-  };
-  update();
+  }
+  for (const steps = repaint(); !steps.next().done;);
   // The colour of one square as it is painted now.
   const tint = (x, y, out) => {
     const at = (y * n + x) * 4;
     return out.setRGB(pixels[at] / 255, pixels[at + 1] / 255, pixels[at + 2] / 255, THREE.SRGBColorSpace);
   };
-  return { group, update, surface, mean, tint };
+  return { group, repaint, surface, mean, tint };
 }

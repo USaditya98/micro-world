@@ -204,10 +204,11 @@ export function walkableNeighbours(world, x, y, climbs) {
 
 // Used again for every search, because clearing them for a wide map takes longer than
 // most searches do. A square counts as visited when it carries the number of this search.
-let visited = new Int32Array(0), from = visited, steps = visited, queue = visited;
+let visited = new Int32Array(0), from = visited, steps = visited, queue = visited, ease = new Float32Array(0);
 let search = 0;
 
-// Breadth-first search to the nearest cell accepted by isGoal. Returns the steps
+// Breadth-first search to the nearest cell accepted by isGoal. Of routes that are equally long it
+// takes the most trodden one, which is how trails form. Returns the steps
 // to take (empty when already there), or null when nothing is reachable. start may
 // be an animal, whose own way of walking then counts.
 export function findPath(world, start, isGoal, maxDistance = Infinity) {
@@ -215,12 +216,15 @@ export function findPath(world, start, isGoal, maxDistance = Infinity) {
   const { size } = world;
   const first = index(world, start.x, start.y);
   if (visited.length < world.cells.length) [visited, from, steps, queue] = [0, 0, 0, 0].map(() => new Int32Array(world.cells.length));
+  if (ease.length < world.cells.length) ease = new Float32Array(world.cells.length);
+  const worn = world.trails?.worn;
   search = search > 2e9 ? 1 : search + 1;
   if (search === 1) visited.fill(0);
   let count = 0;
   queue[count++] = first;
   visited[first] = search;
   steps[first] = 0;
+  ease[first] = 0;
   for (let i = 0; i < count; i++) {
     const here = queue[i];
     if (isGoal(here % size, Math.floor(here / size))) {
@@ -230,10 +234,15 @@ export function findPath(world, start, isGoal, maxDistance = Infinity) {
     }
     if (steps[here] >= maxDistance) continue;
     for (const key of waysFrom(world, nav, here)) {
-      if (visited[key] === search) continue;
+      if (visited[key] === search) {
+        // How trodden the way to here was. All squares one step back are known by now.
+        if (worn && steps[key] === steps[here] + 1 && ease[here] > ease[from[key]]) { from[key] = here; ease[key] = ease[here] + worn[key]; }
+        continue;
+      }
       visited[key] = search;
       from[key] = here;
       steps[key] = steps[here] + 1;
+      ease[key] = worn ? ease[here] + worn[key] : 0;
       queue[count++] = key;
     }
   }

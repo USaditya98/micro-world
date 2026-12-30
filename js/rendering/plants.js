@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { graphics } from '../core/graphics.js';
 import { isLand, landBounds } from '../world/grid.js';
 import { biomeOf } from '../data/biomes.js';
 import { landOf } from '../data/land.js';
@@ -73,7 +74,7 @@ export function createRocks(world) {
   group.userData.closer = (on) => {
     const [mesh] = group.children;
     if (on) closeUps().stone.color.copy(material(ROCK[0][1]).color).multiplyScalar(1.15);
-    mesh.geometry = on ? fine.boulder : ROCK[0][0];
+    mesh.geometry = on ? boulderNow() : ROCK[0][0];
     mesh.material = on ? fine.stone : material(ROCK[0][1]);
   };
   group.userData.shades = rocks.map((rock) => [rock.x, rock.z, 0.85 * rock.scale, 0.5]);
@@ -91,8 +92,15 @@ function closeUps() {
   }
   const blades = new THREE.BufferGeometry();
   for (const [name, list, size] of [['position', corners, 3], ['normal', normals, 3], ['uv', uvs, 2]]) blades.setAttribute(name, new THREE.Float32BufferAttribute(list, size));
-  // A boulder that wind and water have worn: flat sides, with soft edges.
-  const boulder = new THREE.IcosahedronGeometry(0.46, 5), at = boulder.getAttribute('position'), p = new THREE.Vector3();
+  fine = { blades, grass: swayInWind(leafMaterial(), GRASS_FLEX * 0.5, { low: true, cut: true }), boulders: [wornBoulder(2), wornBoulder(5)], stone: stony(new THREE.MeshStandardMaterial({ roughness: 1 })) };
+  return fine;
+}
+// With little detail a quarter of the corners will do.
+const boulderNow = () => closeUps().boulders[graphics.values.detail > 0 ? 1 : 0];
+
+// A boulder that wind and water have worn: flat sides, with soft edges.
+function wornBoulder(detail) {
+  const boulder = new THREE.IcosahedronGeometry(0.46, detail), at = boulder.getAttribute('position'), p = new THREE.Vector3();
   const sides = Array.from({ length: 15 }, (_, i) => new THREE.Vector3(hash(i + 0.1) - 0.5, hash(i + 0.4) - 0.5, hash(i + 0.7) - 0.5).normalize());
   for (let i = 0; i < at.count; i++) {
     p.fromBufferAttribute(at, i).normalize();
@@ -107,12 +115,11 @@ function closeUps() {
   const normal = boulder.getAttribute('normal'), key = (i) => [at.getX(i), at.getY(i), at.getZ(i)].map((n) => Math.round(n * 2000)).join();
   for (let i = 0; i < at.count; i++) { const sum = seen.get(key(i)) ?? new THREE.Vector3(); seen.set(key(i), sum.add(p.fromBufferAttribute(normal, i))); }
   for (let i = 0; i < at.count; i++) { p.copy(seen.get(key(i))).normalize(); normal.setXYZ(i, p.x, p.y, p.z); }
-  fine = { blades, grass: swayInWind(leafMaterial(), GRASS_FLEX * 0.5, { low: true, cut: true }), boulder, stone: stony(new THREE.MeshStandardMaterial({ roughness: 1 })) };
-  return fine;
+  return boulder;
 }
 
 // The worn boulder and its stone, for others who need some.
-export const wornStone = () => { const { boulder, stone } = closeUps(); return { boulder, stone }; };
+export const wornStone = () => ({ boulder: boulderNow(), stone: closeUps().stone });
 
 const TUFTS_PER_CELL = 3;
 

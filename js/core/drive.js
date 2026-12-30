@@ -14,6 +14,8 @@ export const DRIVE = {
   climbs: 1.1, ford: SAFARI.ford + 0.12,
   // The road is this wide to each side.
   road: 1.3,
+  // Whoever swung off it can always climb back from as far as this.
+  returns: 3,
   // Distance to an animal at which it stands still, and how long the horn sounds.
   keeps: 2.1, honks: 0.7,
 };
@@ -27,6 +29,7 @@ export function createWheel(route, { footing, trunks }, start) {
   const been = new Set();
   const spots = (px, py, turn) => ALONG.map((far) => ({ x: px + Math.sin(turn) * far, y: py - Math.cos(turn) * far, far }));
 
+  const toRoad = (px, py) => route.dots.reduce((near, dot) => Math.min(near, Math.hypot(dot.x - px, dot.y - py)), Infinity);
   // What is wrong with a place, or null. from: where the jeep is now, as it may always get out of trouble.
   function trouble(px, py, turn, way, onRoad) {
     const now = spots(x, y, yaw), next = spots(px, py, turn).map((spot) => ({ ...spot, ground: footing(spot.x, spot.y) }));
@@ -38,7 +41,10 @@ export function createWheel(route, { footing, trunks }, start) {
     const first = way >= 0 ? next[0] : next[2], rise = (first.ground.h - next[1].ground.h) / DRIVE.ends;
     if (Math.abs(rise) > DRIVE.climbs) {
       const was = way >= 0 ? now[0] : now[2], before = ((footing(was.x, was.y)?.h ?? 0) - (footing(x, y)?.h ?? 0)) / DRIVE.ends;
-      if (Math.abs(rise) > Math.abs(before)) return 'steep';
+      if (Math.abs(rise) > Math.abs(before)) {
+        const far = toRoad(first.x, first.y);
+        if (far > DRIVE.returns || far >= toRoad(way >= 0 ? now[0].x : now[2].x, way >= 0 ? now[0].y : now[2].y)) return 'steep';
+      }
     }
     return null;
   }

@@ -6,8 +6,11 @@ import { NESTS } from '../data/nests.js';
 import { GRASS, SPECIES } from '../data/species.js';
 import { WATER } from '../data/water.js';
 import { FOREST, TREES } from '../data/trees.js';
+import { ZONES } from '../data/zones.js';
 import { lakeAt } from '../simulation/fish.js';
+import { deepOf, earthOf, flowOf, holdAt, mudOf } from '../simulation/ground.js';
 import { averageNutrients } from '../simulation/soil.js';
+import { walkerOf } from '../simulation/trails.js';
 import { conditionsFor, heightOf, stageOf } from '../simulation/trees.js';
 import { lakeConditions } from '../simulation/water.js';
 import { cellAt, isRiver, isWet } from '../world/grid.js';
@@ -36,26 +39,33 @@ function homeAt(world, { x, y }) {
 // Each kind of ground, and a tree, has its own words and meters. read turns what gather finds
 // into a share from 0 to 1.
 const SOIL_CARD = {
-  gather: (world, place) => cellAt(world, place.x, place.y),
+  gather: (world, place) => Object.assign(Object.create(cellAt(world, place.x, place.y)), { held: holdAt(world, place.x, place.y), walker: walkerOf(world, place.y * world.size + place.x), earth: earthOf(world, place.y * world.size + place.x), deep: deepOf(world, place.y * world.size + place.x) }),
   meters: [
     ['Nutrients', 'nutrients', (cell) => cell.nutrients],
     ['Grass', 'grass', (cell) => cell.grass],
     ['Dead matter', 'litter', (cell) => cell.litter / (SOIL.fungiFood * 2)],
     ['Decomposers', 'fungi', (cell) => cell.fungi],
+    ['Soil depth', 'earth', (cell) => cell.earth],
+    ['Groundwater', 'level', (cell) => cell.deep],
   ],
-  title({ nutrients }) {
+  title({ nutrients, earth, walker }) {
+    if (walker) return 'Animal trail';
+    if (earth < 0.6) return 'Washed out soil';
     if (nutrients < 0.35) return 'Worn out soil';
     if (nutrients < 0.6) return 'Poor soil';
     return nutrients < 0.85 ? 'Healthy soil' : 'Rich soil';
   },
   about(cell) {
+    if (cell.walker) return `Worn by many feet, most of all by ${SPECIES[cell.walker].plural.toLowerCase()}. Grass comes back where they stop walking.${cell.earth < 0.8 ? ' Rain is washing its soil away.' : ''}`;
+    if (cell.earth < 0.8) return cell.held < 0.6 ? 'Rain washes this soil away. Grass and tree roots would hold it.' : 'Rain washed soil away here. Plants hold what is left, and it slowly builds up again.';
+    if (cell.earth > 1.12) return 'Rain and rivers have left fresh soil here.';
     if (cell.flowers > 0.25) return 'Wildflowers grow here. Bees and butterflies help them spread.';
     if (cell.fungi > 0.3) return 'Fungi are turning dead matter into nutrients.';
     if (cell.nutrients < 0.35) return 'Grass grows slowly here until the soil recovers.';
     if (cell.grassMax > 0 && cell.grass < GRASS.edibleAt) return 'Grazed low. Growing back uses up nutrients.';
     return 'Droppings, bodies and dead plants feed this soil.';
   },
-  note: (_, world, place) => homeAt(world, place) ?? `Average nutrients in your forest: ${Math.round(averageNutrients(world) * 100)}`,
+  note: (_, world, place) => homeAt(world, place) ?? ZONES[cellAt(world, place.x, place.y).zone]?.note ?? `Average nutrients in your forest: ${Math.round(averageNutrients(world) * 100)}`,
 };
 
 const WATER_CARD = {
@@ -81,6 +91,7 @@ const WATER_CARD = {
     const [small, grazer, hunter] = biomeOf(world).fish.map((id) => FISH[id].plural.toLowerCase());
     if (felt(world, temperature) > FISH.minnow.warmest) return `Too warm for ${small} and ${hunter}.`;
     if (world.water.level < -0.08) return 'Low water. It rises again with rain.';
+    if (mudOf(world) > 0.3) return 'Brown with soil washed in by the rain. It settles within a few days.';
     if (clean < 60) return 'Murky with dead matter, which uses up oxygen.';
     if (lake.cells.length < FISH.minnow.smallestLake) return 'Too small for fish to settle in.';
     return `Weed feeds ${small} and ${grazer}. ${hunter[0].toUpperCase()}${hunter.slice(1)} hunt the ${small}.`;
@@ -96,9 +107,15 @@ const WATER_CARD = {
 
 const RIVER_CARD = {
   gather: () => ({}),
-  meters: [['Water level', 'level', (_, { water }) => (water.level - WATER.lowest) / (WATER.highest - WATER.lowest)]],
+  // Half is how much it usually carries.
+  meters: [['Flow', 'level', (_, world) => flowOf(world) / 2], ['Clear water', 'clean', (_, world) => 1 - mudOf(world)]],
   title: () => 'Mountain river',
-  about: () => 'Runs from the peaks to the lakes, and never freezes. Animals drink here and cross at the shallow fords.',
+  about(_, world) {
+    if (mudOf(world) > 0.25) return 'Brown with soil that rain has washed off the slopes. Plants would hold it there.';
+    if (flowOf(world) > 1.25) return 'High after the rain. It wears away the outside of its bends and leaves sand on the inside.';
+    if (flowOf(world) < 0.7) return 'Low. Only water from deep in the ground keeps it running in dry weather.';
+    return 'Runs from the peaks to the lakes, and never freezes. Animals drink here and cross at the shallow fords.';
+  },
   note: (_, world) => `${Math.round(world.water.temperature)} °C. Too fast for fish`,
 };
 

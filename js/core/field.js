@@ -1,6 +1,7 @@
 import { kindOf } from '../data/species.js';
 import { WIND } from '../data/trees.js';
 import { WALKER } from '../data/walker.js';
+import { isTrail } from '../simulation/trails.js';
 import { isSnowing, isWet as isRainy, windOf, windSpeed } from '../simulation/weather.js';
 import { cellAt, isIce, isRiver, isWet } from '../world/grid.js';
 
@@ -29,6 +30,7 @@ export function footingOf(world, x, y, deep = 0) {
   if ((cell.puddle ?? 0) > 0.25 || (damp > 0.6 && !(cell.grass > 0.25))) return ['Mud', 'Slippery'];
   if (damp > 0.6 && !(cell.ash > 0.2)) return ['Wet grass', 'Slippery'];
   if (cell.ash > 0.2) return ['Burnt ground', 'Ash underfoot'];
+  if (isTrail(world, Math.floor(y) * world.size + Math.floor(x))) return ['Animal trail', 'Firm footing'];
   if (cell.grass > 0.65) return ['Tall grass', 'Good footing'];
   if (cell.grass > 0.25) return ['Short grass', 'Good footing'];
   if (cell.litter > 0.12) return ['Leaf litter', 'Rustles'];

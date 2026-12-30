@@ -5,6 +5,9 @@ export const waterUniforms = {
   waterTime: { value: 0 },
   // Height of the surface, which moves with rain and drought.
   waterHeight: { value: 0 },
+  // Soil washed into the water, from 0 to 1, and how much higher or lower than usual rivers run.
+  mud: { value: 0 },
+  rise: { value: 0 },
   // How strongly sunlight dances over the lake bed, from 0 to 1.
   caustics: { value: 0 },
 };

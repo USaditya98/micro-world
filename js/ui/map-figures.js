@@ -1,7 +1,10 @@
 import { GRASS, SPECIES } from '../data/species.js';
+import { TRAILS } from '../data/trails.js';
 import { bloomNow } from '../simulation/insects.js';
 import { CRITICAL, healthName } from '../simulation/survey.js';
 import { isAlive } from '../simulation/trees.js';
+import { flowOf, springsOf } from '../simulation/ground.js';
+import { walkerOf } from '../simulation/trails.js';
 import { isWet } from '../world/grid.js';
 
 // A square is about four metres wide.
@@ -27,6 +30,14 @@ export function figuresFor(id, species, world, survey, values) {
     case 'sunlight': return ['Sunlight', [['Reaching the ground', percent(average)], ['In deep shade', area(below(0.45))]]];
     case 'water': return ['Water', [['Lakes and streams', area(many((c) => isWet(world, c)))], ['Lake temperature', `${world.water.temperature.toFixed(1)} °C`]]];
     case 'soil': return ['Soil nutrients', [['Average', percent(average)], ['Worn out land', area(below(0.3))]]];
+    case 'trails': {
+      const count = {};
+      world.cells.forEach((_, i) => { const id = walkerOf(world, i); if (id) count[id] = (count[id] ?? 0) + 1; });
+      const most = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+      return ['Animal trails', [['Trails', area(above(TRAILS.shows))], ['Used most by', most ? SPECIES[most].plural : 'None yet']]];
+    }
+    case 'groundwater': return ['Groundwater', [['Average', percent(average)], ['Springs running', String(springsOf(world).filter(({ runs }) => runs > 0.02).length)], ['Streams', `${percent(flowOf(world))} of usual`]]];
+    case 'erosion': return ['Soil depth', [['Washed thin', area(below(0.375))], ['Settled anew', area(above(0.55))]]];
     case 'temperature': return ['Temperature', [['Air', `${world.weather.temperature.toFixed(1)} °C`], ['Average over the land', `${survey.averageDegrees().toFixed(1)} °C`]]];
     case 'animals': {
       if (species === 'fish') return ['Fish', [['Living', String(fish.length)], ['Kinds', String(of(fish))]]];

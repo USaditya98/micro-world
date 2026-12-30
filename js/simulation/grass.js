@@ -5,6 +5,7 @@ import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
 import { GRASS } from '../data/species.js';
 import { groundOf } from '../world/grid.js';
+import { grassLeft } from './trails.js';
 import { grassRoom } from './trees.js';
 import { growingWarmth, lightOf } from './weather.js';
 
@@ -17,7 +18,7 @@ export function growGrass(world, report = () => {}) {
   const frost = felt(world) < 0 ? CLIMATE.frostWitherRate : 0;
   const parched = weather.water < CLIMATE.witherBelow ? CLIMATE.witherRate : 0;
 
-  const { land, damp: isDamp } = groundOf(world);
+  const { land, damp: isDamp } = groundOf(world), worn = world.trails?.worn;
   let totalGrown = 0, totalWithered = 0;
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i];
@@ -33,9 +34,9 @@ export function growGrass(world, report = () => {}) {
       totalWithered += withered;
       cell.litter += withered * SOIL.uptake;
     }
-    const most = grassRoom(cell);
+    const most = grassRoom(cell) * (worn?.[i] ? grassLeft(worn[i]) : 1);
     if (cell.grass > most) {
-      // Shaded out by a tree growing over it.
+      // Shaded out by a tree growing over it, or trodden down.
       const lost = (cell.grass - most) * 0.02;
       cell.grass -= lost;
       cell.litter += lost * SOIL.uptake;

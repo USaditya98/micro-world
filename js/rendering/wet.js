@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { RAIN } from '../data/rain.js';
 import { inside } from '../world/grid.js';
 import { drawnHeight } from './bed.js';
+import { springsOf } from '../simulation/ground.js';
 
 // Smooth noise that repeats without a seam, so that shaders only have to look it up.
 function noise() {
@@ -85,12 +86,16 @@ export function mapLand(world) {
   updateLand(world);
 }
 
-export function updateLand({ cells }) {
+export function updateLand(world) {
+  const { cells } = world;
+  // Springs well up and trickle downhill, less with every step.
+  const springs = new Map();
+  for (const { way, runs } of world.water ? springsOf(world) : []) if (runs > 0.02) way.forEach((i, k) => springs.set(i, Math.max(springs.get(i) ?? 0, (0.3 + 0.4 * runs) * (1 - 0.35 * (k / way.length)))));
   const land = wetUniforms.landMap.value;
   const { data } = land.image;
   let changed = false;
   cells.forEach((cell, i) => {
-    const lying = Math.round(cell.puddle * 255), soaked = Math.round(cell.soak * 255);
+    const lying = Math.round(Math.max(cell.puddle, springs.get(i) ?? 0) * 255), soaked = Math.round(cell.soak * 255);
     if (data[i * 4] === lying && data[i * 4 + 1] === soaked) return;
     data[i * 4] = lying;
     data[i * 4 + 1] = soaked;

@@ -1,6 +1,7 @@
 import { felt } from '../data/biomes.js';
 import { LIFE } from '../data/nests.js';
 import { CARRION } from '../data/scavengers.js';
+import { TENDING } from '../data/zones.js';
 import { INSECT_LIFE } from '../data/insects.js';
 import { BODY, GRASS, INSECTS, SPECIES } from '../data/species.js';
 import { insectsAt, pickInsects } from './insects.js';
@@ -292,7 +293,8 @@ function feed(ctx, animal, species) {
   if (species.diet.weed) return dabble(ctx, animal, species);
   const { world } = ctx;
   const here = cellAt(world, animal.x, animal.y);
-  const edible = (x, y) => cellAt(world, x, y).grass >= GRASS.edibleAt;
+  const kept = animal.hunger < TENDING.starving;
+  const edible = (x, y) => { const cell = cellAt(world, x, y); return cell.grass >= GRASS.edibleAt && !(kept && cell.zone === 'rest'); };
   const finishing = animal.state === 'eat' && here.grass > GRASS.roots;
   if (finishing || edible(animal.x, animal.y)) {
     animal.state = 'eat';
@@ -335,6 +337,8 @@ function wander(ctx, animal, species, nest) {
     target.y = animal.y + Math.sign(range.y - animal.y) * rng.int(1, reach);
   }
   if (isDefended(world, animal, target.x, target.y) && !isDefended(world, animal, animal.x, animal.y)) return undefined;
+  // Herds keep out of resting ground.
+  if (species.diet.grass && cellAt(world, target.x, target.y)?.zone === 'rest') return undefined;
   if (animal.state === 'idle' && species.flies && cellAt(world, target.x, target.y)) {
     animal.state = 'wander';
     animal.path = [target];

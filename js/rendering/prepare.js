@@ -19,8 +19,9 @@ function oneOfEach(roots) {
 
 // mirror: { target, things, without } of a reflection, for which the same materials need other
 // shaders: lamps that are left out of it change them too.
-export async function prepareShaders(renderer, scene, camera, mirror = null) {
-  renderer.compile(oneOfEach([scene]), camera, scene);
+// things: only these, when the rest is ready already.
+export async function prepareShaders(renderer, scene, camera, mirror = null, things = [scene]) {
+  renderer.compile(oneOfEach(things), camera, scene);
   if (mirror) {
     const before = renderer.getRenderTarget();
     const hidden = mirror.without.filter((thing) => thing.visible);

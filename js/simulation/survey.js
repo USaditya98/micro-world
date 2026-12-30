@@ -6,6 +6,8 @@ import { patchAt } from './insects.js';
 import { TREES } from '../data/trees.js';
 import { inside, isWet, lakesOf } from '../world/grid.js';
 import { lakeAt } from './fish.js';
+import { deepOf, earthOf } from './ground.js';
+import { wornAt } from './trails.js';
 import { daylight } from './grass.js';
 import { isHome } from './levels.js';
 import { conditionsFor, isAlive, moistureAt, sunlightAt } from './trees.js';
@@ -168,19 +170,36 @@ export function surveyWorld(world, tracks) {
   });
 
   // Every kind of plant, animal, fish and fungus that lives close by.
-  const kindsNearby = () => once('kinds', () => {
+  // One kind after the other, so that whoever is in no hurry can stop in between.
+  function* countKinds() {
     const kinds = [
-      ...biomeOf(world).animals.map((id) => spots(world.organisms.filter((o) => o.alive && o.speciesId === id))),
-      ...biomeOf(world).fish.map((id) => spots(world.fish.filter((o) => o.alive && o.speciesId === id))),
-      ...biomeOf(world).trees.map((kind) => cells.map((cell) => isAlive(cell.tree) && cell.tree.kind === kind)),
-      cells.map((cell) => cell.grass >= GRASS.edibleAt),
-      cells.map((cell, i) => wet[i] && cell.algae >= 0.2),
-      cells.map((cell) => cell.fungi > 0.3),
+      ...biomeOf(world).animals.map((id) => () => spots(world.organisms.filter((o) => o.alive && o.speciesId === id))),
+      ...biomeOf(world).fish.map((id) => () => spots(world.fish.filter((o) => o.alive && o.speciesId === id))),
+      ...biomeOf(world).trees.map((kind) => () => cells.map((cell) => isAlive(cell.tree) && cell.tree.kind === kind)),
+      () => cells.map((cell) => cell.grass >= GRASS.edibleAt),
+      () => cells.map((cell, i) => wet[i] && cell.algae >= 0.2),
+      () => cells.map((cell) => cell.fungi > 0.3),
     ];
     const count = new Uint8Array(n);
-    for (const kind of kinds) widen(size, kind, NEARBY).forEach((is, i) => { count[i] += is; });
-    return count;
-  });
+    for (const kind of kinds) {
+      widen(size, kind(), NEARBY).forEach((is, i) => { count[i] += is; });
+      yield;
+    }
+    known.set('kinds', count);
+  }
+  const kindsNearby = () => {
+    if (!known.has('kinds')) for (const steps = countKinds(); !steps.next().done;);
+    return known.get('kinds');
+  };
+  // The average health, in small steps. It yields nothing until the last, which is the answer.
+  function* lookAtHealth() {
+    yield* countKinds();
+    for (const id of ['food', 'water', 'diversity', 'health']) {
+      layer(id);
+      yield;
+    }
+    yield mean(layer('health'));
+  }
   const possibleKinds = biomeOf(world).animals.filter((id) => isHome(world, id)).length + biomeOf(world).fish.length + biomeOf(world).trees.length + 3;
 
   // Scaled to the busiest spot, so that a few owls show as clearly as many rabbits.
@@ -224,6 +243,10 @@ export function surveyWorld(world, tracks) {
     },
     predators: () => crowd('predators', tracks.heatOf(world), 2, 2),
     soil: () => map((cell, i) => (wet[i] || cell.type === 'water' ? NaN : clamp(cell.nutrients))),
+    trails: () => map((_, i) => (wet[i] ? NaN : wornAt(world, i))),
+    groundwater: () => map((_, i) => (wet[i] ? NaN : deepOf(world, i))),
+    // Half is the depth that nature gave each square.
+    erosion: () => map((cell, i) => (wet[i] || cell.type === 'water' ? NaN : clamp(earthOf(world, i) / 2))),
     temperature: () => {
       const middle = averageDegrees();
       return map((_, i) => clamp(0.5 + (degrees()[i] - middle) / (WARMTH_RANGE * 2)));
@@ -274,11 +297,11 @@ export function surveyWorld(world, tracks) {
       kinds: kindsNearby()[y * size + x],
       possibleKinds,
       counts,
-      values: Object.fromEntries(['grass', 'water', 'food', 'predators', 'soil', 'diversity', 'health', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination'].map((id) => [id, dry.length || !['grass', 'soil', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination'].includes(id) ? average(layer(id)) : NaN])),
+      values: Object.fromEntries(['grass', 'water', 'food', 'predators', 'soil', 'diversity', 'health', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination', 'groundwater', 'erosion', 'trails'].map((id) => [id, dry.length || !['grass', 'soil', 'forest', 'growth', 'moisture', 'sunlight', 'flowers', 'pollination'].includes(id) ? average(layer(id)) : NaN])),
     };
   }
 
-  return { layer, inspect, mean, averageDegrees, land };
+  return { layer, inspect, mean, averageDegrees, land, lookAtHealth };
 }
 
 export const healthName = (value) => (value >= HEALTHY ? 'Healthy' : value >= CRITICAL ? 'Stressed' : 'Critical');

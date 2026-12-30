@@ -5,7 +5,10 @@ import { RAIN } from '../data/rain.js';
 import { SOIL } from '../data/soil.js';
 import { FOREST, SHADE, TREES, WIND } from '../data/trees.js';
 import { cellAt, index, isDamp, isLand, isWalkable, forestChanged, groundOf } from '../world/grid.js';
+import { GROUND } from '../data/ground.js';
 import { daylight } from './grass.js';
+import { deepOf } from './ground.js';
+import { isTrail } from './trails.js';
 import { seasonAt } from './calendar.js';
 import { fruitSet } from './insects.js';
 import { growingWarmth, lightOf, seasonOf, windOf } from './weather.js';
@@ -62,8 +65,9 @@ export function sunlightAt(world, x, y, height = 0) {
   return clamp(1 - shade, 0.08);
 }
 
-// Water in the ground at a cell, after the trees beside it have had their share.
-export function moistureAt(world, x, y) {
+// Water in the ground at a cell, after the trees beside it have had their share. reach: how far down
+// the roots go, from 0 for a seedling to 1 for a grown tree, which finds groundwater in a drought.
+export function moistureAt(world, x, y, reach = 0) {
   const i = index(world, x, y);
   const { water } = world.weather;
   let taken = 0;
@@ -71,14 +75,15 @@ export function moistureAt(world, x, y) {
     const near = cellAt(world, x + dx, y + dy)?.tree;
     if (isAlive(near)) taken += near.growth * FOREST.thirst;
   }
-  return clamp(world.cells[i].moisture * (isDamp(world, i) ? Math.max(water, CLIMATE.dampWater) + 0.15 : water) + world.cells[i].soak * RAIN.holds - taken);
+  const deep = reach ? reach * deepOf(world, i) * GROUND.roots * clamp(1 - water / GROUND.dryBelow) : 0;
+  return clamp(deep + world.cells[i].moisture * (isDamp(world, i) ? Math.max(water, CLIMATE.dampWater) + 0.15 : water) + world.cells[i].soak * RAIN.holds - taken);
 }
 
 // How well a place suits a kind of tree, and what holds it back most.
 export function conditionsFor(world, x, y, kind, height = 0) {
   const needs = TREES[kind];
   const light = clamp((sunlightAt(world, x, y, height) * (0.55 + 0.45 * world.forest.light)) / needs.light);
-  const water = clamp(moistureAt(world, x, y) / needs.water);
+  const water = clamp(moistureAt(world, x, y, clamp(height / needs.height)) / needs.water);
   const soil = clamp(cellAt(world, x, y).nutrients / needs.soil);
   const least = Math.min(light, water, soil);
   return { light, water, soil, score: least * 0.65 + ((light + water + soil) / 3) * 0.35, lacks: least === light ? 'light' : least === water ? 'water' : 'soil' };
@@ -230,8 +235,8 @@ function scatterSeed(world, x, y, tree, rng, cover) {
   const to = { x: Math.round(x + Math.cos(angle) * away + WIND.x * blown), y: Math.round(y + Math.sin(angle) * away + WIND.y * blown) };
   const cell = cellAt(world, to.x, to.y);
   // The fuller the forest, the fewer seeds find a place.
-  if (cell?.type !== 'soil' || cell.tree || rng.next() < cover / FOREST.mostCover) return;
-  if (!leavesPath(world, to.x, to.y) || conditionsFor(world, to.x, to.y, tree.kind).score < FOREST.seedNeeds) return;
+  if (cell?.type !== 'soil' || cell.tree || rng.next() < cover / FOREST.mostCover || cell.zone === 'meadow') return;
+  if (isTrail(world, index(world, to.x, to.y)) || !leavesPath(world, to.x, to.y) || conditionsFor(world, to.x, to.y, tree.kind).score < FOREST.seedNeeds) return;
   cell.tree = createTree(rng, tree.kind);
 }
 

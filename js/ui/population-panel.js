@@ -255,7 +255,7 @@ export function createPopulationPanel({ bar, panel, onSelectSpecies, onExplore, 
     history = [...world.history.filter((p) => p.tick !== tick), { tick, ...counts }];
     for (const { species, button } of rows) button.hidden = !isKnown(world, species.id, counts[species.id]);
     const gone = rows.filter(({ species, button }) => !button.hidden && counts[species.id] === 0).map(({ species }) => species.plural.toLowerCase());
-    total.textContent = String(animalsNow());
+    if (total.textContent !== String(animalsNow())) total.textContent = String(animalsNow());
     main.classList.toggle('lost', gone.length > 0);
     main.title = gone.length ? `None left: ${gone.join(', ')}. Show all animals` : 'Show all animals';
     if (openId && !isKnown(world, openId, counts[openId])) open(null);

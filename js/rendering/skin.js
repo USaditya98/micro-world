@@ -375,7 +375,7 @@ export function* sew(rig, detail) {
         write(v.x, v.y, v.z, n.x, n.y, n.z, [r, g, b], [coat[i * 2], coat[i * 2 + 1], 0, lengthOf(piece, v.x, v.y, v.z) * 0.5]);
       }
     } else for (let i = 0; i < count; i++) {
-      if (i % 24 === 23) yield;
+      if (i % 6 === 5) yield;
       move(piece.toRoot, at[i * 3], at[i * 3 + 1], at[i * 3 + 2], p);
       let [x, y, z] = p;
       const off = distanceTo(piece, x, y, z, 0.12);

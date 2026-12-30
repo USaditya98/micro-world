@@ -60,6 +60,8 @@ const NEARER = 0.87;
 const CLOSE = DETAIL < 1 ? [8, 24] : [17, 44];
 // With little detail, only those right beside someone who walks.
 const BESIDE = DETAIL < 1 ? 9 : 15;
+// And of those no more than this many, as a thick wood holds three times the trees of a thin one.
+const AROUND = 44;
 // Smaller lands do the same once they carry more trees than this. Others wait until far out.
 const MANY = 260, PATIENT = 3;
 // The first step that is used, by how much detail is wanted.
@@ -289,7 +291,9 @@ export function createTrees(world) {
     const around = new THREE.Group(), stands = new Map();
     for (const { x, h, z, near, roll } of places) {
       const tree = { kind: kinds[Math.floor(roll(1) * kinds.length)], turn: roll(2) * Math.PI * 2, build: 0.85 + roll(3) * 0.3, growth: 0.65 + roll(4) * 0.35, age: 20, health: 95, disease: 0 };
-      const cut = near && graphics.values.detail > 0 && DETAIL === 1, made = (cut ? fineOnes().shapes[1] : LIGHT[near ? 0 : LIGHT.length - 1])[tree.kind][variantOf(tree)];
+      const cut = near && graphics.values.detail > 0 && DETAIL === 1;
+      // With little detail all of a kind grow alike out there, and are drawn in one go.
+      const made = graphics.values.detail > 0 ? (cut ? fineOnes().shapes[1] : LIGHT[near ? 0 : LIGHT.length - 1])[tree.kind][variantOf(tree)] : LIGHT[near ? Math.min(1, LIGHT.length - 1) : LIGHT.length - 1][tree.kind][0];
       if (!stands.has(made)) stands.set(made, []);
       stands.get(made).push({ tree, x, z, h, cut });
     }
@@ -342,7 +346,13 @@ export function createTrees(world) {
     frustum.setFromProjectionMatrix(sight.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
     let changed = false, nearest = Infinity;
     const seen = inView(camera);
-    const detailed = all, close = graphics.values.detail > 0 ? CLOSE[1] : BESIDE;
+    const detailed = all;
+    let close = graphics.values.detail > 0 ? CLOSE[1] : BESIDE;
+    if (detailed && !graphics.values.detail) {
+      const beside = [];
+      for (const view of views.values()) { const away = camera.position.distanceTo(ball.center.set(view.x, view.h, view.z)); if (away < BESIDE) beside.push(away); }
+      if (beside.length > AROUND) close = beside.sort((a, b) => a - b)[AROUND];
+    }
     if (detailed) for (const sort of sorts) if (sort.trees.length) sort.refine();
     // Smaller lands are seen as a whole, so there all the trees change together.
     const together = !wide && !all;

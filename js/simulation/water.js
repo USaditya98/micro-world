@@ -1,5 +1,6 @@
 import { WATER_LEVEL } from '../config.js';
 import { biomeOf, felt } from '../data/biomes.js';
+import { EROSION } from '../data/ground.js';
 import { RAIN } from '../data/rain.js';
 import { WATER } from '../data/water.js';
 import { SPECIES } from '../data/species.js';
@@ -19,7 +20,9 @@ export function updateWater(world, report = () => {}) {
   const gained = weather.type === 'drought' ? -WATER.drought : wet;
   const drying = WATER.evaporation * clamp(weather.temperature / 15, 0, 2) * biomeOf(world).climate.drying;
   report('rain', wet);
-  water.level = clamp(water.level + gained - drying - water.level * WATER.springs, WATER.lowest, WATER.highest);
+  // Springs fill low lakes again, for as long as there is water in the ground.
+  const springs = WATER.springs * (water.level < 0 ? clamp(water.base ?? 1, 0.4, 1.2) : 1);
+  water.level = clamp(water.level + gained - drying - water.level * springs, WATER.lowest, WATER.highest);
   water.temperature += (Math.max(WATER.coldest, weather.temperature) - water.temperature) * WATER.warming;
 
   // Ice thickens on cold water in frosty air, and thaws in mild air.
@@ -64,7 +67,7 @@ export function lakeConditions(world, lake, fishCount) {
   const temperature = water.temperature + (Math.max(WATER.coldest, weather.temperature) - water.temperature) * shallow * 0.35;
   const dead = lake.cells.reduce((sum, i) => sum + cells[i].litter, 0) / lake.cells.length;
   // Low, still water also turns stale.
-  const murk = clamp(dead / WATER.murkyAt + Math.max(0, -water.level - 0.06) * 2, 0, 1);
+  const murk = clamp(dead / WATER.murkyAt + Math.max(0, -water.level - 0.06) * 2 + (water.mud ?? 0) * EROSION.murky, 0, 1);
   const crowding = Math.max(0, fishCount / lake.cells.length - WATER.roomy);
   // Warm water holds less oxygen. Wind, rain and running water stir more in.
   const stirred = windOf(weather) * 10 * (1 - water.ice) + (lake.flows ? 10 : -water.ice * WATER.sealed);

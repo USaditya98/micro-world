@@ -1,4 +1,5 @@
 import { CRITICAL, HEALTHY } from '../simulation/survey.js';
+import { TRAILS } from './trails.js';
 
 // The heatmaps of Blueprint Mode. ramp runs from low to high as [value, colour],
 // and key names three places on it, lowest first.
@@ -27,8 +28,14 @@ export const LAYERS = [
     ramp: [[0, '#b8431f'], [0.45, '#f3e4b5'], [1, '#17806b']], key: [[0.05, 'Shortage'], [0.45, 'Just enough'], [0.95, 'Plenty']] },
   { id: 'predators', name: 'Predators', cuts: [0.1, 0.7], about: 'Where foxes and owls moved and hunted. Tracks fade within days.',
     ramp: [[0, '#f5ecf6'], [0.45, '#b872c6'], [1, '#54126a']], key: [[0.02, 'Quiet'], [0.45, 'Some activity'], [1, 'Most active']] },
+  { id: 'trails', name: 'Animal Trails', cuts: [TRAILS.shows, 0.7], about: 'Ways that animals walk so often that the grass wears off. It comes back where they stop.',
+    ramp: [[0, '#eef0dc'], [0.4, '#d8a55c'], [0.9, '#6d3212']], key: [[0.1, 'Untouched'], [0.5, 'Trail'], [0.95, 'Worn bare']] },
   { id: 'soil', name: 'Soil', about: 'Nutrients in the ground, which grass needs to grow.',
     ramp: [[0, '#f4e2ba'], [0.5, '#bd7e43'], [1, '#4f240e']], key: [[0.15, 'Worn out'], [0.55, 'Healthy'], [0.95, 'Rich']] },
+  { id: 'groundwater', name: 'Groundwater', about: 'Rain that has sunk deep into the ground. It feeds springs and streams, and old trees in a drought.',
+    ramp: [[0, '#efe0bd'], [0.45, '#79b8c9'], [1, '#123c78']], key: [[0.1, 'Empty'], [0.5, 'Usual'], [0.95, 'Full']] },
+  { id: 'erosion', name: 'Soil Depth', cuts: [0.35, 0.49], about: 'Where rain has washed soil away, and where it has settled again.',
+    ramp: [[0.1, '#a8321c'], [0.35, '#e9a35c'], [0.5, '#e9e4c4'], [0.75, '#7a5a2c']], key: [[0.15, 'Washed away'], [0.5, 'Natural'], [0.7, 'Settled here']] },
   { id: 'temperature', name: 'Temperature', about: 'Worked out from height, shade, bare ground and nearby water.',
     ramp: [[0, '#1f62b8'], [0.5, '#f0ebdc'], [1, '#c8361f']], key: [[0, ''], [0.5, ''], [1, '']] },
   { id: 'diversity', name: 'Biodiversity', about: 'How many kinds of plants, animals, fish and fungi live close by.',
@@ -41,8 +48,8 @@ export const LAYERS = [
 // into its three steps.
 export const LAYER_GROUPS = [
   { id: 'flora', name: 'Flora', title: 'Flora & Vegetation', layers: ['grass', 'flowers', 'trees', 'forest', 'growth', 'pollination'] },
-  { id: 'environment', name: 'Environment', title: 'Ground, Water & Air', layers: ['moisture', 'sunlight', 'water', 'soil', 'temperature'] },
-  { id: 'fauna', name: 'Fauna', title: 'Animals & Food', layers: ['animals', 'food', 'predators'] },
+  { id: 'environment', name: 'Environment', title: 'Ground, Water & Air', layers: ['moisture', 'sunlight', 'water', 'groundwater', 'soil', 'erosion', 'temperature'] },
+  { id: 'fauna', name: 'Fauna', title: 'Animals & Food', layers: ['animals', 'food', 'predators', 'trails'] },
   { id: 'ecosystem', name: 'Ecosystem', title: 'The Whole Ecosystem', layers: ['diversity', 'health'] },
 ];
 export const cutsOf = (layer) => layer.cuts ?? [0.3, 0.7];

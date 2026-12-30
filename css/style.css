@@ -266,6 +266,7 @@ th:first-child, td:first-child { text-align: left; }
 .meter.light i { background: #f0cf5a; }
 .meter.nutrients i { background: #c98f54; }
 .meter.litter i { background: #a58a70; }
+.meter.earth i { background: #b9764a; }
 .meter.fungi i { background: #e2a58c; }
 #hunger i { background: #e88f5c; }
 #thirst i { background: #4a9bd9; }
@@ -482,6 +483,7 @@ button:disabled { opacity: 0.4; cursor: default; }
   .heading .icon { width: 44px; min-height: 40px; }
   .tools button, .small { min-height: 40px; }
   .map-tabs { overflow-x: auto; scrollbar-width: none; }
+  .layers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .map-tabs button { min-height: 38px; }
   .layers button { min-height: 50px; padding: 0 7px; font-size: 13px; }
   .care-grid button, .chain-button, .trouble button, .animal > button:first-child, .animal .side { min-height: 40px; }
